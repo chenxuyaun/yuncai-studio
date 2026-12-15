@@ -199,20 +199,11 @@ pwsh -File scripts/gen-nav-icons.ps1           # 重生成三枚模块导航图�
 - `docs/UI-DESIGN-NOTES.md`：设计稿到代码的落点、布局取舍与已知偏差。
 - `docs/ASSETS-REQUIRED.md`：切图交付清单与视觉规范。
 
+## 友情链接
 
+- [LINUX DO](https://linux.do/) —— 新的理想型社区
 
+## 开源协议
 
-
-
-
-
-
-
-
-
-
-
-
-
-
+本项目基于 [MIT License](LICENSE) 开源。
 
