@@ -1,0 +1,86 @@
+# ROUND-5: can an unattended run get a REAL sandbox and NO approval prompts,
+# without writing a plugin and without giving up the sandbox?
+#
+# What is already known (measured):
+#   * The sdk profile's shipped default for `dsh-user-approval` is
+#       config.policy = !!js (DSH_PERMISSION_MODE ?? 'workspace-write')
+#                        === 'danger-full-access' ? 'never' : 'ask'
+#     i.e. `ask` for every mode except danger-full-access.
+#   * `dsh-permission-presets` keeps SANDBOX and APPROVAL as separate keys:
+#       read-only        -> {sandbox: read-only,        approval: ask}
+#       workspace-write  -> {sandbox: workspace-write,  approval: ask}
+#       danger-full-access -> {sandbox: danger-full-access, approval: never}
+#   * The sdk profile has NO answerer, so every `ask` resolves to
+#     `unavailable` -> fail-closed (ROUND-4 U15, live capture).
+#   * The Python SDK (0.2.1rc2) exposes NO approval surface at all:
+#     `grep -rni "approval|permission|escalat|answerer|policy"` over the whole
+#     installed package returns ONE unrelated docstring line. So the
+#     `ctx.on("approval/request")` registration point that dsh-host-apiproxy
+#     uses from JS is NOT reachable from Python.
+#
+# Therefore the only lever left on this stack is the plugin's own config.
+# `dsh-user-approval`'s schema is
+#   Config = z.object({ policy: z.union(["ask", "never"]).default("ask") })
+# and effectiveApprovalPolicy() = sessionOverride ?? config.policy ?? "ask".
+# The model-facing sentence for `never` is:
+#   "Approval prompts are disabled in this session: actions that require
+#    approval are rejected automatically -- do not request sandbox escalation
+#    (do not set `sandbox_permissions`)."
+#
+# So this patch overrides ONLY the approval policy, leaving the sandbox at
+# whatever DSH_PERMISSION_MODE says (workspace-write). Expected outcome:
+# a real, enforced workspace-write sandbox (ROUND-3 C43: real enforcement)
+# + zero approval prompts + automatic rejection of any escalation request.
+#
+# This is the hypothesis under test. The acceptance is NOT "the turn ran":
+# it is `seq 2 approval/policy == never` in the on-disk session log, read back
+# from disk (MASTER 5.7 invariant 9: config accepted != plugin loaded).
+- id: llm-pi-ai
+  config:
+    providers:
+      probe-openai:
+        api: openai-completions
+        baseURL: http://127.0.0.1:8402/v1
+        apiKeyEnv: DEEPSEEK_API_KEY
+        displayName: Probe OpenAI-compatible route (R5)
+        models:
+          - id: deepseek-official/deepseek-flash
+            name: DeepSeek V4.1 Flash (probe)
+            contextWindow: 1000000
+            maxTokens: 64000
+            reasoningEfforts: false
+          - id: deepseek-official/deepseek-v4-pro
+            name: DeepSeek V4 Pro (probe)
+            contextWindow: 1000000
+            maxTokens: 64000
+            reasoningEfforts: false
+          # 网关里的免费通道：没有额度也能跑评测（2026-11-10 实测可用）
+          - id: workbuddy/hy4free
+            name: WorkBuddy free (probe)
+            contextWindow: 200000
+            maxTokens: 32000
+            reasoningEfforts: false
+          - id: workbuddy/glm-5.3-flash
+            name: GLM 5.3 Flash (probe)
+            contextWindow: 200000
+            maxTokens: 32000
+            reasoningEfforts: false
+          # magpie 通道（2026-11-12 加，两条 id 对应两种接法，实测都能跑）：
+          #   走 8402 网关（本 patch 的 baseURL）→ id 带 `magpie/` 前缀；
+          #   直连 127.0.0.1:3425（模型中心里把 baseUrl 填 3425）→ id 不带前缀。
+          # 模型中心里 baseUrl 与 model 必须成对，混用会 404 或「no configured model」。
+          - id: magpie/loomy/DeepSeek-V4.1-Flash
+            name: Magpie Loomy DeepSeek V4.1 Flash (via 8402)
+            contextWindow: 200000
+            maxTokens: 32000
+            reasoningEfforts: false
+          - id: loomy/DeepSeek-V4.1-Flash
+            name: Magpie Loomy DeepSeek V4.1 Flash (direct 3425)
+            contextWindow: 200000
+            maxTokens: 32000
+            reasoningEfforts: false
+- id: approval
+  config:
+    policy: never
+
+

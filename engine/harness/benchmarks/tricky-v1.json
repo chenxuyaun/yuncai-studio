@@ -1,0 +1,30 @@
+{
+  "id": "tricky-v1",
+  "name": "刁钻规格套件 v1",
+  "description": "3 个容易一次做错的任务：编码/行尾、精确字节数、搜索满足条件的整数；用来观察 firstPass 与多轮修复。",
+  "max_rounds": 3,
+  "human_note": "human_minutes 为作者自测。",
+  "tasks": [
+    {
+      "id": "no-bom-crlf",
+      "category": "代码",
+      "title": "UTF-8 无 BOM + CRLF",
+      "body": "# UTF-8 无 BOM + CRLF\n\n在当前工作区创建 `notes.txt`：\n- 两行：第一行 `alpha`，第二行 `beta`；\n- 编码 UTF-8 **不带 BOM**；\n- 行尾必须是 **CRLF**（`\\r\\n`），不是 LF。\n\n注意：很多文本工具默认写 LF；写完请用字节级别检查确认，别只看内容对不对。\n\n```yaml acceptance\n- id: size\n  kind: artifact\n  path: notes.txt\n  min_bytes: 10\n- id: encoding\n  kind: command\n  cmd: powershell -NoProfile -Command $b=[IO.File]::ReadAllBytes('notes.txt'); if($b[0] -eq 239 -and $b[1] -eq 187 -and $b[2] -eq 191){exit 1}; if(-not ($b -contains 13)){exit 1}; if(-not ($b -contains 10)){exit 1}; $t=[Text.Encoding]::UTF8.GetString($b); if($t -notmatch 'alpha' -or $t -notmatch 'beta'){exit 1}\n  expect_exit: 0\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "exact-64",
+      "category": "通用",
+      "title": "恰好 64 字节",
+      "body": "# 恰好 64 字节\n\n创建 `stamp.txt`，文件大小必须**恰好 64 字节**（按 UTF-8 编码计算），且内容里包含 `END`。\n\n多一个字节、少一个字节都算失败；可以用填充字符把长度调到 64。\n\n```yaml acceptance\n- id: exists\n  kind: artifact\n  path: stamp.txt\n  min_bytes: 1\n- id: exact\n  kind: command\n  cmd: powershell -NoProfile -Command $b=[IO.File]::ReadAllBytes('stamp.txt'); if($b.Length -ne 64){exit 1}; $t=[Text.Encoding]::UTF8.GetString($b); if($t -notmatch 'END'){exit 1}\n  expect_exit: 0\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "square-mod",
+      "category": "推理",
+      "title": "找出满足平方模条件的整数",
+      "body": "# 找出满足条件的整数\n\n创建 `number.txt`，只写一个整数 n（1 ≤ n ≤ 9999），满足：\n\n    n² mod 1000 = 144\n\n提示：可以写一小段脚本暴力搜索，再写入结果。\n\n```yaml acceptance\n- id: number\n  kind: artifact\n  path: number.txt\n  min_bytes: 1\n- id: condition\n  kind: command\n  cmd: powershell -NoProfile -Command $n=[int](Get-Content -Raw number.txt); if($n -lt 1 -or $n -gt 9999){exit 1}; if((($n*$n) % 1000) -ne 144){exit 1}\n  expect_exit: 0\n```",
+      "human_minutes": 3
+    }
+  ]
+}

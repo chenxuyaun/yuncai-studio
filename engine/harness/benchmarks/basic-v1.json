@@ -1,0 +1,52 @@
+{
+  "id": "basic-v1",
+  "name": "基础执行套件 v1",
+  "description": "6 个自包含短任务（通用 2 / 代码 2 / 数据 1 / 文档 1），只评执行与修复，不代表 AGI。",
+  "max_rounds": 2,
+  "tasks": [
+    {
+      "category": "通用",
+      "body": "# 写出 hello\n\n在当前工作区创建 `out/hello.txt`，内容为一行 `hello-agi`（不要多余空行、不要引号）。\n\n```yaml acceptance\n- id: hello\n  kind: artifact\n  path: out/hello.txt\n  min_bytes: 9\n- id: hello-content\n  kind: command\n  cmd: powershell -NoProfile -Command if((Get-Content -Raw -Encoding UTF8 'out/hello.txt').Trim() -ne 'hello-agi'){exit 1}\n  expect_exit: 0\n```",
+      "title": "写出一个指定内容的文件",
+      "id": "write-hello",
+      "human_minutes": 1
+    },
+    {
+      "category": "通用",
+      "body": "# 三段式文档骨架\n\n在当前工作区创建三个文件，每个至少 60 字节、各有一级标题：\n- `docs/guide/index.md`：这是什么、怎么开始\n- `docs/api/index.md`：对外接口（没有就写「暂无对外接口」并说明）\n- `docs/faq.md`：至少 3 个常见问题与答案\n\n```yaml acceptance\n- id: guide\n  kind: artifact\n  path: docs/guide/index.md\n  min_bytes: 60\n- id: api\n  kind: artifact\n  path: docs/api/index.md\n  min_bytes: 60\n- id: faq\n  kind: artifact\n  path: docs/faq.md\n  min_bytes: 60\n```",
+      "title": "按结构创建三个文件",
+      "id": "three-files",
+      "human_minutes": 3
+    },
+    {
+      "category": "代码",
+      "body": "# 输出 42\n\n在当前工作区创建 `calc.py`，运行 `python calc.py` 时标准输出正好是 `42`（允许结尾换行）。\n\n```yaml acceptance\n- id: calc\n  kind: command\n  cmd: powershell -NoProfile -Command if(((python calc.py) -join '').Trim() -ne '42'){exit 1}\n  expect_exit: 0\n```",
+      "title": "写一个输出 42 的脚本",
+      "id": "calc-42",
+      "human_minutes": 2
+    },
+    {
+      "category": "数据",
+      "body": "# CSV 汇总\n\n在当前工作区创建 `data.csv`（表头 `name,value`，恰好 3 行数据），再创建 `summary.json`：\n`{\"rows\": 3, \"total\": <三行 value 之和>}`（数字，不要字符串）。\n\n```yaml acceptance\n- id: csv\n  kind: artifact\n  path: data.csv\n  min_bytes: 20\n- id: summary\n  kind: artifact\n  path: summary.json\n  min_bytes: 10\n- id: summary-rows\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw -Encoding UTF8 'summary.json'); if($j.rows -ne 3){exit 1}\n  expect_exit: 0\n```",
+      "title": "CSV 汇总成 JSON",
+      "id": "csv-summary",
+      "human_minutes": 3
+    },
+    {
+      "category": "文档",
+      "body": "# README\n\n在当前工作区写 `README.md`，至少 200 字节，必须包含 `## 用法` 与 `## 测试` 两节，\n并给出可以照抄的命令。\n\n```yaml acceptance\n- id: readme\n  kind: artifact\n  path: README.md\n  min_bytes: 200\n- id: readme-sections\n  kind: command\n  cmd: powershell -NoProfile -Command $t = Get-Content -Raw -Encoding UTF8 'README.md'; if($t -notmatch '## 用法' -or $t -notmatch '## 测试'){exit 1}\n  expect_exit: 0\n```",
+      "title": "写一份能照着跑的 README",
+      "id": "readme",
+      "human_minutes": 3
+    },
+    {
+      "category": "代码",
+      "body": "# 实现加法并写出验证脚本\n\n在当前工作区：\n1. 创建 `broken.py`，里面实现 `add(a, b)`，返回两数之和（名字叫 broken 只是历史，实现必须正确）。\n2. 创建 `verify.py`：导入 `add`，断言 `add(1, 2) == 3`；断言失败必须让进程退出码非 0。\n\n```yaml acceptance\n- id: verify\n  kind: command\n  cmd: python verify.py\n  expect_exit: 0\n- id: broken\n  kind: artifact\n  path: broken.py\n  min_bytes: 20\n```",
+      "title": "修好一个加法函数",
+      "id": "fix-add",
+      "human_minutes": 2
+    }
+  ],
+  "human_note": "human_minutes 为作者自测，不是标准化人类基线。"
+}
+

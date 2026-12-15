@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+/* 统一现代清爽设计令牌（与新版登录页同源：纯净白 + 极简灰 + 曜石黑 + 靛蓝强调） */
+@theme {
+  --color-paper: #ffffff;
+  --color-paper-2: #f8f9fb;
+  --color-paper-3: #f1f2f6;
+  --color-ink: #111318;
+  --color-ink-2: #525866;
+  --color-ink-3: #8c93a4;
+  --color-cinnabar: #4f46e5;
+  --color-indigo-ink: #4338ca;
+  --color-jade: #0d9488;
+  --color-line: #e6e8ee;
+  --font-serif: "Inter", "Noto Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+  --font-logo: "Inter", "Noto Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+@font-face {
+  font-family: "Noto Sans SC";
+  /* WOFF2 子集见 home.css 说明；缺字回退系统字体，离线仍可读。 */
+  src: url("/fonts/NotoSansCJKsc-VF-subset.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  font-family: "Inter", "Noto Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+  color: #111318;
+  background: #ffffff;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: light;
+}
+
+@layer base {
+  * { box-sizing: border-box; }
+  html, body, #root { width: 100%; height: 100%; margin: 0; }
+  body { min-width: 360px; overflow: hidden; }
+  button, input { font: inherit; }
+  button { color: inherit; }
+  img { display: block; max-width: 100%; }
+}
+::selection { color: #fff; background: rgb(58 129 255 / 58%); }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  .animate-spin,
+  .animate-pulse,
+  .animate-bounce {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after,
+[data-reduce-motion="true"] .animate-spin,
+[data-reduce-motion="true"] .animate-pulse,
+[data-reduce-motion="true"] .animate-bounce {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

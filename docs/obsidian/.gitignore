@@ -1,0 +1,17 @@
+# Obsidian 每台机器各自的状态，不要提交
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+
+# 插件配置默认不入库（可能含 API key）；本 vault 只有 Templater，配置无敏感信息，破例入库
+.obsidian/plugins/*/data.json
+!.obsidian/plugins/templater-obsidian/data.json
+
+# 回收站
+.trash/
+
+# 插件本体 main.js 是构建产物，但入库才能换机器开箱即用，故保留
+# .obsidian/plugins/*/main.js
+
+# 图片附件：需要跨机器共享就保留下面这行注释
+# _assets/

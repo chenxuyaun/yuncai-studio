@@ -1,0 +1,274 @@
+{
+  "story": {
+    "storyId": "sty_golden_ring_01",
+    "projectId": "prj_golden_01",
+    "title": "雨夜旧书房的银戒",
+    "sourceNovelWorkKey": "novel:golden_ring",
+    "adaptationPolicy": {
+      "genre": "悬疑/奇幻",
+      "visualStyleSummary": "写实电影质感，暖钨丝台灯与雨夜冷蓝窗影强烈对比",
+      "aspectRatio": "16:9",
+      "targetEpisodeCount": 1,
+      "targetEpisodeDurationSec": 60,
+      "adaptationFreedom": "faithful_visual",
+      "language": "zh-CN",
+      "strictSerialCommit": true
+    },
+    "bible": {
+      "storyOverview": {
+        "logline": "雨夜旧书房里，林砚发现失踪的家徽银戒，却与闯入的苏离展开一场隐瞒与试探的对峙，直至闪电照亮戒面揭开真相。",
+        "theme": "秘密、信任与代价",
+        "tone": "克制悬疑、电影写实"
+      },
+      "mainPlot": {
+        "incitingIncident": "林砚在旧书桌发现本该失踪的雕花银戒",
+        "climax": "停电搏斗后，闪电照亮林砚食指上的银戒，苏离认出家徽",
+        "resolution": "两人身份反转，留下第二集悬念钩子"
+      },
+      "subplots": [],
+      "characterBible": [
+        { "entityId": "ent_char_lin", "assetId": "ast_char_lin", "name": "林砚", "roleTier": "protagonist" },
+        { "entityId": "ent_char_su", "assetId": "ast_char_su", "name": "苏离", "roleTier": "deuteragonist" }
+      ],
+      "factionBible": [],
+      "worldRules": [
+        { "ruleId": "wr_01", "statement": "银戒内侧刻有古老家徽，唯有近距强光可见" }
+      ],
+      "timelineAnchors": [
+        { "anchorId": "tl_01", "displayTime": "DAY_001_NIGHT", "summary": "暴雨深夜老宅书房" }
+      ],
+      "relationships": [
+        { "sourceEntityId": "ent_char_lin", "targetEntityId": "ent_char_su", "relationType": "suspects" }
+      ],
+      "clueRegistry": [
+        {
+          "clueId": "clu_ring_01",
+          "entityId": "ent_prop_ring",
+          "description": "雕花银戒刻有苏氏失踪家徽，证明林砚与旧案直接相关",
+          "plantedIn": "sh_003",
+          "payoffIn": "sh_012",
+          "status": "planned"
+        }
+      ],
+      "twistRegistry": [
+        {
+          "twistId": "tws_01",
+          "summary": "苏离一直以为银戒被毁，直到闪电下看到银戒戴在林砚手上",
+          "requiredClueIds": ["clu_ring_01"],
+          "revealShotId": "sh_012"
+        }
+      ],
+      "endingSpec": {
+        "endingSummary": "苏离震愕质问，林砚冷声回应，暴雨雷声收尾"
+      }
+    }
+  },
+  "episode": {
+    "episodeId": "ep_001",
+    "episodeNo": 1,
+    "title": "第 1 集 · 雨夜银戒",
+    "synopsis": "旧书房发现银戒、苏离闯入、停电冲突与闪电反转",
+    "targetDurationSec": 60,
+    "hookEnding": "闪电照亮银戒家徽，苏离瞳孔骤缩"
+  },
+  "assets": [
+    {
+      "assetId": "ast_char_lin",
+      "entityId": "ent_char_lin",
+      "assetFamily": "character",
+      "name": "林砚",
+      "identityLockPrompt": "28岁东亚男性，偏瘦清俊，黑短发，深灰干燥长风衣，左眉尾细疤",
+      "forbiddenDrift": ["金发", "二次元卡通", "络腮胡"],
+      "versionId": "asv_lin_v1",
+      "casSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "initialState": { "outfit": "dry_dark_trenchcoat", "holding": "none", "wearingRing": "none" }
+    },
+    {
+      "assetId": "ast_char_su",
+      "entityId": "ent_char_su",
+      "assetFamily": "character",
+      "name": "苏离",
+      "identityLockPrompt": "26岁东亚女性，高马尾微湿，黑色修身风衣，锐利沉静眼神",
+      "forbiddenDrift": ["长金发", "甜美萌系"],
+      "versionId": "asv_su_v1",
+      "casSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "initialState": { "outfit": "dry_black_coat", "sleeveCondition": "intact", "wetness": "dry" }
+    },
+    {
+      "assetId": "ast_loc_study",
+      "entityId": "ent_loc_study",
+      "assetFamily": "location",
+      "name": "老宅旧书房",
+      "identityLockPrompt": "民国风老宅木质书房，高窗暴雨，旧胡桃木书桌，老式黄铜绿罩台灯",
+      "forbiddenDrift": ["现代赛博霓虹", "白天晴朗"],
+      "versionId": "asv_study_v1",
+      "casSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "initialState": { "lighting": "warm_desk_lamp_on", "lampCondition": "upright", "deskScratch": "clean" }
+    },
+    {
+      "assetId": "ast_prop_ring",
+      "entityId": "ent_prop_ring",
+      "assetFamily": "prop",
+      "name": "雕花家徽银戒",
+      "identityLockPrompt": "复古做旧纯银宽戒，戒面精细暗纹家徽，冷银微光",
+      "forbiddenDrift": ["黄金钻戒", "塑料感"],
+      "versionId": "asv_ring_v1",
+      "casSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "initialState": { "location": "desk_center", "visibility": "hidden" }
+    },
+    {
+      "assetId": "ast_style_noir",
+      "entityId": null,
+      "assetFamily": "style",
+      "name": "雨夜电影写实影调",
+      "identityLockPrompt": "35mm胶片颗粒，暗部层次丰富，暖黄与冷雨蓝撞色，真实物理光影",
+      "forbiddenDrift": ["过曝高饱和", "3D手游塑料感"],
+      "versionId": "asv_style_v1",
+      "casSha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "initialState": { "palette": "warm_tungsten_vs_rain_blue" }
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "sh_001", "order": 1, "clockOrder": 10, "purpose": "雨夜旧书房窗外建立全景，奠定压抑悬疑氛围", "durationSec": 5,
+      "cast": [], "props": [], "cameraMotion": "slow_push_in",
+      "startAssertions": [{ "entityId": "ent_loc_study", "predicate": "lighting", "value": "warm_desk_lamp_on" }],
+      "endDeltas": [], "dialogue": [], "inheritsPrevTail": false, "keyTurning": false
+    },
+    {
+      "shotId": "sh_002", "order": 2, "clockOrder": 20, "purpose": "林砚推门步入旧书房，风衣干燥、双手空无一物", "durationSec": 5,
+      "cast": [{ "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "center", "action": "推开旧木门缓缓走进书房停在桌前" }],
+      "props": [], "cameraMotion": "steady_track_back",
+      "startAssertions": [{ "entityId": "ent_char_lin", "predicate": "holding", "value": "none" }],
+      "endDeltas": [], "dialogue": [], "inheritsPrevTail": false, "keyTurning": false
+    },
+    {
+      "shotId": "sh_003", "order": 3, "clockOrder": 30, "purpose": "桌面特写发现雕花银戒，埋设核心伏笔 clu_ring_01", "durationSec": 5,
+      "cast": [{ "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "left", "action": "俯身凝视书桌中央的银戒，手尚未触碰" }],
+      "props": [{ "assetId": "ast_prop_ring", "entityId": "ent_prop_ring", "prominence": "hero_focus" }],
+      "cameraMotion": "slow_push_in",
+      "startAssertions": [{ "entityId": "ent_prop_ring", "predicate": "location", "value": "desk_center" }],
+      "endDeltas": [
+        { "entityId": "ent_prop_ring", "assetId": "ast_prop_ring", "predicate": "visibility", "fromValue": "hidden", "toValue": "discovered_on_desk" },
+        { "entityId": "clu_ring_01", "predicate": "clue_status", "toValue": "planted", "clueId": "clu_ring_01" },
+        { "entityId": "ent_char_lin", "predicate": "knows", "toValue": "clu_ring_01", "clueId": "clu_ring_01" }
+      ],
+      "dialogue": [], "inheritsPrevTail": true, "keyTurning": true
+    },
+    {
+      "shotId": "sh_004", "order": 4, "clockOrder": 40, "purpose": "林砚右手拾起银戒并戴入左手食指，完成跨镜道具状态转移", "durationSec": 5,
+      "cast": [{ "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "center-left", "action": "右手伸向桌面捏起银戒并戴到左手食指，随即垂手掩入袖口" }],
+      "props": [{ "assetId": "ast_prop_ring", "entityId": "ent_prop_ring", "prominence": "hero_focus" }],
+      "cameraMotion": "slow_tilt_up",
+      "startAssertions": [{ "entityId": "ent_prop_ring", "predicate": "location", "value": "desk_center" }],
+      "endDeltas": [
+        { "entityId": "ent_prop_ring", "assetId": "ast_prop_ring", "predicate": "location", "fromValue": "desk_center", "toValue": "worn_by:ent_char_lin" },
+        { "entityId": "ent_char_lin", "assetId": "ast_char_lin", "predicate": "wearingRing", "fromValue": "none", "toValue": "ent_prop_ring" }
+      ],
+      "dialogue": [
+        { "speakerAssetId": "ast_char_lin", "speakerEntityId": "ent_char_lin", "text": "原来它一直在这里。", "emotion": "低沉", "offset": 1.2, "clues": ["clu_ring_01"] }
+      ],
+      "inheritsPrevTail": true, "keyTurning": true
+    },
+    {
+      "shotId": "sh_005", "order": 5, "clockOrder": 50, "purpose": "苏离浑身湿透猛推房门闯入，右袖撕裂渗血", "durationSec": 5,
+      "cast": [{ "assetId": "ast_char_su", "entityId": "ent_char_su", "pos": "doorway", "action": "推门闯入书房，雨珠自湿透的黑风衣滴落，紧捂撕裂渗血的右袖" }],
+      "props": [], "cameraMotion": "whip_pan_to_door",
+      "startAssertions": [],
+      "endDeltas": [
+        { "entityId": "ent_char_su", "assetId": "ast_char_su", "predicate": "wetness", "fromValue": "dry", "toValue": "heavy_rain_soaked" },
+        { "entityId": "ent_char_su", "assetId": "ast_char_su", "predicate": "sleeveCondition", "fromValue": "intact", "toValue": "torn_bleeding_right_sleeve" }
+      ],
+      "dialogue": [], "inheritsPrevTail": false, "keyTurning": true
+    },
+    {
+      "shotId": "sh_006", "order": 6, "clockOrder": 60, "purpose": "双人过肩反应镜，林砚收手背在身后不动声色", "durationSec": 5,
+      "cast": [
+        { "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "left", "action": "将左手自然收至风衣袖口内，冷静迎向苏离目光" },
+        { "assetId": "ast_char_su", "entityId": "ent_char_su", "pos": "right", "action": "警惕环视书桌表面，呼吸急促" }
+      ],
+      "props": [], "cameraMotion": "subtle_handheld",
+      "startAssertions": [], "endDeltas": [], "dialogue": [], "inheritsPrevTail": false, "keyTurning": false
+    },
+    {
+      "shotId": "sh_007", "order": 7, "clockOrder": 70, "purpose": "苏离试探盘问（此时苏离不知银戒在林砚手上，严格认知不对称）", "durationSec": 5,
+      "cast": [
+        { "assetId": "ast_char_su", "entityId": "ent_char_su", "pos": "right", "action": "逼近书桌半步，眼神盯住林砚双眼试探" },
+        { "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "left", "action": "神色不动，微微颔首" }
+      ],
+      "props": [], "cameraMotion": "slow_push_in",
+      "startAssertions": [], "endDeltas": [],
+      "dialogue": [
+        { "speakerAssetId": "ast_char_su", "speakerEntityId": "ent_char_su", "text": "这么晚来他书房，你在找什么？", "emotion": "锋利警惕", "offset": 0.6, "clues": [] }
+      ],
+      "inheritsPrevTail": false, "keyTurning": false
+    },
+    {
+      "shotId": "sh_008", "order": 8, "clockOrder": 80, "purpose": "林砚冷淡回击，转移苏离视线", "durationSec": 5,
+      "cast": [
+        { "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "left", "action": "指尖轻叩桌面，目光扫过苏离渗血的右袖" }
+      ],
+      "props": [], "cameraMotion": "static_tension",
+      "startAssertions": [], "endDeltas": [],
+      "dialogue": [
+        { "speakerAssetId": "ast_char_lin", "speakerEntityId": "ent_char_lin", "text": "你袖子上的伤，比我的来意更值得解释。", "emotion": "冷静施压", "offset": 0.8, "clues": [] }
+      ],
+      "inheritsPrevTail": false, "keyTurning": false
+    },
+    {
+      "shotId": "sh_009", "order": 9, "clockOrder": 90, "purpose": "雷声骤响，书房瞬间停电陷入冷月蓝暗影，两人近身交手", "durationSec": 5,
+      "cast": [
+        { "assetId": "ast_char_su", "entityId": "ent_char_su", "pos": "center", "action": "借暗影突袭探向林砚衣袋" },
+        { "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "center-left", "action": "侧身格挡苏离手腕，撞到书桌边缘" }
+      ],
+      "props": [], "cameraMotion": "dynamic_arc",
+      "startAssertions": [{ "entityId": "ent_loc_study", "predicate": "lighting", "value": "warm_desk_lamp_on" }],
+      "endDeltas": [
+        { "entityId": "ent_loc_study", "assetId": "ast_loc_study", "predicate": "lighting", "fromValue": "warm_desk_lamp_on", "toValue": "blackout_cold_moonlight" }
+      ],
+      "dialogue": [], "inheritsPrevTail": false, "keyTurning": true
+    },
+    {
+      "shotId": "sh_010", "order": 10, "clockOrder": 100, "purpose": "黄铜台灯倾倒熄灭，书桌留下明显划痕，场景状态永久变化", "durationSec": 5,
+      "cast": [
+        { "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "left", "action": "稳住重心反扣苏离手腕" },
+        { "assetId": "ast_char_su", "entityId": "ent_char_su", "pos": "right", "action": "挣脱后退撞倒桌面台灯" }
+      ],
+      "props": [], "cameraMotion": "low_angle_shake",
+      "startAssertions": [{ "entityId": "ent_loc_study", "predicate": "lampCondition", "value": "upright" }],
+      "endDeltas": [
+        { "entityId": "ent_loc_study", "assetId": "ast_loc_study", "predicate": "lampCondition", "fromValue": "upright", "toValue": "toppled_off" },
+        { "entityId": "ent_loc_study", "assetId": "ast_loc_study", "predicate": "deskScratch", "fromValue": "clean", "toValue": "scratched" }
+      ],
+      "dialogue": [], "inheritsPrevTail": true, "keyTurning": false
+    },
+    {
+      "shotId": "sh_011", "order": 11, "clockOrder": 110, "purpose": "窗外强闪电划破黑暗，林砚格挡抬起的左手袖口滑落，食指银戒反光刺目", "durationSec": 5,
+      "cast": [{ "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "center-left", "action": "抬手稳住桌面，袖口滑落露出左手食指上的雕花银戒" }],
+      "props": [{ "assetId": "ast_prop_ring", "entityId": "ent_prop_ring", "prominence": "hero_focus" }],
+      "cameraMotion": "fast_push_in_to_ring",
+      "startAssertions": [{ "entityId": "ent_prop_ring", "predicate": "location", "value": "worn_by:ent_char_lin" }],
+      "endDeltas": [
+        { "entityId": "ent_char_su", "predicate": "knows", "toValue": "clu_ring_01", "clueId": "clu_ring_01" }
+      ],
+      "dialogue": [], "inheritsPrevTail": false, "keyTurning": true
+    },
+    {
+      "shotId": "sh_012", "order": 12, "clockOrder": 120, "purpose": "苏离瞳孔骤缩认出银戒家徽，伏笔正式回收留悬念钩子", "durationSec": 5,
+      "cast": [
+        { "assetId": "ast_char_su", "entityId": "ent_char_su", "pos": "right", "action": "盯住林砚左手银戒，表情瞬间凝固震愕" },
+        { "assetId": "ast_char_lin", "entityId": "ent_char_lin", "pos": "left", "action": "垂眼看了看银戒，嘴角浮现一丝冷意" }
+      ],
+      "props": [{ "assetId": "ast_prop_ring", "entityId": "ent_prop_ring", "prominence": "foreground_focus" }],
+      "cameraMotion": "slow_push_in",
+      "startAssertions": [{ "entityId": "ent_prop_ring", "predicate": "location", "value": "worn_by:ent_char_lin" }],
+      "endDeltas": [
+        { "entityId": "clu_ring_01", "predicate": "clue_status", "toValue": "revealed", "clueId": "clu_ring_01" }
+      ],
+      "dialogue": [
+        { "speakerAssetId": "ast_char_su", "speakerEntityId": "ent_char_su", "text": "苏家的家徽银戒……怎么会在你手上？！", "emotion": "震惊失声", "offset": 0.7, "clues": ["clu_ring_01"] }
+      ],
+      "inheritsPrevTail": true, "keyTurning": true
+    }
+  ]
+}

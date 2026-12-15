@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "云章默认权限：只开窗口、事件与 asset 协议（读本地图片）",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "core:webview:allow-internal-toggle-devtools",
+    "dialog:default",
+    "global-shortcut:default",
+    "window-state:default"
+  ]
+}

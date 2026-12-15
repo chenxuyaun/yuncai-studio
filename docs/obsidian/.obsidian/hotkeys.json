@@ -1,0 +1,8 @@
+{
+  "templater-obsidian:insert-templater": [
+    {
+      "modifiers": ["Mod", "Alt"],
+      "key": "T"
+    }
+  ]
+}

@@ -1,0 +1,968 @@
+/*
+ * 工坊首页浅色设计（依据 2026-11-22 设计图）：样式全部收敛在 .yk-workshop 作用域内，
+ * 不影响主壳与其他页面的深色主题。视觉语言：明暗分层代替描边、一屏一处强调
+ * （hero 的「开始创作」渐变按钮）、分组标题比内容小一号、焦点环只给键盘。
+ */
+
+.yk-workshop {
+  /* 浅色分层：页面灰底 → 白卡片 → 悬停更亮一级 */
+  --yk-page: #f3f5f9;
+  --yk-card: #ffffff;
+  --yk-card-hover: #f6f8fc;
+  --yk-ink: #1e2637;
+  --yk-muted: #5d6678;
+  --yk-faint: #8a92a6;
+  --yk-line: #e6e9f0;
+  --yk-accent: #4e7bff;
+  --yk-accent-strong: #3d66e8;
+  --yk-focus: #0ea5e9;
+
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 16px clamp(14px, 2.2vw, 30px) 30px;
+  background: var(--yk-page);
+  color: var(--yk-ink);
+  font-size: 13px;
+  border-radius: 14px;
+}
+
+.yk-workshop :focus-visible {
+  outline: 2px solid var(--yk-focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.yk-workshop button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.yk-workshop a {
+  color: var(--yk-accent);
+  text-decoration: none;
+}
+
+.yk-workshop a:hover {
+  text-decoration: underline;
+}
+
+/* —— 顶部搜索（对应设计稿顶栏搜索位的页内实现） —— */
+.yk-top {
+  display: flex;
+  justify-content: center;
+}
+
+.yk-search {
+  position: relative;
+  width: min(560px, 100%);
+}
+
+.yk-search input {
+  width: 100%;
+  height: 38px;
+  padding: 0 40px 0 36px;
+  font: inherit;
+  color: var(--yk-ink);
+  background: var(--yk-card);
+  border: 1px solid var(--yk-line);
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
+}
+
+.yk-search input::placeholder {
+  color: var(--yk-faint);
+}
+
+.yk-search > svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--yk-faint);
+  pointer-events: none;
+}
+
+.yk-search-kbd {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+  color: var(--yk-faint);
+  border: 1px solid var(--yk-line);
+  border-radius: 5px;
+  padding: 1px 6px;
+  pointer-events: none;
+}
+
+.yk-search-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--yk-card);
+  border-radius: 14px;
+  box-shadow: 0 12px 34px rgb(16 24 40 / 14%);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.yk-search-group {
+  font-size: 11px;
+  color: var(--yk-faint);
+  padding: 6px 8px 2px;
+}
+
+.yk-search-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.yk-search-item em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--yk-faint);
+  margin-left: auto;
+  flex-shrink: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yk-search-item:hover,
+.yk-search-item.is-active {
+  background: var(--yk-card-hover);
+}
+
+.yk-search-empty {
+  padding: 14px 10px;
+  font-size: 12px;
+  color: var(--yk-muted);
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* —— 引导区（设计稿 hero：暖色插画位 + 大输入 + 热荐 chips） —— */
+.yk-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 30px clamp(20px, 3vw, 40px) 26px;
+  /* 缺暖色水彩插画素材：以分层暖色渐变占位（见交付素材清单） */
+  background:
+    radial-gradient(56% 120% at 84% 18%, rgb(255 224 197 / 85%) 0%, rgb(255 224 197 / 0%) 62%),
+    radial-gradient(42% 100% at 100% 88%, rgb(255 236 214 / 90%) 0%, rgb(255 236 214 / 0%) 58%),
+    radial-gradient(46% 110% at 8% 92%, rgb(216 231 255 / 80%) 0%, rgb(216 231 255 / 0%) 55%),
+    linear-gradient(102deg, #fcf7ec 0%, #f4f7fc 58%, #eaf1f9 100%);
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+
+.yk-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+}
+
+.yk-hero-copy h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+}
+
+.yk-hero-sub {
+  margin: -6px 0 0;
+  font-size: 13.5px;
+  color: var(--yk-muted);
+}
+
+.yk-intent {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+  max-width: 660px;
+}
+
+.yk-intent input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  color: var(--yk-ink);
+  background: var(--yk-card);
+  border: 1px solid var(--yk-line);
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgb(16 24 40 / 6%);
+}
+
+.yk-intent input::placeholder {
+  color: var(--yk-faint);
+}
+
+.yk-btn-primary {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 48px;
+  padding: 0 22px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #4e7bff 0%, #7aa2ff 100%);
+  border-radius: 12px;
+  box-shadow: 0 6px 16px rgb(78 123 255 / 35%);
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.yk-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.yk-btn-primary:disabled {
+  cursor: default;
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+.yk-chip-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.yk-hot-pill {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #4e7bff, #6f95ff);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.yk-chip-row .yk-chip,
+.yk-example-chip {
+  font-size: 12px;
+  color: var(--yk-muted);
+  background: rgb(255 255 255 / 72%);
+  border: 1px solid rgb(255 255 255 / 90%);
+  border-radius: 999px;
+  padding: 5px 13px;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.yk-workshop .yk-example-chip {
+  background: var(--yk-page);
+  border-color: var(--yk-line);
+}
+
+.yk-chip-row .yk-chip:hover,
+.yk-example-chip:hover {
+  color: var(--yk-accent);
+  background: #fff;
+}
+
+.yk-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--yk-accent);
+  background: transparent;
+  border: 1px solid var(--yk-line);
+  border-radius: 9px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.yk-btn-ghost:hover {
+  background: var(--yk-card-hover);
+  border-color: rgb(78 123 255 / 35%);
+}
+
+/* 意图不确定时的候选入口组 */
+.yk-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.yk-choices-title {
+  font-size: 12px;
+  color: var(--yk-muted);
+}
+
+.yk-choices-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* —— 区块标题（设计稿：大标题 + 小副题 + 右侧动作） —— */
+.yk-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.yk-sec-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.yk-sec-head-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.yk-sec-head-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--yk-faint);
+  font-weight: 400;
+}
+
+.yk-sec-link {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--yk-accent);
+  background: none;
+}
+
+/* —— 工具分类：六张粉彩卡（tone 决定配色） —— */
+.yk-cats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.yk-cat {
+  --cat-icon: var(--yk-accent);
+  --cat-count: var(--yk-accent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 18px 12px 14px;
+  border-radius: 16px;
+  background: var(--cat-bg, var(--yk-card));
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  text-align: center;
+}
+
+.yk-cat:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgb(16 24 40 / 10%);
+}
+
+.yk-cat[aria-expanded="true"] {
+  box-shadow: 0 0 0 2px var(--cat-count) inset, 0 10px 24px rgb(16 24 40 / 10%);
+}
+
+.yk-cat-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  background: rgb(255 255 255 / 85%);
+  color: var(--cat-icon);
+  box-shadow: 0 2px 6px rgb(16 24 40 / 8%);
+}
+
+.yk-cat strong {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.yk-cat small {
+  font-size: 11.5px;
+  color: var(--yk-muted);
+  line-height: 1.5;
+}
+
+.yk-cat-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cat-count);
+}
+
+.yk-cat.tone-ppt {
+  --cat-bg: linear-gradient(165deg, #fff6ea 0%, #ffeed8 100%);
+  --cat-icon: #ff9f43;
+  --cat-count: #e8930c;
+}
+
+.yk-cat.tone-document {
+  --cat-bg: linear-gradient(165deg, #eef4ff 0%, #e4eeff 100%);
+  --cat-icon: #4f8cff;
+  --cat-count: #3d7bff;
+}
+
+.yk-cat.tone-image {
+  --cat-bg: linear-gradient(165deg, #ecfaf1 0%, #e1f6ea 100%);
+  --cat-icon: #34c77b;
+  --cat-count: #1fab63;
+}
+
+.yk-cat.tone-video {
+  --cat-bg: linear-gradient(165deg, #f0f1ff 0%, #e8ebff 100%);
+  --cat-icon: #6a7cff;
+  --cat-count: #5a6cf0;
+}
+
+.yk-cat.tone-audio {
+  --cat-bg: linear-gradient(165deg, #fdf0f5 0%, #fce7ef 100%);
+  --cat-icon: #f368a0;
+  --cat-count: #ea5b94;
+}
+
+.yk-cat.tone-efficiency {
+  --cat-bg: linear-gradient(165deg, #e9f8f3 0%, #dff4ec 100%);
+  --cat-icon: #2fbf9a;
+  --cat-count: #17a887;
+}
+
+/* 展开的工具清单：白色面板承载真实路由 */
+.yk-cat-expand {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 6px 10px;
+  padding: 10px;
+  background: var(--yk-card);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+
+.yk-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 10px;
+  transition: background 0.15s ease;
+}
+
+.yk-tool-row:hover {
+  background: var(--yk-card-hover);
+}
+
+.yk-tool-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--yk-page);
+  color: var(--yk-accent);
+}
+
+.yk-tool-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.yk-tool-copy strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.yk-tool-copy small {
+  display: block;
+  font-size: 11px;
+  color: var(--yk-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yk-tool-row > svg {
+  flex-shrink: 0;
+  color: var(--yk-faint);
+}
+
+.yk-tool-planned {
+  cursor: default;
+  opacity: 0.62;
+}
+
+.yk-tool-planned:hover {
+  background: none;
+}
+
+.yk-planned-badge {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--yk-faint);
+  border: 1px solid var(--yk-line);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+/* —— 热门创作配方 —— */
+.yk-recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+  gap: 14px;
+}
+
+.yk-recipe {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--yk-card);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.yk-recipe:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgb(16 24 40 / 10%);
+}
+
+.yk-recipe-art {
+  position: relative;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cat-icon, var(--yk-accent));
+}
+
+.yk-recipe-art.tone-ppt { background: linear-gradient(150deg, #fff3e2, #ffe7cd); --cat-icon: #ff9f43; }
+.yk-recipe-art.tone-image { background: linear-gradient(150deg, #eafaf1, #dcf4e6); --cat-icon: #34c77b; }
+.yk-recipe-art.tone-efficiency { background: linear-gradient(150deg, #e9f8f3, #d9f2ea); --cat-icon: #2fbf9a; }
+
+.yk-recipe-hot {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #fff;
+  background: linear-gradient(135deg, #ff6b6b, #ff8f5f);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.yk-recipe-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px 14px;
+  flex: 1;
+}
+
+.yk-recipe-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.yk-recipe-summary {
+  margin: 0;
+  font-size: 12px;
+  color: var(--yk-muted);
+  line-height: 1.55;
+}
+
+.yk-recipe-steps {
+  margin: 0;
+  font-size: 11px;
+  color: var(--yk-faint);
+  line-height: 1.6;
+}
+
+.yk-recipe-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yk-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 2px 9px;
+  background: rgb(78 123 255 / 10%);
+  color: var(--yk-accent);
+}
+
+.yk-tag.tone-image { background: rgb(52 199 123 / 12%); color: #1fab63; }
+.yk-tag.tone-efficiency { background: rgb(47 191 154 / 12%); color: #17a887; }
+
+.yk-recipe-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.yk-recipe-source {
+  font-size: 11px;
+  color: var(--yk-faint);
+}
+
+/* 配方详情展开与内联表单控件 */
+.yk-recipe-more {
+  font-size: 11.5px;
+  color: var(--yk-muted);
+}
+
+.yk-recipe-more summary {
+  cursor: pointer;
+  color: var(--yk-accent);
+  font-weight: 600;
+}
+
+.yk-recipe-more p {
+  margin: 4px 0 0;
+  line-height: 1.6;
+}
+
+.yk-select {
+  height: 32px;
+  width: 100%;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--yk-ink);
+  background: var(--yk-card);
+  border: 1px solid var(--yk-line);
+  border-radius: 9px;
+  padding: 0 10px;
+}
+
+/* —— 精选作品（真实作品行） —— */
+.yk-works {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.yk-work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--yk-card);
+  border-radius: 14px;
+  padding: 10px;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  text-align: left;
+}
+
+.yk-work-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgb(16 24 40 / 10%);
+}
+
+.yk-work-thumb {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--yk-page);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--yk-faint);
+}
+
+.yk-work-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.yk-work-kind {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(20 28 46 / 55%);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.yk-work-copy strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yk-work-copy small {
+  display: block;
+  font-size: 11px;
+  color: var(--yk-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* —— 右栏 —— */
+.yk-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 20px;
+  align-items: start;
+}
+
+.yk-main {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  min-width: 0;
+}
+
+.yk-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.yk-rail-card {
+  background: var(--yk-card);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+
+.yk-rail-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.yk-rail-head-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgb(78 123 255 / 12%);
+  color: var(--yk-accent);
+}
+
+.yk-rail-head strong {
+  font-size: 14px;
+  font-weight: 700;
+  margin-right: auto;
+}
+
+.yk-rail-action {
+  font-size: 11.5px;
+  color: var(--yk-faint);
+  transition: color 0.15s ease;
+}
+
+.yk-rail-action:hover {
+  color: var(--yk-accent);
+}
+
+.yk-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 6px;
+  margin: 0 -6px;
+  border-radius: 10px;
+  transition: background 0.15s ease;
+}
+
+.yk-rail-item:hover {
+  background: var(--yk-card-hover);
+}
+
+.yk-rail-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.yk-rail-copy strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yk-rail-copy small {
+  display: block;
+  font-size: 11px;
+  color: var(--yk-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yk-rail-kind {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: var(--yk-muted);
+  background: var(--yk-page);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.yk-rank-num {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--yk-faint);
+  background: var(--yk-page);
+}
+
+.yk-rank-num.is-1 { background: rgb(255 179 51 / 18%); color: #e8930c; }
+.yk-rank-num.is-2 { background: rgb(148 163 184 / 20%); color: #64748b; }
+.yk-rank-num.is-3 { background: rgb(205 133 63 / 16%); color: #b0713a; }
+
+.yk-rail-item .yk-tool-icon {
+  width: 34px;
+  height: 34px;
+}
+
+.yk-usage-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--yk-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.yk-empty {
+  padding: 14px 8px;
+  font-size: 12px;
+  color: var(--yk-faint);
+  text-align: center;
+  line-height: 1.6;
+}
+
+.yk-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 8px;
+  font-size: 12px;
+  color: #b42318;
+}
+
+/* —— 响应式：窄窗口按内容优先级降列 —— */
+@media (max-width: 1280px) {
+  .yk-cats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .yk-works {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1180px) {
+  .yk-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .yk-rail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    align-items: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .yk-cats,
+  .yk-works {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .yk-hero-copy h1 {
+    font-size: 21px;
+  }
+
+  .yk-intent {
+    flex-direction: column;
+  }
+
+  .yk-intent .yk-btn-primary {
+    justify-content: center;
+  }
+}
+
+/* —— 动效只服务悬停/焦点/展开；尊重系统减少动态效果设置 —— */
+@media (prefers-reduced-motion: reduce) {
+  .yk-workshop *,
+  .yk-workshop *::before,
+  .yk-workshop *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

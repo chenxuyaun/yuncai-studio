@@ -1,0 +1,390 @@
+{
+  "generatedAt": "2026-11-20T13:24:15.044Z",
+  "green": true,
+  "sections": {
+    "raw": [
+      {
+        "level": "pass",
+        "message": "raw/DEMO.md（116 行）"
+      },
+      {
+        "level": "pass",
+        "message": "raw/EXPERIENCE.md（27 行）"
+      },
+      {
+        "level": "pass",
+        "message": "raw/FEATURES.md（22 行）"
+      },
+      {
+        "level": "pass",
+        "message": "raw/README.md（24 行）"
+      },
+      {
+        "level": "pass",
+        "message": "raw/RESOURCES-ROADMAP.md（73 行）"
+      },
+      {
+        "level": "pass",
+        "message": "raw/SCENE-STUDIO.md（85 行）"
+      }
+    ],
+    "wiki": [
+      {
+        "level": "pass",
+        "message": "wiki/design-principles.md 已入地图"
+      },
+      {
+        "level": "pass",
+        "message": "wiki/external-resources.md 已入地图"
+      },
+      {
+        "level": "pass",
+        "message": "wiki/glossary.md 已入地图"
+      },
+      {
+        "level": "pass",
+        "message": "wiki/workflow-creation.md 已入地图"
+      }
+    ],
+    "provenance": [
+      {
+        "level": "pass",
+        "message": "溯源覆盖 29/29 块"
+      }
+    ],
+    "links": [
+      {
+        "level": "pass",
+        "message": "wiki 相对链接与溯源文件全部可解析（无 fail 项时）"
+      }
+    ],
+    "freshness": [
+      {
+        "level": "pass",
+        "message": "raw/DEMO.md 21 天前更新"
+      },
+      {
+        "level": "pass",
+        "message": "raw/EXPERIENCE.md 21 天前更新"
+      },
+      {
+        "level": "pass",
+        "message": "raw/FEATURES.md 21 天前更新"
+      },
+      {
+        "level": "pass",
+        "message": "raw/README.md 21 天前更新"
+      },
+      {
+        "level": "pass",
+        "message": "raw/RESOURCES-ROADMAP.md 21 天前更新"
+      },
+      {
+        "level": "pass",
+        "message": "raw/SCENE-STUDIO.md 21 天前更新"
+      }
+    ],
+    "eval": [
+      {
+        "level": "pass",
+        "message": "「怎么开始做 demo」Top3 命中（wiki-INDEX, wiki-workflow-creation, wiki-INDEX）",
+        "q": "怎么开始做 demo",
+        "expect": [
+          "raw-DEMO",
+          "wiki-workflow-creation",
+          "wiki-INDEX"
+        ],
+        "top3": [
+          "wiki-INDEX",
+          "wiki-workflow-creation",
+          "wiki-INDEX"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「录一段 iPhone 演示视频」Top3 命中（wiki-workflow-creation, raw-DEMO, raw-README）",
+        "q": "录一段 iPhone 演示视频",
+        "expect": [
+          "raw-DEMO"
+        ],
+        "top3": [
+          "wiki-workflow-creation",
+          "raw-DEMO",
+          "raw-README"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「composer 发送和停止按钮」Top3 命中（wiki-workflow-creation, raw-DEMO, wiki-glossary）",
+        "q": "composer 发送和停止按钮",
+        "expect": [
+          "raw-DEMO",
+          "raw-EXPERIENCE",
+          "wiki-design-principles",
+          "wiki-workflow-creation",
+          "wiki-glossary"
+        ],
+        "top3": [
+          "wiki-workflow-creation",
+          "raw-DEMO",
+          "wiki-glossary"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「agent browser 怎么跑起来」Top3 命中（raw-SCENE-STUDIO, raw-DEMO, raw-EXPERIENCE）",
+        "q": "agent browser 怎么跑起来",
+        "expect": [
+          "raw-DEMO",
+          "wiki-workflow-creation"
+        ],
+        "top3": [
+          "raw-SCENE-STUDIO",
+          "raw-DEMO",
+          "raw-EXPERIENCE"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「打断回复会丢草稿吗」Top3 命中（wiki-workflow-creation, wiki-glossary, wiki-design-principles）",
+        "q": "打断回复会丢草稿吗",
+        "expect": [
+          "raw-EXPERIENCE",
+          "raw-DEMO",
+          "wiki-workflow-creation"
+        ],
+        "top3": [
+          "wiki-workflow-creation",
+          "wiki-glossary",
+          "wiki-design-principles"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「长按 stop 保留 draft」Top3 命中（wiki-workflow-creation, wiki-glossary, raw-DEMO）",
+        "q": "长按 stop 保留 draft",
+        "expect": [
+          "raw-DEMO",
+          "raw-EXPERIENCE",
+          "wiki-glossary"
+        ],
+        "top3": [
+          "wiki-workflow-creation",
+          "wiki-glossary",
+          "raw-DEMO"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「谋篇的交互设计原则」Top3 命中（wiki-design-principles, wiki-external-resources, wiki-INDEX）",
+        "q": "谋篇的交互设计原则",
+        "expect": [
+          "raw-EXPERIENCE",
+          "wiki-design-principles"
+        ],
+        "top3": [
+          "wiki-design-principles",
+          "wiki-external-resources",
+          "wiki-INDEX"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「消息气泡和视觉语言」Top3 命中（wiki-design-principles, wiki-INDEX, wiki-workflow-creation）",
+        "q": "消息气泡和视觉语言",
+        "expect": [
+          "raw-EXPERIENCE",
+          "wiki-design-principles"
+        ],
+        "top3": [
+          "wiki-design-principles",
+          "wiki-INDEX",
+          "wiki-workflow-creation"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「avatar 头像是谁的」Top3 命中（wiki-design-principles, raw-EXPERIENCE, raw-EXPERIENCE）",
+        "q": "avatar 头像是谁的",
+        "expect": [
+          "raw-EXPERIENCE",
+          "raw-DEMO",
+          "wiki-glossary"
+        ],
+        "top3": [
+          "wiki-design-principles",
+          "raw-EXPERIENCE",
+          "raw-EXPERIENCE"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「agent 有哪些已实现能力」Top3 命中（wiki-design-principles, wiki-INDEX, raw-RESOURCES-ROADMAP）",
+        "q": "agent 有哪些已实现能力",
+        "expect": [
+          "raw-FEATURES",
+          "wiki-design-principles"
+        ],
+        "top3": [
+          "wiki-design-principles",
+          "wiki-INDEX",
+          "raw-RESOURCES-ROADMAP"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「浏览器工具能做什么」Top3 命中（wiki-design-principles, wiki-workflow-creation, wiki-design-principles）",
+        "q": "浏览器工具能做什么",
+        "expect": [
+          "raw-FEATURES",
+          "raw-EXPERIENCE",
+          "wiki-design-principles"
+        ],
+        "top3": [
+          "wiki-design-principles",
+          "wiki-workflow-creation",
+          "wiki-design-principles"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「PDF 任务怎么处理」Top3 命中（raw-SCENE-STUDIO, wiki-design-principles, wiki-INDEX）",
+        "q": "PDF 任务怎么处理",
+        "expect": [
+          "raw-FEATURES",
+          "wiki-design-principles"
+        ],
+        "top3": [
+          "raw-SCENE-STUDIO",
+          "wiki-design-principles",
+          "wiki-INDEX"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「docker 工作区还在吗」Top3 命中（wiki-glossary, wiki-design-principles, wiki-glossary）",
+        "q": "docker 工作区还在吗",
+        "expect": [
+          "raw-FEATURES",
+          "raw-EXPERIENCE",
+          "wiki-design-principles",
+          "wiki-glossary"
+        ],
+        "top3": [
+          "wiki-glossary",
+          "wiki-design-principles",
+          "wiki-glossary"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「OpenBot 是什么」Top3 命中（wiki-glossary, wiki-workflow-creation, raw-README）",
+        "q": "OpenBot 是什么",
+        "expect": [
+          "raw-FEATURES",
+          "wiki-glossary"
+        ],
+        "top3": [
+          "wiki-glossary",
+          "wiki-workflow-creation",
+          "raw-README"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「文档导航入口在哪」Top3 命中（wiki-INDEX, wiki-design-principles, wiki-external-resources）",
+        "q": "文档导航入口在哪",
+        "expect": [
+          "raw-README",
+          "wiki-INDEX"
+        ],
+        "top3": [
+          "wiki-INDEX",
+          "wiki-design-principles",
+          "wiki-external-resources"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「资源页有哪几组」Top3 命中（raw-RESOURCES-ROADMAP, raw-RESOURCES-ROADMAP, wiki-external-resources）",
+        "q": "资源页有哪几组",
+        "expect": [
+          "raw-RESOURCES-ROADMAP",
+          "wiki-external-resources"
+        ],
+        "top3": [
+          "raw-RESOURCES-ROADMAP",
+          "raw-RESOURCES-ROADMAP",
+          "wiki-external-resources"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「我的提示词怎么保存」Top3 命中（raw-RESOURCES-ROADMAP, wiki-INDEX, raw-RESOURCES-ROADMAP）",
+        "q": "我的提示词怎么保存",
+        "expect": [
+          "raw-RESOURCES-ROADMAP",
+          "wiki-external-resources"
+        ],
+        "top3": [
+          "raw-RESOURCES-ROADMAP",
+          "wiki-INDEX",
+          "raw-RESOURCES-ROADMAP"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「MCP stdio 为什么要在容器里跑」Top3 命中（raw-RESOURCES-ROADMAP, raw-RESOURCES-ROADMAP, wiki-glossary）",
+        "q": "MCP stdio 为什么要在容器里跑",
+        "expect": [
+          "raw-RESOURCES-ROADMAP",
+          "wiki-external-resources"
+        ],
+        "top3": [
+          "raw-RESOURCES-ROADMAP",
+          "raw-RESOURCES-ROADMAP",
+          "wiki-glossary"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「场景工坊的星尘粒子」Top3 命中（wiki-glossary, raw-SCENE-STUDIO, raw-SCENE-STUDIO）",
+        "q": "场景工坊的星尘粒子",
+        "expect": [
+          "raw-SCENE-STUDIO",
+          "wiki-glossary"
+        ],
+        "top3": [
+          "wiki-glossary",
+          "raw-SCENE-STUDIO",
+          "raw-SCENE-STUDIO"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "「模型只写数据不写代码」Top3 命中（wiki-glossary, raw-SCENE-STUDIO, wiki-workflow-creation）",
+        "q": "模型只写数据不写代码",
+        "expect": [
+          "raw-SCENE-STUDIO",
+          "wiki-workflow-creation"
+        ],
+        "top3": [
+          "wiki-glossary",
+          "raw-SCENE-STUDIO",
+          "wiki-workflow-creation"
+        ]
+      },
+      {
+        "level": "pass",
+        "message": "Top-3 命中率 100.0%（20/20）"
+      }
+    ]
+  },
+  "stats": {
+    "eval": {
+      "total": 20,
+      "hit": 20,
+      "rate": 1
+    }
+  }
+}

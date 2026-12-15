@@ -1,0 +1,23 @@
+[
+  {
+    "id": "data-csv-json",
+    "category": "数据",
+    "title": "清洗 CSV 并导出 JSON",
+    "summary": "规范列名、数值与去重，验收 clean.json 行数不少于 10。",
+    "body": "# 清洗 CSV 并导出 JSON\n\n## 目标\n把 data/raw.csv 清洗成 data/clean.json：字段名规范化、数值转数字、去掉完全重复的行，并保证行数可核对。\n\n## 要做的\n1. 先看表头与 10 行样本，确认分隔符、编码、缺失值写法（空串、NULL、短横线都算缺失）。\n2. 字段名转小写、空格与连字符改成下划线；去掉首尾空格。\n3. 数值列转数字；缺失值统一成 null；不要丢掉整行，除非该行所有字段都为空。\n4. 完全重复的行只保留第一条；输出顶层是数组。\n5. 把清洗前后的行数写进 data/README.md（至少 100 字节）。\n6. 不要修改 data/raw.csv。\n\n## 验收标准\n数据至少 10 行，脚本用 Node 读取 JSON。\n```yaml acceptance\n- id: clean-json\n  kind: artifact\n  path: data/clean.json\n  min_bytes: 500\n- id: row-count\n  kind: command\n  cmd: powershell -NoProfile -Command $raw=Get-Content -Raw -Encoding UTF8 'data/clean.json'; $rows=ConvertFrom-Json -InputObject $raw; if(@($rows).Count -lt 10){exit 1}\n  expect_exit: 0\n- id: notes\n  kind: artifact\n  path: data/README.md\n  min_bytes: 100\n```\n"
+  },
+  {
+    "id": "data-quality",
+    "category": "数据",
+    "title": "CSV 数据质量报告与清洗副本",
+    "summary": "统计空值/重复并清洗出副本，验收清洗行数不少于 20。",
+    "body": "# CSV 数据质量报告与清洗副本\n\n## 目标\n检查 data/orders.csv 的质量，产出一份清洗后的 CSV 和一份可复核的质量报告。\n\n## 要做的\n1. 统计总行数、空值数、重复行数、每列类型；把数字写进报告，不要只写结论。\n2. 清洗规则：去首尾空格；金额列去掉货币符号与千分位后转数字；日期统一成 YYYY-MM-DD；完全重复的行只保留一条。\n3. 清洗结果写 data/orders.clean.csv，保留原表头顺序；不要改 data/orders.csv。\n4. 报告写 reports/data-quality.md，包含「总览」「问题清单」「处理方式」三节，并记录清洗前后行数。\n5. 清洗后至少 20 行（含表头至少 21 行）。\n\n## 验收标准\n```yaml acceptance\n- id: clean-csv\n  kind: artifact\n  path: data/orders.clean.csv\n  min_bytes: 300\n- id: clean-rows\n  kind: command\n  cmd: powershell -NoProfile -Command $lines=Get-Content -Encoding UTF8 'data/orders.clean.csv'; if(@($lines).Count -lt 21){exit 1}\n  expect_exit: 0\n- id: report\n  kind: artifact\n  path: reports/data-quality.md\n  min_bytes: 500\n```\n"
+  },
+  {
+    "id": "data-aggregate",
+    "category": "数据",
+    "title": "按月聚合 CSV 并输出 JSON",
+    "summary": "按月份汇总订单数/金额/均值，验收 JSON 至少 3 个月。",
+    "body": "# 按月聚合 CSV 并输出 JSON\n\n## 目标\n把 data/sales.csv 按月份聚合成 reports/monthly.json，供图表直接使用。\n\n## 要做的\n1. 读取 data/sales.csv，识别日期列与金额列；日期无法解析的行单独计数，不要静默丢弃。\n2. 按月（YYYY-MM）汇总：订单数、金额合计、金额均值；金额保留两位小数。\n3. 输出 reports/monthly.json：按月份升序的数组，每项含 month、orders、total、average。\n4. 同时写 reports/monthly.md，用表格展示同样的数字，并写明无法解析的行数。\n5. 聚合结果至少 3 个月；若数据不足，就在报告里说明，不要编造月份。\n\n## 验收标准\n```yaml acceptance\n- id: monthly-json\n  kind: artifact\n  path: reports/monthly.json\n  min_bytes: 300\n- id: monthly-shape\n  kind: command\n  cmd: powershell -NoProfile -Command $raw=Get-Content -Raw -Encoding UTF8 'reports/monthly.json'; $m=ConvertFrom-Json -InputObject $raw; if(@($m).Count -lt 3){exit 1}; foreach($x in @($m)){if(-not $x.month -or $null -eq $x.total){exit 1}}\n  expect_exit: 0\n- id: monthly-md\n  kind: artifact\n  path: reports/monthly.md\n  min_bytes: 300\n```\n"
+  }
+]

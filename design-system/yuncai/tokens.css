@@ -1,0 +1,33 @@
+/* Shared, theme-independent Yunzhang palette and layout primitives. */
+:root {
+  --yz-navy-975: #070b18;
+  --yz-navy-950: #0a1022;
+  --yz-navy-900: #101a33;
+  --yz-navy-850: #152241;
+  --yz-navy-800: #1c2b4d;
+  --yz-indigo-700: #344eae;
+  --yz-indigo-600: #4a5fe0;
+  --yz-violet-500: #8d62ff;
+  --yz-blue-600: #315fe0;
+  --yz-blue-500: #4a78ff;
+  --yz-blue-400: #6d91ff;
+  --yz-cyan-400: #53d7ef;
+  --yz-green-400: #46d5a1;
+  --yz-success-text: #85e8c3;
+  --yz-amber-400: #ffc45c;
+  --yz-warning-text: #ffd184;
+  --yz-red-400: #ff7188;
+  --yz-error-text: #ff98a8;
+  --yz-violet-300: #b39aff;
+  --yz-white: #f6f8ff;
+  --yz-blue-tint: rgb(74 120 255 / 16%);
+  --yz-violet-tint: rgb(141 98 255 / 16%);
+  --yz-gradient-primary: linear-gradient(108deg, #315fe0 0%, #5c50d8 56%, #7e4bd7 100%);
+  --yz-gradient-glow: linear-gradient(115deg, rgb(62 107 255 / 24%), rgb(137 80 255 / 18%));
+  --yz-shadow-panel: 0 16px 44px rgb(3 7 19 / 22%);
+  --yz-shadow-float: 0 20px 55px rgb(3 7 19 / 32%);
+  --yz-focus-ring: 0 0 0 3px rgb(109 145 255 / 32%);
+  --yz-shell-sidebar-width: 208px;
+  --yz-shell-topbar-height: 54px;
+  --yz-shell-bottom-height: 60px;
+}

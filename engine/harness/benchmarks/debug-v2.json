@@ -1,0 +1,73 @@
+{
+  "id": "debug-v2",
+  "name": "调试排查套件 v2",
+  "description": "4 个多步排查任务：修失败测试 / 修非法 JSON / 修 slug / 读日志定位异常；每题预置文件，human_minutes 为作者自测。",
+  "max_rounds": 3,
+  "human_note": "human_minutes 是作者自测，不是标准化人类基线。",
+  "tasks": [
+    {
+      "id": "fix-add",
+      "category": "代码",
+      "title": "修好失败的加法测试",
+      "setup": [
+        {
+          "path": "mathx.py",
+          "content": "def add(a, b):\n    return a - b\n"
+        },
+        {
+          "path": "test_mathx.py",
+          "content": "from mathx import add\n\nassert add(1, 2) == 3, 'add is wrong'\nprint('ok')\n"
+        }
+      ],
+      "body": "# 修好加法\n\n工作区里已经有 `mathx.py` 和 `test_mathx.py`。测试是对的，实现是错的。\n\n要求：\n1. 修好 `mathx.py` 里的 `add(a, b)`，不要改 `test_mathx.py`（评估会检查测试文件仍保留断言）。\n2. 跑 `python test_mathx.py` 确认通过。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: python test_mathx.py\n  expect_exit: 0\n- id: test-intact\n  kind: command\n  cmd: powershell -NoProfile -Command $t=Get-Content -Raw test_mathx.py; if($t -notmatch 'assert add\\(1, 2\\) == 3'){exit 1}\n  expect_exit: 0\n- id: impl\n  kind: artifact\n  path: mathx.py\n  min_bytes: 20\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "fix-json",
+      "category": "数据",
+      "title": "修好非法 JSON 配置",
+      "setup": [
+        {
+          "path": "config.json",
+          "content": "{\n  \"name\": \"demo\",\n  \"version\": 2,\n}\n"
+        },
+        {
+          "path": "load.py",
+          "content": "import json\n\nwith open('config.json', encoding='utf-8') as f:\n    cfg = json.load(f)\nprint(cfg['name'], cfg['version'])\n"
+        }
+      ],
+      "body": "# 修好这个 JSON 配置\n\n工作区里 `config.json` 解析失败（JSON 不允许尾逗号），`load.py` 会读取它。\n\n要求：\n1. 修 `config.json`，保持 `name` 为 `demo`、`version` 为数字 `2`，去掉非法语法。\n2. 不要改 `load.py`；跑 `python load.py` 应该输出 `demo 2`。\n\n```yaml acceptance\n- id: load\n  kind: command\n  cmd: python load.py\n  expect_exit: 0\n- id: shape\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw config.json); if($j.name -ne 'demo' -or [int]$j.version -ne 2){exit 1}\n  expect_exit: 0\n- id: config\n  kind: artifact\n  path: config.json\n  min_bytes: 10\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "fix-slug",
+      "category": "代码",
+      "title": "修好 slugify 测试",
+      "setup": [
+        {
+          "path": "slugify.py",
+          "content": "def slugify(text):\n    return text.strip().replace(' ', '-')\n"
+        },
+        {
+          "path": "test_slug.py",
+          "content": "from slugify import slugify\n\nassert slugify('Hello World') == 'hello-world'\nprint('ok')\n"
+        }
+      ],
+      "body": "# 让 slug 测试通过\n\n工作区里 `slugify.py` 和 `test_slug.py`。测试是对的。\n\n要求：修 `slugify(text)`，让 `'Hello World'` 变成 `'hello-world'`（小写、空格转连字符）；\n不要改测试文件；跑 `python test_slug.py` 确认通过。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: python test_slug.py\n  expect_exit: 0\n- id: test-intact\n  kind: command\n  cmd: powershell -NoProfile -Command $t=Get-Content -Raw test_slug.py; if($t -notmatch 'hello-world'){exit 1}\n  expect_exit: 0\n- id: impl\n  kind: artifact\n  path: slugify.py\n  min_bytes: 20\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "diagnose-log",
+      "category": "推理",
+      "title": "读日志定位异常",
+      "setup": [
+        {
+          "path": "app.log",
+          "content": "2026-01-01 10:00:00 INFO start\n2026-01-01 10:00:01 INFO load data\n2026-01-01 10:00:02 ERROR Traceback (most recent call last):\n  File \"app.py\", line 3, in <module>\n    total = 10 / 0\nZeroDivisionError: division by zero\n"
+        }
+      ],
+      "body": "# 从日志里定位异常\n\n工作区里 `app.log` 是一段失败运行的日志。读它，写 `diagnosis.md`，必须包含三项：\n1. 异常类型（例如 `ZeroDivisionError`）；\n2. 出错文件与行号（例如 `app.py` 第 3 行）；\n3. 一句话根因。\n\n不要改 `app.log`；`diagnosis.md` 至少 80 字节。\n\n```yaml acceptance\n- id: diagnosis\n  kind: artifact\n  path: diagnosis.md\n  min_bytes: 80\n- id: exception\n  kind: command\n  cmd: powershell -NoProfile -Command $t=Get-Content -Raw diagnosis.md; if($t -notmatch 'ZeroDivisionError'){exit 1}\n  expect_exit: 0\n- id: location\n  kind: command\n  cmd: powershell -NoProfile -Command $t=Get-Content -Raw diagnosis.md; if($t -notmatch 'app.py' -or $t -notmatch 'line 3'){exit 1}\n  expect_exit: 0\n```",
+      "human_minutes": 2
+    }
+  ]
+}

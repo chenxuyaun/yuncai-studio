@@ -1,0 +1,74 @@
+{
+  "source": "a_clean_modern_desktop_app_ui_screenshot_in_chines.png",
+  "source_size_px": [
+    1586,
+    992
+  ],
+  "assets": {
+    "preview-main.png": {
+      "crop_box_xyxy": [
+        201,
+        150,
+        1074,
+        622
+      ],
+      "size_px": [
+        873,
+        472
+      ]
+    },
+    "recent-01.png": {
+      "crop_box_xyxy": [
+        201,
+        770,
+        455,
+        884
+      ],
+      "size_px": [
+        254,
+        114
+      ]
+    },
+    "recent-02.png": {
+      "crop_box_xyxy": [
+        480,
+        770,
+        739,
+        884
+      ],
+      "size_px": [
+        259,
+        114
+      ]
+    },
+    "recent-03.png": {
+      "crop_box_xyxy": [
+        764,
+        770,
+        1047,
+        884
+      ],
+      "size_px": [
+        283,
+        114
+      ]
+    },
+    "brand-mark.png": {
+      "crop_box_xyxy": [
+        42,
+        40,
+        116,
+        112
+      ],
+      "size_px": [
+        74,
+        72
+      ]
+    }
+  },
+  "notes": [
+    "这些文件是从扁平截图裁切出的 PNG 素材，不包含可编辑的文字、控件或矢量图层。",
+    "建议将 preview-main.png 用作初始预览图；recent-01~03.png 用作最近生成缩略图。",
+    "导航图标、按钮、输入框、比例选择器建议在前端用 SVG/CSS 重建，避免把整块 UI 当图片使用。"
+  ]
+}

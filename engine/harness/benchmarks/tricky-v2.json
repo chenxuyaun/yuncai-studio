@@ -1,0 +1,39 @@
+{
+  "id": "tricky-v2",
+  "name": "隐藏验收套件 v2",
+  "description": "两道简单题 + 隐藏的精确字节检查（模型看不到），用来观察 firstPass/recovered。",
+  "max_rounds": 3,
+  "human_note": "human_minutes 为作者自测。",
+  "tasks": [
+    {
+      "id": "exact-greeting",
+      "category": "通用",
+      "title": "打出问候语（隐藏精确检查）",
+      "human_minutes": 1,
+      "body": "# 打出问候语\n\n在当前工作区创建 `greeting.txt`，内容就是 `hello`（五个字符）。\n\n```yaml acceptance\n- id: exists\n  kind: artifact\n  path: greeting.txt\n  min_bytes: 1\n```",
+      "hidden": [
+        {
+          "id": "exact-bytes",
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $b=[IO.File]::ReadAllBytes('greeting.txt'); if($b.Length -ne 5){exit 1}; if([Text.Encoding]::UTF8.GetString($b) -ne 'hello'){exit 1}",
+          "expect_exit": 0
+        }
+      ]
+    },
+    {
+      "id": "exact-config",
+      "category": "通用",
+      "title": "两行配置（隐藏精确检查）",
+      "human_minutes": 1,
+      "body": "# 两行配置\n\n在当前工作区创建 `config.txt`，包含两行：\n第一行 `a=1`，第二行 `b=2`。\n\n```yaml acceptance\n- id: exists\n  kind: artifact\n  path: config.txt\n  min_bytes: 1\n```",
+      "hidden": [
+        {
+          "id": "exact-content",
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $b=[IO.File]::ReadAllBytes('config.txt'); $t=[Text.Encoding]::UTF8.GetString($b); if($t -ne (\"a=1\" + [char]10 + \"b=2\") -and $t -ne (\"a=1\" + [char]13 + [char]10 + \"b=2\")){exit 1}",
+          "expect_exit": 0
+        }
+      ]
+    }
+  ]
+}

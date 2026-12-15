@@ -1,0 +1,11 @@
+[package]
+name = "yuncai-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+image.workspace = true
+rfd = "0.15"
+yz-kernel.workspace = true

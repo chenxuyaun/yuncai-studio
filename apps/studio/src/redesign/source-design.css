@@ -1,0 +1,435 @@
+:root {
+  /* The original source defines these Tailwind tokens in its entry stylesheet;
+     Yuncai already defines the same tokens in src/index.css. */
+  color-scheme: light;
+}
+
+@property --angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: "Inter", "Noto Sans SC", "PingFang SC", "Segoe UI", sans-serif;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 统一现代纯净画布（彻底移除旧发黄宣纸与褐色网格） */
+.paper-bg {
+  background-color: var(--color-paper);
+}
+
+.side-bg {
+  background: var(--color-paper-2);
+}
+
+.yuncai-live-settings > .saios-settings-page {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.yuncai-live-settings {
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 1150px) {
+  .yuncai-live-settings .saios-settings-page .saios-cols-3-narrow {
+    grid-template-columns: minmax(150px, 200px) minmax(0, 1fr) !important;
+  }
+  .yuncai-live-settings .saios-settings-page .saios-cols-3-narrow > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 760px) {
+  .yuncai-live-settings .saios-settings-page .saios-cols-3-narrow {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .yuncai-live-settings .saios-settings-page .saios-cols-3-narrow > :last-child {
+    grid-column: auto;
+  }
+}
+
+.brush-active {
+  background: #111318;
+  color: #ffffff;
+  border-radius: 12px;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.paper-bg .saios-dialogue-markdown h1,
+.paper-bg .saios-dialogue-markdown h2,
+.paper-bg .saios-dialogue-markdown h3 {
+  font-family: var(--font-serif);
+}
+.paper-bg .saios-dialogue-markdown table th,
+.paper-bg .saios-dialogue-markdown table td {
+  border-color: rgba(70, 48, 24, 0.16) !important;
+}
+.paper-bg .saios-dialogue-markdown ul,
+.paper-bg .saios-dialogue-markdown ol {
+  margin-top: 0.4em;
+  margin-bottom: 0.6em;
+}
+
+/* Existing media cards are shared with the legacy dark shell. Keep their real
+   task states and actions while adapting the card surface to this paper UI. */
+.yuncai-live-dialogue .yuncai-message-extras [data-media-id] {
+  border: 1px solid rgba(70, 48, 24, 0.16) !important;
+  border-radius: 12px !important;
+  background: #fbf7ef !important;
+  box-shadow: 0 8px 24px rgba(60, 38, 18, 0.08) !important;
+}
+.yuncai-live-dialogue .yuncai-message-extras [data-media-id] > div:first-child {
+  background: #e9e1d4 !important;
+}
+.yuncai-live-dialogue .yuncai-message-extras [data-media-id] > div:first-child > div[style*="flex-direction: column"] {
+  color: #6a5e53 !important;
+}
+.yuncai-live-dialogue .yuncai-message-extras [data-media-id] > div:last-child {
+  border-top: 1px solid rgba(70, 48, 24, 0.12) !important;
+  background: #fbf7ef !important;
+}
+.yuncai-live-dialogue .yuncai-message-extras [data-media-id] > div:last-child .saios-btn-primary {
+  border-color: #b9c8dd;
+  background: #e6edf6;
+  color: #2c5385;
+}
+.yuncai-live-dialogue .yuncai-message-extras [data-media-id] > div:last-child .saios-btn-ghost {
+  border-color: rgba(70, 48, 24, 0.18);
+  background: transparent;
+  color: #6a5e53;
+}
+
+/* Harmonize approval, task, plan, citation, and artifact cards with warm paper UI
+   without altering the legacy dark shell. */
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-plan-card,
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-citation-card,
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card {
+  border-color: rgba(70, 48, 24, 0.16) !important;
+  background: rgba(255, 250, 243, 0.88) !important;
+  color: #231d19 !important;
+  box-shadow: 0 4px 16px rgba(60, 38, 18, 0.05);
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-plan-card summary,
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-citation-card > div:first-child,
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card strong {
+  color: #274a9d !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-plan-card > div > div,
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-citation-card > div + div {
+  background: rgba(239, 229, 210, 0.65) !important;
+  color: #231d19 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-citation-card [style*="color: rgb(230, 240, 255)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card [style*="color: rgb(232, 241, 255)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card [style*="color: rgb(219, 234, 254)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card [style*="color: rgb(203, 213, 225)"] {
+  color: #231d19 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card [style*="color: rgb(148, 163, 184)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card [style*="color: rgb(127, 142, 168)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-task-card [style*="color: rgb(158, 179, 216)"] {
+  color: #6a5e53 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-approval-card {
+  border-color: rgba(178, 53, 43, 0.28) !important;
+  background: rgba(251, 240, 220, 0.92) !important;
+  color: #231d19 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-approval-card [style*="color: rgb(253, 230, 138)"] {
+  color: #92400e !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-approval-card [style*="color: rgb(254, 243, 199)"] {
+  color: #231d19 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-approval-card [style*="color: rgb(252, 211, 77)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-approval-card details {
+  color: #7c4a12 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-artifact-card {
+  border-color: rgba(47, 125, 107, 0.34) !important;
+  background: rgba(235, 246, 241, 0.9) !important;
+  color: #1f4f43 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-artifact-card [style*="color: rgb(220, 252, 231)"] {
+  color: #173d34 !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-artifact-card [style*="color: rgb(134, 239, 172)"],
+.yuncai-live-dialogue .yuncai-message-extras .yuncai-artifact-card details {
+  color: #2f7d6b !important;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .saios-btn-primary {
+  border-color: #274a9d;
+  background: linear-gradient(135deg, #456da9, #36588e);
+  color: #fffaf3;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .saios-btn-ghost {
+  border-color: rgba(70, 48, 24, 0.22);
+  background: #fffaf3;
+  color: #4e443b;
+}
+
+.yuncai-live-dialogue .yuncai-message-extras .saios-tag {
+  border-color: rgba(70, 48, 24, 0.16);
+  background: rgba(239, 229, 210, 0.72);
+  color: #4e443b;
+}
+
+/* animated aurora border for the composer */
+.aurora-border {
+  position: relative;
+  border-radius: 16px;
+}
+.aurora-border::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 17px;
+  padding: 1px;
+  background: conic-gradient(from var(--angle), rgba(178, 53, 43, 0.15), rgba(39, 74, 157, 0.55), rgba(47, 125, 107, 0.5), rgba(178, 53, 43, 0.15));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.35;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+.aurora-border:focus-within::before,
+.aurora-border.is-busy::before {
+  opacity: 1;
+  animation: spin-angle 5s linear infinite;
+}
+
+@keyframes spin-angle {
+  to {
+    --angle: 360deg;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@keyframes orb {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(47, 125, 107, 0.45);
+  }
+  50% {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 7px rgba(47, 125, 107, 0);
+  }
+}
+.orb {
+  animation: orb 2.4s ease-in-out infinite;
+}
+
+@keyframes scan {
+  0% {
+    transform: translateY(-10%);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(1000%);
+    opacity: 0;
+  }
+}
+.scanline {
+  animation: scan 2.2s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+.shimmer {
+  background: linear-gradient(110deg, rgba(214, 190, 150, 0.25) 30%, rgba(255, 245, 225, 0.8) 50%, rgba(214, 190, 150, 0.25) 70%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+
+@keyframes dots {
+  0%,
+  80%,
+  100% {
+    opacity: 0.2;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* custom scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 90, 50, 0.3) transparent;
+}
+
+/* range slider */
+input[type="range"].ink-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-indigo-ink) var(--p, 50%), rgba(70, 48, 24, 0.15) var(--p, 50%));
+  outline: none;
+}
+input[type="range"].ink-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fffaf0;
+  border: 2px solid var(--color-indigo-ink);
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+input[type="range"].ink-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fffaf0;
+  border: 2px solid var(--color-indigo-ink);
+  cursor: pointer;
+}
+
+::selection {
+  background: rgba(178, 53, 43, 0.22);
+}
+
+/* ============================================================================
+ * 云章触感微交互与暖纸空气层级系统（.agents/rules/tactile-interaction-standard.md）
+ * ============================================================================ */
+.tactile-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(17, 19, 24, 0.065);
+  box-shadow:
+    0 1px 2px rgba(17, 19, 24, 0.03),
+    0 8px 24px -6px rgba(17, 19, 24, 0.05);
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease;
+}
+
+.tactile-card:hover {
+  border-color: rgba(17, 19, 24, 0.12);
+  box-shadow:
+    0 2px 6px rgba(17, 19, 24, 0.04),
+    0 14px 34px -8px rgba(17, 19, 24, 0.09);
+}
+
+.tactile-dialog {
+  background-color: #ffffff;
+  border: 1px solid rgba(17, 19, 24, 0.07);
+  border-radius: 24px;
+  box-shadow:
+    0 1px 2px rgba(17, 19, 24, 0.04),
+    0 20px 56px -14px rgba(17, 19, 24, 0.16);
+}
+
+.tactile-drawer {
+  background-color: #ffffff;
+  border-left: 1px solid rgba(17, 19, 24, 0.07);
+  box-shadow:
+    -2px 0 6px rgba(17, 19, 24, 0.03),
+    -20px 0 56px -12px rgba(17, 19, 24, 0.14);
+}
+
+/* 参考图同款双层柔和焦点环（1.5px 墨色内环 + 4px 淡墨外晕） */
+.tactile-input {
+  transition:
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tactile-input:focus,
+.tactile-input:focus-visible {
+  outline: none;
+  border-color: #17191d;
+  background-color: #ffffff;
+  box-shadow:
+    0 0 0 1px rgba(23, 25, 29, 0.9),
+    0 0 0 4px rgba(23, 25, 29, 0.08);
+}
+
+/* 按钮与可点击胶囊物理按压回弹 */
+.tactile-press {
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
+  will-change: transform;
+}
+
+.tactile-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.tabular-nums-strict {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tactile-press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+

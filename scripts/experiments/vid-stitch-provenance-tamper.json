@@ -1,0 +1,47 @@
+{
+  "id": "vid-stitch-prov-tamper",
+  "deterministic_retries": 0,
+  "nodes": [
+    {
+      "id": "clip-a",
+      "role": "deterministic",
+      "worktree": "clips",
+      "outputs": ["clips/a.mp4"],
+      "cmd": "mkdir clips 2>nul & ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc=size=320x180:rate=30:duration=10 -pix_fmt yuv420p -y clips/a.mp4",
+      "acceptance": "- id: a-file\n  kind: artifact\n  path: clips/a.mp4\n  min_bytes: 5000\n"
+    },
+    {
+      "id": "clip-b",
+      "role": "deterministic",
+      "worktree": "clips",
+      "outputs": ["clips/b.mp4"],
+      "cmd": "mkdir clips 2>nul & ffmpeg -hide_banner -loglevel error -f lavfi -i smptebars=size=320x180:rate=30:duration=10 -pix_fmt yuv420p -y clips/b.mp4",
+      "acceptance": "- id: b-file\n  kind: artifact\n  path: clips/b.mp4\n  min_bytes: 5000\n"
+    },
+    {
+      "id": "merge",
+      "kind": "gate",
+      "gate": "merge",
+      "worktree": "clips",
+      "depends_on": ["clip-a", "clip-b"]
+    },
+    {
+      "id": "tamper",
+      "role": "deterministic",
+      "worktree": "clips",
+      "depends_on": ["merge"],
+      "inputs": ["clips/a.mp4"],
+      "cmd": "del /q clips\\pad.bin 2>nul & fsutil file createnew clips\\pad.bin 1 >nul & copy /b clips\\a.mp4+clips\\pad.bin clips\\a.mp4.new >nul & move /y clips\\a.mp4.new clips\\a.mp4 >nul",
+      "acceptance": "- id: a-byte-changed\n  kind: check\n  check: changed\n  path: clips/a.mp4\n  manifest: pipeline/tamper.inputs.json\n"
+    },
+    {
+      "id": "stitch",
+      "role": "deterministic",
+      "worktree": "clips",
+      "depends_on": ["tamper"],
+      "outputs": ["out.mp4"],
+      "cmd": "ffmpeg -hide_banner -loglevel error -i clips/a.mp4 -i clips/b.mp4 -filter_complex [0:v][1:v]concat=n=2:v=1:a=0[v] -map [v] -c:v libx264 -pix_fmt yuv420p -y out.mp4",
+      "acceptance": "- id: from-upstream\n  kind: provenance\n  from: pipeline/merge.inputs.json\n  require: clips/a.mp4,clips/b.mp4\n"
+    }
+  ]
+}

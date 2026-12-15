@@ -1,0 +1,21 @@
+{
+  "model_variant": "omni",
+  "infer_steps": 35,
+  "sample_guide_scale": 6.0,
+  "sample_shift": 10.0,
+  "fps": 24.0,
+  "enable_cfg": true,
+  "rms_norm_type": "one-pass",
+  "attn_rms_norm_type": "one-pass",
+  "rope_type": "cosmos3_rope",
+  "self_attn_type": "torch_sdpa",
+  "causal_self_attn_type": "torch_sdpa",
+  "add_resolution_template": false,
+  "add_duration_template": false,
+  "vae_cpu_offload": false,
+  "cpu_offload": false,
+  "request_defaults": {
+    "size": [480, 832],
+    "num_frames": 121
+  }
+}

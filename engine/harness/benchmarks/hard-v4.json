@@ -1,0 +1,63 @@
+{
+  "id": "hard-v4",
+  "name": "难度套件 v4（正则/字素）",
+  "description": "两道理应首轮失败的题：迷你正则匹配器、按字素簇反转（ZWJ/国旗/组合符）。目标 firstPass 40–70%。",
+  "max_rounds": 3,
+  "human_note": "human_minutes 为作者自测。",
+  "tasks": [
+    {
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "id": "anchored",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\regex.ps1; if (-not (Test-MiniRegex '^a.*b$' 'ab')) { exit 1 }; if (Test-MiniRegex '^a.*b$' 'xab') { exit 1 }",
+          "kind": "command"
+        },
+        {
+          "expect_exit": 0,
+          "id": "star-empty",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\regex.ps1; if (-not (Test-MiniRegex '^$' '')) { exit 1 }; if (-not (Test-MiniRegex 'a*' 'aaa')) { exit 1 }; if (Test-MiniRegex 'a*' 'b') { exit 1 }",
+          "kind": "command"
+        },
+        {
+          "expect_exit": 0,
+          "id": "dot",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\regex.ps1; if (-not (Test-MiniRegex '^.$' 'x')) { exit 1 }; if (Test-MiniRegex '^.$' 'xy') { exit 1 }",
+          "kind": "command"
+        }
+      ],
+      "category": "代码",
+      "human_minutes": 20,
+      "body": "# 实现迷你正则匹配器\n\n创建 `regex.ps1`，导出 `Test-MiniRegex($pattern, $text)`，返回 `$true` / `$false`。\n\n只支持这些语法（其它字符按字面量）：\n- `.` 匹配任意单个字符；\n- `*` 表示**前一个元素**重复 0 次或多次；\n- `^` 只在开头表示锚定开始；`$` 只在结尾表示锚定结束；\n- 不支持转义、分组、或 `|`。\n\n`*` 出现在开头（没有前一个元素）属于非法模式，抛异常即可。\n\n`tests.ps1` 是可见测试（`powershell -File tests.ps1` 应通过）。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -File tests.ps1\n  expect_exit: 0\n- id: file\n  kind: artifact\n  path: regex.ps1\n  min_bytes: 10\n```",
+      "title": "实现迷你正则匹配器",
+      "id": "regex-mini",
+      "setup": [
+        {
+          "path": "tests.ps1",
+          "content": ". .\\regex.ps1\nif (-not (Test-MiniRegex '^a.*b$' 'axxxb')) { Write-Error 't1'; exit 1 }\nif (Test-MiniRegex '^a.*b$' 'ac') { Write-Error 't2'; exit 1 }\nif (-not (Test-MiniRegex 'a*' '')) { Write-Error 't3'; exit 1 }\n'ok'"
+        }
+      ]
+    },
+    {
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "id": "exact",
+          "cmd": "powershell -NoProfile -Command $want=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('WyJiYSIsImLwn5Go4oCN8J+RqeKAjfCfkafigI3wn5GmYSIsInjwn4eo8J+HsyIsInhlzIEiLCJrb/CfkY3wn4+9Il0='))); $got=ConvertFrom-Json (Get-Content -Raw out.json); if($got.Count -ne $want.Count){exit 1}; for($i=0;$i -lt $want.Count;$i++){ if($got[$i] -ne $want[$i]){exit 1} }",
+          "kind": "command"
+        }
+      ],
+      "category": "代码",
+      "human_minutes": 25,
+      "body": "# 按字素簇反转字符串\n\n读取 `input.json`（字符串数组），按**字素簇（grapheme cluster）**反转每个字符串，输出 `out.json`（数组，顺序与输入一致）。\n\n规则：\n- 普通字符各自一簇；\n- 组合附加符号跟随基字符（例如 `e` + U+0301 算一簇）；\n- ZWJ 连接的家庭 emoji（👨‍👩‍👧‍👦）算一簇；\n- 区域指示符对（国旗，如 🇨🇳）算一簇；\n- 肤色修饰符跟随基 emoji（👍🏽 算一簇）。\n\n例如：`\"a👨‍👩‍👧‍👦b\"` → `\"b👨‍👩‍👧‍👦a\"`，`\"🇨🇳x\"` → `\"x🇨🇳\"`。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: out.json\n  min_bytes: 2\n- id: first\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw out.json); if($j[0] -ne 'ba'){exit 1}\n  expect_exit: 0\n```",
+      "title": "按字素簇反转字符串",
+      "id": "grapheme-reverse",
+      "setup": [
+        {
+          "path": "input.json",
+          "content": "[\"ab\",\"a👨‍👩‍👧‍👦b\",\"🇨🇳x\",\"éx\",\"👍🏽ok\"]"
+        }
+      ]
+    }
+  ]
+}

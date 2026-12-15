@@ -1,0 +1,23 @@
+[
+  {
+    "id": "image-single",
+    "category": "云章出图",
+    "title": "用本机媒体桥出一张图",
+    "summary": "可信侧 bridge_generate 出图落盘 out.webp + 元数据，执行者只验收产物（≥ 10000 字节）。",
+    "body": "# 用本机媒体桥出一张图\n\n## 目标\n由云章可信侧受控调用生成一张「雨后徽州天井」的写实照片风格图片，保存为工作区根目录的 out.webp，并确保文件可用。\n\n## 分工与安全\n- 出图由云章可信侧受控调用（Tauri 命令 bridge_generate）执行：媒体桥地址来自本机配置，凭据由 Rust 保存在 Windows 凭据管理器，不会进入订单或你的上下文。\n- 你不需要也不得读取任何凭据文件、不得自行调用媒体桥、不得把任何凭据打印或写进输出/日志/文件。\n- 受控调用未完成时如实报告（例如媒体桥 worker 离线、生成超时），不要用假图占位。\n\n## 产物规格（受控调用负责产出）\n1. 提示词：雨后徽州老宅天井，青石板反光，马头墙有水痕，傍晚侧光，写实摄影，24mm，浅景深；不要文字、水印、多人。\n2. 尺寸 1536x1024，一张，写到 out.webp（覆盖旧文件）。\n3. out.meta.txt 记录本次 prompt 与字节数。\n\n## 你要做的（只验收）\n1. 核对 out.webp 存在且不小于 10000 字节，是真实图片而非占位。\n2. 核对 out.meta.txt 存在、记录了 prompt 与字节数，且字节数与 out.webp 实际一致。\n3. 产物缺失或无效时，如实报告受控调用未完成，不要伪造图片，也不要绕过受控调用自行生成。\n\n## 验收标准\n```yaml acceptance\n- id: out-webp\n  kind: artifact\n  path: out.webp\n  min_bytes: 10000\n- id: meta\n  kind: artifact\n  path: out.meta.txt\n  min_bytes: 40\n```\n"
+  },
+  {
+    "id": "image-batch",
+    "category": "云章出图",
+    "title": "媒体桥批量出两张图",
+    "summary": "可信侧出两张同主题不同构图 + manifest，执行者只验收（各 ≥ 10000 字节）。",
+    "body": "# 媒体桥批量出两张图\n\n## 目标\n由云章可信侧受控调用为同一主题出两张不同构图的图，落到 images/ 下，并写一份 manifest 记录每张图的来源。\n\n## 分工与安全\n- 出图由云章可信侧受控调用（Tauri 命令 bridge_generate，逐张调用）执行：媒体桥地址来自本机配置，凭据由 Rust 保存在 Windows 凭据管理器，不会进入订单或你的上下文。\n- 你不需要也不得读取任何凭据文件、不得自行调用媒体桥、不得把任何凭据打印或写进输出/日志/文件。\n- 受控调用未完成时如实报告失败，不要用占位图。\n\n## 产物规格（受控调用负责产出）\n1. 主题：冬日清晨的书房，木质书桌、摊开的书、窗上薄雾、暖色台灯。\n2. 两张图分别强调「俯拍全景」和「靠窗特写」；同一主题、不同构图，尺寸 1536x1024。\n3. 存为 images/01.webp 与 images/02.webp。\n4. images/manifest.json：数组，每项含 file、prompt、bytes、created_at。\n\n## 你要做的（只验收）\n1. 核对两张图都存在且各不小于 10000 字节，是真实图片而非占位。\n2. 核对 images/manifest.json 存在、可解析，逐项 file/bytes 与实际文件一致。\n3. 产物缺失或无效时，如实报告受控调用未完成，不要伪造图片，也不要绕过受控调用自行生成。\n\n## 验收标准\n```yaml acceptance\n- id: image-1\n  kind: artifact\n  path: images/01.webp\n  min_bytes: 10000\n- id: image-2\n  kind: artifact\n  path: images/02.webp\n  min_bytes: 10000\n- id: manifest\n  kind: artifact\n  path: images/manifest.json\n  min_bytes: 150\n```\n"
+  },
+  {
+    "id": "image-cover",
+    "category": "云章出图",
+    "title": "按指定尺寸出封面图",
+    "summary": "可信侧出 1536x1024 封面 + 元数据 JSON，执行者只验收（图片 ≥ 10000 字节、元数据可解析）。",
+    "body": "# 按指定尺寸出封面图\n\n## 目标\n由云章可信侧受控调用生成一张 1536x1024 的横版封面，保存到 out/cover.webp，并把尺寸与字节数写进 out/cover.meta.json。\n\n## 分工与安全\n- 出图由云章可信侧受控调用（Tauri 命令 bridge_generate）执行：媒体桥地址来自本机配置，凭据由 Rust 保存在 Windows 凭据管理器，不会进入订单或你的上下文。\n- 你不需要也不得读取任何凭据文件、不得自行调用媒体桥、不得把任何凭据打印或写进输出/日志/文件。\n- 受控调用未完成时如实报告真实原因，不要伪造结果。\n\n## 产物规格（受控调用负责产出）\n1. 提示词：东方庭院夜景，月洞门、竹影、石灯笼暖光，电影感构图，留出上方标题安全区，无文字无水印。\n2. 尺寸 1536x1024，写到 out/cover.webp。\n3. out/cover.meta.json：prompt、requested_size、bytes、format、created_at；format 如实记录实际格式（WebP 为 RIFF....WEBP；若上游返回 PNG 也如实记录）。\n\n## 你要做的（只验收）\n1. 核对 out/cover.webp 存在且大于 10000 字节，是真实图片。\n2. 核对 out/cover.meta.json 可解析，bytes 与实际文件一致，prompt/requested_size 齐全。\n3. 产物缺失或无效时，如实报告受控调用未完成，不要伪造图片，也不要绕过受控调用自行生成。\n\n## 验收标准\n```yaml acceptance\n- id: cover\n  kind: artifact\n  path: out/cover.webp\n  min_bytes: 10000\n- id: cover-meta\n  kind: artifact\n  path: out/cover.meta.json\n  min_bytes: 160\n- id: meta-json\n  kind: command\n  cmd: powershell -NoProfile -Command $raw=Get-Content -Raw -Encoding UTF8 'out/cover.meta.json'; $m=ConvertFrom-Json -InputObject $raw; if(-not $m.bytes -or -not $m.prompt){exit 1}\n  expect_exit: 0\n```\n"
+  }
+]

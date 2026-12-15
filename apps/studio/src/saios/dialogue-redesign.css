@@ -1,0 +1,1971 @@
+/* Warm editorial conversation shell based on the supplied design reference. */
+.studio-shell.is-dialogue-redesign {
+  --font-serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --font-logo: "Ma Shan Zheng", "Noto Serif SC", "STKaiti", "KaiTi", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --yuncai-paper: #f6efe2;
+  --yuncai-paper-deep: #efe5d2;
+  --yuncai-paper-raised: #fffaf3;
+  --yuncai-ink: #231d19;
+  --yuncai-ink-soft: #6a5e53;
+  --yuncai-ink-faint: #9a8d7f;
+  --yuncai-line: rgb(70 48 24 / 14%);
+  --yuncai-line-strong: #cdbda8;
+  --yuncai-cinnabar: #b2352b;
+  --yuncai-indigo: #274a9d;
+  --saios-line: var(--yuncai-line);
+  --saios-line-strong: #cdbda8;
+  --saios-text: #28231e;
+  --saios-muted: #7e756a;
+  --saios-cyan: #5277a5;
+  --saios-emerald: #2f7d6b;
+  --saios-amber: #a36a30;
+  --saios-rose: #a9473d;
+  --saios-btn-grad: linear-gradient(135deg, #456da9, #36588e);
+  --saios-pill-grad: linear-gradient(135deg, #456da9, #36588e);
+  --saios-glow-color: rgb(72 91 123 / 12%);
+  --saios-active-border: #c9b7a0;
+  --saios-active-bg: #eae2d5;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--yuncai-ink);
+  background: var(--yuncai-paper);
+  font-family: var(--font-serif);
+}
+
+.studio-shell.is-dialogue-redesign > .studio-sidebar,
+.studio-shell.is-dialogue-redesign .studio-main > .topbar,
+.studio-shell.is-dialogue-redesign .studio-main > .home-footer {
+  display: none;
+}
+
+.studio-shell.is-dialogue-redesign > .studio-main {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  background: var(--yuncai-paper);
+}
+
+.studio-shell.is-dialogue-redesign .home-content {
+  min-height: 0;
+  overflow: hidden;
+  background: var(--yuncai-paper);
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .saios-subpage {
+  display: block;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-page {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr);
+  gap: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--yuncai-ink);
+  background-color: var(--yuncai-paper);
+  background-image:
+    radial-gradient(1200px 600px at 85% -10%, rgb(255 236 200 / 70%), transparent 60%),
+    radial-gradient(900px 500px at 0% 100%, rgb(214 190 150 / 35%), transparent 60%),
+    linear-gradient(rgb(90 60 30 / 3.5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(90 60 30 / 3.5%) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+}
+
+.yuncai-dialogue-nav {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding: 22px 18px 16px;
+  border-right: 1px solid var(--yuncai-line);
+  background: linear-gradient(180deg, rgb(239 229 210 / 90%), rgb(236 224 202 / 95%));
+}
+
+.yuncai-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 54px;
+  padding: 0 7px 19px;
+  border-bottom: 1px solid var(--yuncai-line);
+  color: var(--yuncai-ink);
+}
+
+.yuncai-wordmark-seal {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--yuncai-cinnabar);
+  border-radius: 50%;
+  color: var(--yuncai-cinnabar);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 20px;
+}
+
+.yuncai-wordmark strong,
+.yuncai-wordmark small {
+  display: block;
+}
+
+.yuncai-wordmark strong {
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  line-height: 1.1;
+}
+
+.yuncai-wordmark small {
+  margin-top: 4px;
+  color: var(--yuncai-ink-soft);
+  font-size: 11px;
+  letter-spacing: .08em;
+}
+
+.yuncai-primary-nav {
+  display: grid;
+  gap: 4px;
+  margin: 22px 0 24px;
+}
+
+.yuncai-primary-nav button,
+.yuncai-settings-link {
+  display: flex;
+  min-width: 0;
+  height: 42px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.yuncai-primary-nav button:hover,
+.yuncai-settings-link:hover {
+  background: rgb(226 216 201 / 56%);
+  color: var(--yuncai-ink);
+}
+
+.yuncai-primary-nav button.is-active {
+  position: relative;
+  background: #e8e0d3;
+  color: var(--yuncai-ink);
+}
+
+.yuncai-primary-nav button.is-active::before {
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--yuncai-cinnabar);
+  content: "";
+}
+
+.yuncai-recent-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding: 0 8px;
+  border-top: 1px solid var(--yuncai-line);
+  color: var(--yuncai-ink-soft);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 13px;
+}
+
+.yuncai-recent-heading button,
+.yuncai-thread-delete {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--yuncai-ink-faint);
+  cursor: pointer;
+}
+
+.yuncai-recent-heading button:hover,
+.yuncai-thread-delete:hover {
+  background: var(--yuncai-paper-deep);
+  color: var(--yuncai-ink);
+}
+
+.yuncai-thread-list {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px -4px 12px;
+  overflow: auto;
+}
+
+.yuncai-sidebar-empty {
+  padding: 8px 11px;
+  color: var(--yuncai-ink-faint);
+  font-size: 12px;
+}
+
+.yuncai-thread-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  border-radius: 8px;
+  transition: background-color 140ms ease;
+}
+
+.yuncai-thread-row:hover,
+.yuncai-thread-row.is-active {
+  background: #e9e1d5;
+}
+
+.yuncai-thread-open {
+  display: flex;
+  min-width: 0;
+  min-height: 60px;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  justify-content: flex-start;
+  padding: 7px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--yuncai-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.yuncai-thread-thumb {
+  position: relative;
+  display: grid;
+  width: 46px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 6px;
+  background: var(--yuncai-paper-deep);
+  color: var(--yuncai-ink-faint);
+}
+
+.yuncai-thread-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.yuncai-thread-thumb-fallback {
+  display: grid;
+  place-items: center;
+}
+
+.yuncai-thread-copy {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+
+.yuncai-thread-title {
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yuncai-thread-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--yuncai-ink-faint);
+  font-size: 10px;
+}
+
+.yuncai-thread-delete {
+  margin-right: 4px;
+  opacity: 0;
+}
+
+.yuncai-thread-row:hover .yuncai-thread-delete,
+.yuncai-thread-delete:focus-visible {
+  opacity: 1;
+}
+
+.yuncai-settings-link {
+  min-height: 42px;
+  margin-top: auto;
+  border-top: 1px solid var(--yuncai-line);
+  border-radius: 0;
+}
+
+.yuncai-dialogue-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.yuncai-dialogue-main > [role="alert"] {
+  z-index: 2;
+  margin: 10px 24px 0;
+  border-color: #dab5a9 !important;
+  background: #f7e8e2 !important;
+  color: #6e3028 !important;
+  box-shadow: 0 5px 18px rgb(73 48 27 / 8%);
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  gap: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell.has-right-panel {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface,
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell > .saios-panel {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface {
+  --dialogue-markdown-color: var(--yuncai-ink);
+  --dialogue-heading-color: #241f1a;
+  --dialogue-heading-soft: #413a32;
+  --dialogue-code-bg: #eee8de;
+  --dialogue-code-fg: #443c33;
+  gap: 0;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface > .saios-panel-head {
+  min-height: 72px;
+  padding: 14px clamp(24px, 3.2vw, 40px) 12px;
+  border-bottom: 1px solid var(--yuncai-line) !important;
+}
+
+.yuncai-dialogue-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+
+.yuncai-dialogue-title-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.yuncai-dialogue-avatar {
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  border: 1px solid #cbbba6;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--yuncai-paper-deep);
+}
+
+.yuncai-dialogue-title-block {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.yuncai-dialogue-title {
+  overflow: hidden;
+  max-width: min(48vw, 520px);
+  margin: 0;
+  color: var(--yuncai-ink);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  font-size: clamp(24px, 2.1vw, 31px);
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.yuncai-dialogue-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.yuncai-update-anchor {
+  position: relative;
+}
+
+.yuncai-update-trigger,
+.yuncai-update-check,
+.yuncai-update-apply,
+.yuncai-update-popover-head button {
+  display: inline-flex;
+  min-height: 31px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--yuncai-line-strong);
+  border-radius: 7px;
+  background: var(--yuncai-paper-raised);
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.yuncai-update-trigger {
+  padding: 0 9px;
+}
+
+.yuncai-update-trigger:hover,
+.yuncai-update-check:hover,
+.yuncai-update-popover-head button:hover {
+  border-color: #b7a38a;
+  background: #eee7db;
+  color: var(--yuncai-ink);
+}
+
+.yuncai-update-trigger.is-available,
+.yuncai-update-apply {
+  border-color: #b9c8dd;
+  background: #e6edf6;
+  color: #2c5385;
+}
+
+.yuncai-update-trigger.is-available {
+  font-weight: 650;
+}
+
+.yuncai-update-apply {
+  min-height: 34px;
+  padding: 0 11px;
+  font-weight: 650;
+}
+
+.yuncai-update-apply:hover {
+  border-color: #7895bb;
+  background: #d9e4f2;
+}
+
+.yuncai-update-check {
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.yuncai-update-check:disabled,
+.yuncai-update-apply:disabled {
+  cursor: wait;
+  opacity: .58;
+}
+
+.yuncai-update-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 9px);
+  right: 0;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px;
+  border: 1px solid var(--yuncai-line-strong);
+  border-radius: 10px;
+  background: var(--yuncai-paper-raised);
+  box-shadow: 0 12px 32px rgb(48 38 25 / 16%);
+  color: var(--yuncai-ink);
+}
+
+.yuncai-update-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.yuncai-update-popover-head strong {
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 15px;
+}
+
+.yuncai-update-popover-head button {
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+}
+
+.yuncai-update-popover > p {
+  margin: 9px 0 10px;
+  color: var(--yuncai-ink-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.yuncai-update-meta {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding: 9px;
+  border-radius: 6px;
+  background: #f1ece3;
+  color: var(--yuncai-ink-soft);
+  font-size: 10px;
+}
+
+.yuncai-update-meta span:first-child {
+  color: var(--yuncai-ink);
+  font-weight: 600;
+}
+
+.yuncai-update-meta code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+}
+
+.yuncai-update-error {
+  margin: 0 0 10px;
+  color: #973d30;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.yuncai-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.yuncai-update-trigger .is-spinning,
+.yuncai-update-check .is-spinning {
+  animation: yuncai-update-spin 850ms linear infinite;
+}
+
+@keyframes yuncai-update-spin {
+  to { transform: rotate(360deg); }
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-message-stream {
+  padding: 18px clamp(18px, 4vw, 60px) !important;
+  scroll-behavior: smooth;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-composer-area {
+  align-items: center;
+  padding: 10px clamp(16px, 3vw, 38px) 16px;
+  border-top: 1px solid var(--yuncai-line);
+  background: linear-gradient(180deg, rgb(246 239 226 / 0%), #f6efe2 20%);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-composer-area > * {
+  width: 100%;
+  max-width: 1180px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-message-stream > .saios-chat-msg {
+  width: min(1180px, 100%);
+  align-self: center;
+}
+
+.yuncai-chat-subtitle {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 0;
+  color: var(--yuncai-ink-soft);
+  font-size: 14px;
+}
+
+.yuncai-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b18b5f;
+}
+
+.yuncai-status-dot.is-online {
+  background: #4a8b70;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .saios-chat-msg {
+  position: relative;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.yuncai-empty-state {
+  display: flex;
+  width: 100%;
+  max-width: 1180px;
+  min-height: min(560px, 68vh);
+  flex: 1 0 auto;
+  margin: 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px clamp(24px, 7vw, 128px) 30px;
+}
+
+.yuncai-empty-kicker {
+  color: var(--yuncai-cinnabar);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 16px;
+  letter-spacing: .12em;
+}
+
+.yuncai-empty-state h2 {
+  max-width: 820px;
+  margin: 22px 0 14px;
+  color: var(--yuncai-ink);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: clamp(34px, 3.5vw, 54px);
+  font-weight: 400;
+  letter-spacing: .025em;
+  line-height: 1.35;
+}
+
+.yuncai-empty-state p {
+  max-width: 790px;
+  margin: 0;
+  color: var(--yuncai-ink-soft);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 19px;
+  line-height: 1.75;
+}
+
+.yuncai-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 38px;
+}
+
+.yuncai-empty-actions button,
+.yuncai-context-edit,
+.yuncai-works-shortcut {
+  display: inline-flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 20px;
+  border: 1px solid var(--yuncai-line-strong);
+  border-radius: 10px;
+  background: #faf7f1;
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.yuncai-empty-actions button:hover,
+.yuncai-context-edit:hover,
+.yuncai-works-shortcut:hover {
+  border-color: #b7a38a;
+  background: #eee7db;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .saios-chat-msg:not(.is-user) .saios-chat-bubble {
+  max-width: min(850px, 91%) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--yuncai-ink) !important;
+  font-size: 15px;
+}
+
+.yuncai-assistant-seal {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d3c2ad;
+  border-radius: 50%;
+  color: var(--yuncai-cinnabar);
+  background: #faf6ed;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 13px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .saios-chat-msg.is-user .saios-chat-bubble {
+  max-width: min(700px, 86%) !important;
+  padding: 11px 16px !important;
+  border: 1px solid #e3d9cb !important;
+  border-radius: 14px 14px 3px 14px !important;
+  background: #eee7db !important;
+  color: var(--yuncai-ink) !important;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 15px;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown {
+  color: var(--dialogue-markdown-color, var(--yuncai-ink)) !important;
+  font-size: 15px !important;
+  line-height: 1.8 !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown h1,
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown h2,
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown h3 {
+  color: var(--dialogue-heading-color, var(--yuncai-ink)) !important;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown h2 {
+  color: var(--dialogue-heading-soft, #413a32) !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown blockquote {
+  border-left-color: #b15a48 !important;
+  background: #f0e9de !important;
+  color: #5d5146 !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown pre {
+  color: var(--dialogue-code-fg, #443c33) !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-markdown a {
+  color: var(--yuncai-indigo) !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell > aside.saios-panel {
+  gap: 14px;
+  padding: 20px 17px;
+  overflow: auto;
+  border-left: 1px solid var(--yuncai-line);
+  background: #f3eee5;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell > aside .saios-panel-head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--yuncai-line);
+}
+
+.yuncai-inspector-context {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.yuncai-inspector-context > div:first-child,
+.yuncai-inspector-context > div:nth-child(2) {
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--yuncai-line);
+}
+
+.yuncai-inspector-context strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--yuncai-ink);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.yuncai-inspector-context p {
+  margin: 5px 0 0;
+  color: var(--yuncai-ink-soft);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.yuncai-inspector-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--yuncai-ink-faint);
+  font-size: 10px;
+  letter-spacing: .06em;
+}
+
+.yuncai-inspector-context .yuncai-context-edit,
+.yuncai-inspector-context .yuncai-works-shortcut {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.yuncai-knowledge-toggle {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 7px;
+  background: #faf7f1;
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+
+.yuncai-knowledge-toggle strong {
+  margin-left: auto;
+  color: var(--yuncai-ink-faint);
+  font-family: inherit;
+  font-size: 10px;
+}
+
+.yuncai-knowledge-toggle.is-enabled {
+  border-color: #b9cabb;
+  background: #edf2e9;
+  color: #456953;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector .saios-pill {
+  min-width: 0;
+  padding: 0 7px;
+  font-size: 10px !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-subcard,
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell > aside .saios-subcard {
+  border-color: var(--yuncai-line);
+  background: #faf7f1;
+  box-shadow: none;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .saios-subcard.is-clickable:hover {
+  border-color: var(--yuncai-line-strong);
+  background: #eee7db;
+}
+
+.studio-shell.is-dialogue-redesign .saios-tag,
+.studio-shell.is-dialogue-redesign .saios-pill {
+  border-color: var(--yuncai-line);
+  background: #efe9df;
+  color: var(--yuncai-ink-soft);
+}
+
+.studio-shell.is-dialogue-redesign .saios-pill.is-active {
+  border-color: #c6b49d;
+  background: #e6ddcf;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .saios-btn-ghost {
+  border-color: var(--yuncai-line);
+  background: transparent;
+  box-shadow: none;
+  color: var(--yuncai-ink-soft);
+}
+
+.studio-shell.is-dialogue-redesign .saios-btn-ghost:hover,
+.studio-shell.is-dialogue-redesign .saios-btn-ghost.is-active {
+  border-color: var(--yuncai-line-strong);
+  background: #eee7db;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .saios-btn-primary {
+  border-color: #3d5c8b;
+  background: var(--saios-btn-grad);
+  box-shadow: 0 3px 8px rgb(44 63 88 / 16%);
+}
+
+.studio-shell.is-dialogue-redesign .saios-select,
+.studio-shell.is-dialogue-redesign .saios-input {
+  border-color: var(--yuncai-line-strong) !important;
+  background: #fbf9f4 !important;
+  color: var(--yuncai-ink) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer {
+  border-color: #d8cbbc !important;
+  background: #fbf9f4 !important;
+  box-shadow: 0 6px 24px rgb(67 52 34 / 7%);
+  border-radius: 16px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer textarea {
+  min-height: 84px;
+  color: var(--yuncai-ink) !important;
+  font-size: 16px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer textarea::placeholder {
+  color: #958a7d !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-main details > summary,
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-main summary {
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-send-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border-radius: 9px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area > div:not(.yuncai-composer) > button.saios-btn-ghost {
+  min-height: 42px;
+  padding-inline: 14px;
+  border-radius: 10px;
+  background: rgb(250 247 241 / 72%);
+  color: var(--yuncai-ink-soft);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 12px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area > details {
+  min-height: 28px;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area > details > summary {
+  min-height: 24px;
+  color: var(--yuncai-ink-soft) !important;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 13px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area > details + div button {
+  min-height: 34px !important;
+  padding: 0 11px !important;
+  border: 1px solid var(--yuncai-line-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--yuncai-ink-soft);
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-size: 12px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area > details + div button:hover {
+  background: #eee7db;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer > div:last-child {
+  min-height: 40px;
+  padding-top: 8px !important;
+  border-color: var(--yuncai-line) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer > div:last-child > span {
+  color: #809ac1 !important;
+}
+
+.studio-shell.is-dialogue-redesign .saios-dialogue-shell > section > details {
+  padding: 9px 26px;
+  border-bottom: 1px solid var(--yuncai-line);
+  color: var(--yuncai-ink-soft);
+}
+
+@media (max-width: 1100px) {
+  .studio-shell.is-dialogue-redesign .saios-dialogue-page {
+    grid-template-columns: 214px minmax(0, 1fr);
+  }
+
+  .studio-shell.is-dialogue-redesign .saios-dialogue-shell.has-right-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-shell.is-dialogue-redesign .saios-dialogue-shell.has-right-panel > aside.saios-panel {
+    position: absolute;
+    z-index: 8;
+    inset: 72px 0 0 auto;
+    width: min(320px, 84vw);
+    border-left: 1px solid var(--yuncai-line-strong);
+    box-shadow: -12px 0 32px rgb(36 30 22 / 12%);
+  }
+
+  .yuncai-dialogue-title-row {
+    gap: 10px;
+  }
+
+  .yuncai-chat-subtitle {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .studio-shell.is-dialogue-redesign .saios-dialogue-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-nav {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px 14px;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--yuncai-line);
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-wordmark {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-wordmark-seal {
+    width: 32px;
+    height: 32px;
+    font-size: 17px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-wordmark strong {
+    font-size: 18px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-wordmark small {
+    display: none;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-recent-heading {
+    display: flex;
+    grid-column: 1 / -1;
+    min-height: 24px;
+    padding: 0 6px;
+    border-top: 1px solid var(--yuncai-line);
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-primary-nav {
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+    margin: 0;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-primary-nav button {
+    width: 42px;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-primary-nav {
+    padding-right: 38px;
+    padding-left: 40px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-settings-link {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 38px;
+    height: 40px;
+    min-height: 40px;
+    justify-content: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    font-size: 0;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-thread-list {
+    display: flex;
+    grid-column: 1 / -1;
+    min-height: 0;
+    max-height: 48px;
+    flex-direction: row;
+    gap: 5px;
+    margin: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-thread-row {
+    min-width: 130px;
+    max-width: 220px;
+    flex: 0 0 auto;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-thread-open {
+    min-height: 42px;
+    gap: 6px;
+    padding: 4px 6px;
+  }
+
+  .yuncai-thread-thumb {
+    width: 38px;
+    height: 32px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-thread-delete {
+    display: none;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-main {
+    min-height: 0;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-chat-surface > .saios-panel-head {
+    min-height: 60px;
+    padding-inline: 14px;
+  }
+
+  .studio-shell.is-dialogue-redesign .saios-dialogue-shell > section > details {
+    padding-inline: 14px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-chat-surface .saios-chat-bubble {
+    max-width: 94% !important;
+  }
+
+  .yuncai-dialogue-title {
+    max-width: 42vw;
+    font-size: 22px;
+  }
+
+  .yuncai-chat-subtitle {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-shell.is-dialogue-redesign *,
+  .studio-shell.is-dialogue-redesign *::before,
+  .studio-shell.is-dialogue-redesign *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Final composition pass: match the supplied conversation-first canvas. */
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-title-row {
+  flex-wrap: nowrap;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-title {
+  max-width: min(52vw, 560px);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-subtitle {
+  margin: 0;
+  font-size: 14px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-empty-state {
+  min-height: min(420px, 52vh);
+  flex: 1 0 min(420px, 52vh);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-empty-kicker {
+  letter-spacing: .04em;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-empty-state h2 {
+  max-width: 900px;
+  margin-top: 22px;
+  font-size: clamp(36px, 3.6vw, 58px);
+  line-height: 1.42;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-empty-state p {
+  max-width: 820px;
+  font-size: clamp(16px, 1.35vw, 21px);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-empty-actions button {
+  min-height: 52px;
+  padding-inline: 20px;
+  font-size: 16px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-message-stream > .saios-chat-msg:not(.is-user) {
+  align-items: flex-start;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-message-stream > .saios-chat-msg.is-user {
+  justify-content: flex-start;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-actions {
+  border-top-color: var(--yuncai-line) !important;
+  color: var(--yuncai-ink-faint) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-reasoning {
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-reasoning-content {
+  border: 1px solid var(--yuncai-line) !important;
+  background: #f0e9de !important;
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] {
+  border-color: var(--yuncai-line-strong) !important;
+  background: #f7f2e9 !important;
+  box-shadow: none !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] > div:first-child {
+  background: #eee7db !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > details {
+  border-color: var(--yuncai-line) !important;
+  background: #fbf9f4 !important;
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > details summary {
+  color: var(--yuncai-ink) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-task-card {
+  border-color: var(--yuncai-line-strong) !important;
+  background: #fbf9f4 !important;
+  color: var(--yuncai-ink) !important;
+  box-shadow: 0 4px 16px rgb(67 52 34 / 5%);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-task-card [style*="color:"] {
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-task-card summary,
+.studio-shell.is-dialogue-redesign .yuncai-task-card strong {
+  color: var(--yuncai-ink) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-plan-card,
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-citation-card,
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-approval-card,
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-artifact-card,
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > div[aria-label$="卡片"] {
+  border-color: var(--yuncai-line-strong) !important;
+  background: #fbf9f4 !important;
+  color: var(--yuncai-ink) !important;
+  box-shadow: 0 4px 16px rgb(67 52 34 / 5%);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-plan-card [style*="background:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-citation-card [style*="background:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-approval-card [style*="background:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-artifact-card [style*="background:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > div[aria-label$="卡片"] [style*="background:"] {
+  background: #f0e9de !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-plan-card :not(svg)[style*="color:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-citation-card :not(svg)[style*="color:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-approval-card :not(svg)[style*="color:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-artifact-card :not(svg)[style*="color:"],
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > div[aria-label$="卡片"] :not(svg)[style*="color:"] {
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > div[aria-label$="卡片"] strong,
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > .yuncai-task-card strong {
+  color: var(--yuncai-ink) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-media-prompt,
+.studio-shell.is-dialogue-redesign .yuncai-input-failure,
+.studio-shell.is-dialogue-redesign .yuncai-active-target {
+  border-color: var(--yuncai-line-strong) !important;
+  background: #f0e9de !important;
+  color: var(--yuncai-ink-soft) !important;
+  box-shadow: none !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-media-prompt [style*="background:"],
+.studio-shell.is-dialogue-redesign .yuncai-input-failure [style*="color:"],
+.studio-shell.is-dialogue-redesign .yuncai-active-target [style*="background:"] {
+  background: #e9e1d5 !important;
+  color: var(--yuncai-ink-soft) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area [aria-label="流式恢复提示"] {
+  color: var(--yuncai-ink-soft) !important;
+}
+
+@media (max-width: 720px) {
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-avatar {
+    width: 36px;
+    height: 36px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-title-row {
+    gap: 8px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-empty-state {
+    min-height: min(320px, 45vh);
+    flex-basis: min(320px, 45vh);
+    padding: 24px 12px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-empty-state h2 {
+    font-size: clamp(29px, 8vw, 40px);
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-empty-state p {
+    font-size: 15px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-empty-actions button {
+    min-height: 42px;
+    padding-inline: 12px;
+    font-size: 13px;
+  }
+}
+
+/* Source-faithful layout pass: compact title row, visible desktop inspector,
+   full-width creative output, and real runtime state in the sidebar. */
+.studio-shell.is-dialogue-redesign .saios-dialogue-page {
+  background-image:
+    radial-gradient(1100px 520px at 88% -8%, rgb(255 236 200 / 42%), transparent 62%),
+    radial-gradient(780px 460px at 0% 100%, rgb(214 190 150 / 22%), transparent 62%),
+    linear-gradient(rgb(90 60 30 / 1.8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(90 60 30 / 1.8%) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-nav {
+  position: relative;
+  isolation: isolate;
+  padding: 22px 18px 12px;
+  background: linear-gradient(180deg, rgb(239 229 210 / 92%), rgb(236 224 202 / 96%));
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-nav::after {
+  position: absolute;
+  z-index: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 288px;
+  background: url("/home/ink-peaks.jpg") center bottom / cover no-repeat;
+  content: "";
+  opacity: .4;
+  filter: grayscale(.6) sepia(.4);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 70%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 70%);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-nav > * {
+  position: relative;
+  z-index: 1;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-wordmark {
+  min-height: 54px;
+  gap: 8px;
+  padding: 0 8px 18px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-wordmark-title {
+  color: var(--yuncai-ink);
+  font-family: var(--font-logo);
+  font-size: 42px;
+  letter-spacing: .04em;
+  line-height: 1;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-wordmark-stamp {
+  display: grid;
+  width: 14px;
+  height: 16px;
+  margin: 0 0 16px -2px;
+  place-items: center;
+  border-radius: 2px;
+  background: var(--yuncai-cinnabar);
+  color: var(--yuncai-paper-raised);
+  font-size: 9px;
+  line-height: 1;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-thread-list {
+  flex: 1 1 auto;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-card {
+  flex: 0 0 auto;
+  margin: 4px 0 10px;
+  padding: 10px 11px;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 9px;
+  background: rgb(255 250 243 / 76%);
+  backdrop-filter: blur(10px);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-card-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--yuncai-ink-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-card-heading > span:nth-child(2) {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #b47b4a;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-dot.is-online {
+  background: #34836d;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-state {
+  color: var(--yuncai-ink-faint);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-card-copy {
+  margin: 6px 0 0 15px;
+  color: var(--yuncai-ink-faint);
+  font-size: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-bars {
+  display: flex;
+  height: 20px;
+  align-items: end;
+  gap: 3px;
+  margin: 9px 0 0;
+  padding: 0 1px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-bars span {
+  flex: 1 1 0;
+  min-width: 2px;
+  border-radius: 2px 2px 0 0;
+  background: rgb(39 74 157 / 36%);
+  transform-origin: center bottom;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-runtime-bars.is-active span {
+  background: rgb(178 53 43 / 58%);
+  animation: yuncai-runtime-pulse 720ms ease-in-out infinite alternate;
+  animation-delay: calc(var(--bar-index, 0) * 18ms);
+}
+
+@keyframes yuncai-runtime-pulse {
+  from { transform: scaleY(.55); }
+  to { transform: scaleY(1); }
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-settings-link {
+  margin-top: 0;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-main > .yuncai-page-alert {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 14px 0;
+  padding: 5px 9px;
+  border: 1px solid #dab5a9;
+  border-radius: 7px;
+  background: #f7e8e2;
+  box-shadow: 0 3px 12px rgb(73 48 27 / 6%);
+  color: #6e3028;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-page-alert > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-page-alert-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-page-alert .saios-btn-ghost,
+.studio-shell.is-dialogue-redesign .yuncai-page-alert .saios-btn-primary {
+  min-height: 24px;
+  padding-inline: 8px;
+  font-size: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface > .saios-panel-head {
+  min-height: 70px;
+  padding: 12px clamp(24px, 3.2vw, 40px) 11px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-title-row {
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-title-block {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 15px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-title {
+  max-width: min(42vw, 500px);
+  font-size: clamp(24px, 2vw, 31px);
+  line-height: 1.2;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-subtitle {
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 7px;
+  padding-left: 14px;
+  border-left: 1px solid var(--yuncai-line-strong);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-subtitle > span {
+  overflow: hidden;
+  max-width: 260px;
+  text-overflow: ellipsis;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-subtitle .yuncai-unbound-context {
+  color: var(--yuncai-ink-faint);
+  font-size: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-head-actions {
+  gap: 7px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-ready-indicator {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 999px;
+  color: var(--yuncai-ink-soft);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-ready-indicator > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34836d;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-ready-indicator.is-busy > span {
+  background: #b66e36;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-ready-indicator.is-offline > span {
+  background: #b2352b;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-update-trigger {
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-header-menu {
+  position: relative;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-header-menu > summary {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 8px;
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  list-style: none;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-header-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-header-menu-items {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 7px);
+  right: 0;
+  display: grid;
+  min-width: 152px;
+  gap: 3px;
+  padding: 5px;
+  border: 1px solid var(--yuncai-line-strong);
+  border-radius: 8px;
+  background: var(--yuncai-paper-raised);
+  box-shadow: 0 8px 22px rgb(48 38 25 / 14%);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-header-menu-items button {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-header-menu-items button:hover {
+  background: var(--yuncai-paper-deep);
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-dialogue-shell.has-right-panel {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector {
+  gap: 12px;
+  padding: 16px 17px 14px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-heading {
+  display: flex;
+  min-height: 42px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-heading span {
+  display: block;
+  color: var(--yuncai-ink-faint);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: .1em;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-heading h2 {
+  margin: 4px 0 0;
+  color: var(--yuncai-ink);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-heading button {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--yuncai-ink-faint);
+  cursor: pointer;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-heading button:hover {
+  background: var(--yuncai-paper-deep);
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-card {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 10px;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 9px;
+  background: rgb(255 250 243 / 78%);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-card > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-card strong {
+  overflow: hidden;
+  color: var(--yuncai-ink);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-card span:not(.yuncai-runtime-dot) {
+  color: var(--yuncai-ink-faint);
+  font-size: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-tabs {
+  min-height: 34px;
+  padding: 0;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-tabs > div {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-tabs .saios-pill {
+  position: relative;
+  min-height: 32px !important;
+  padding: 0 8px !important;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--yuncai-ink-faint);
+  font-size: 11px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-tabs .saios-pill.is-active {
+  background: transparent;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-tabs .saios-pill.is-active::after {
+  position: absolute;
+  right: 7px;
+  bottom: -1px;
+  left: 7px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--yuncai-cinnabar);
+  content: "";
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-settings {
+  display: grid;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid var(--yuncai-line);
+  border-radius: 8px;
+  background: #faf7f1;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-settings label {
+  display: grid;
+  gap: 5px;
+  color: var(--yuncai-ink-faint);
+  font-size: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-agent-settings .saios-select {
+  width: 100%;
+  height: 34px;
+  font-size: 11px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-context-disclosure {
+  padding-top: 10px;
+  border-top: 1px solid var(--yuncai-line);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-context-disclosure > summary {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  color: var(--yuncai-ink-soft);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-inspector-context-disclosure[open] > summary {
+  margin-bottom: 9px;
+  color: var(--yuncai-ink);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-message-stream {
+  padding: 20px clamp(18px, 4vw, 60px) 24px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .yuncai-message-stream > .saios-chat-msg.is-user {
+  justify-content: flex-end;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-assistant-seal {
+  width: 3px;
+  height: 21px;
+  margin-top: 7px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--yuncai-cinnabar);
+  color: transparent;
+  font-size: 0;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-chat-surface .saios-chat-msg:not(.is-user) .saios-chat-bubble {
+  width: 100%;
+  max-width: min(1180px, 100%) !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras {
+  width: 100%;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras > div[aria-label="对话生成的媒体结果"] {
+  grid-template-columns: minmax(0, 1fr) !important;
+  width: 100%;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] {
+  border-color: var(--yuncai-line) !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] > div:first-child {
+  background: #e9e2d7 !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] > div:last-child {
+  gap: 7px !important;
+  padding: 9px 10px !important;
+  border-top-color: var(--yuncai-line) !important;
+  background: #f6f0e6 !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] > div:last-child .saios-btn-primary {
+  border-color: #b9c8dd;
+  background: #e6edf6;
+  color: #2c5385;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-message-extras [data-media-id] > div:last-child .saios-btn-ghost {
+  border-color: var(--yuncai-line);
+  background: transparent;
+  color: var(--yuncai-ink-soft);
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer-area {
+  padding-top: 10px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer {
+  border-radius: 14px !important;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-composer textarea {
+  min-height: 74px;
+}
+
+.studio-shell.is-dialogue-redesign .yuncai-empty-state h2 {
+  margin-top: 18px;
+  font-size: clamp(34px, 3vw, 46px);
+}
+
+@media (max-width: 1280px) {
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-shell.has-right-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-inspector {
+    position: absolute;
+    z-index: 8;
+    inset: 0 0 0 auto;
+    width: min(320px, 86vw);
+    border-left: 1px solid var(--yuncai-line-strong);
+    box-shadow: -12px 0 32px rgb(36 30 22 / 12%);
+  }
+}
+
+@media (max-width: 720px) {
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-title-block {
+    display: grid;
+    gap: 2px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-chat-subtitle {
+    padding: 0;
+    border: 0;
+    font-size: 10px;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-ready-indicator {
+    display: none;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-inspector {
+    top: 0;
+  }
+
+  .studio-shell.is-dialogue-redesign .yuncai-dialogue-main > .yuncai-page-alert {
+    align-items: flex-start;
+    margin-inline: 8px;
+  }
+}

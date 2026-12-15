@@ -1,0 +1,66 @@
+/target/
+**/target/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.exe
+*.msi
+
+# 机密：本地 .env 里有邮箱授权码/API key，绝不入库
+.env
+.env.*
+!.env.example
+# 本地媒体桥令牌（pc-bridge 的 pc-token.txt），绝不入库
+pc-token.txt
+# 本地会话/编辑器状态
+.sessions/
+.zcode/
+.workbuddy/
+# 导入的会话日志（只读分析用）与 Windows 权限修复的备份/回滚记录
+session/
+.acl-recovery/
+
+# 前端（apps/studio）
+node_modules/
+dist/
+# 沙箱下 cargo/vite 的变通输出目录（本会话只能写自己新建的目录）
+.build-target/
+.build-web/
+**/.build-web/
+# 本机测试临时目录（ffmpeg 实跑测试把 TEMP 指到仓库内）
+.tmp-test/
+# AgentTeams 本机团队状态（会话级，不属于仓库内容）
+.agent-teams/
+*.local
+.deploy-host
+dev.log
+debug.log
+__pycache__/
+*.pyc
+# 参考项目（只读学习用，不属于本仓库）
+explame/
+fixslop/
+rea-toon/
+rea-video/
+
+# 独立子仓库与临时评审/演示产物
+/apps/dread-archive/
+/apps/kb/
+/apps/horror/
+/apps/agent-handbook/
+/apps/novel-site/
+/dread-archive/
+/music-exports/
+/canvas/
+/_video_review/
+/deliverables/
+apps/studio/evals/history/
+
+# 本地编译临时目录（cargo test 的 TMP 指向）
+.build-tmp/
+
+# 本机临时产物（vite/cargo/验收脚本输出、临时编译目录）
+.tmp/
+target-review/
+*.pdb

@@ -1,0 +1,16 @@
+[package]
+name = "yz-story-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "云章 Story-to-Video OS 领域内核（Story/NKG/Asset/JEV/Hooks/Outbox/Provider 能力矩阵）"
+
+[dependencies]
+base64.workspace = true
+chrono = "0.4"
+rusqlite.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.10"
+ureq.workspace = true
+uuid.workspace = true

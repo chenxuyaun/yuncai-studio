@@ -1,0 +1,50 @@
+{
+  "id": "hard-v3b",
+  "name": "hard-v3 补跑（配额恢复后）",
+  "description": "只保留 hard-v3 里被 QUOTA 打断的两题（二进制记录/时间窗），用于补有效数据。",
+  "max_rounds": 3,
+  "tasks": [
+    {
+      "setup": [
+        {
+          "path": "data.b64",
+          "content": "WU5DMQMABWFscGhhCgAAAARiZXRh/f///wVnYW1tYQcAAAA="
+        }
+      ],
+      "title": "解析自定义二进制记录",
+      "body": "# 解析自定义二进制记录\n\n`data.b64` 是二进制文件的 Base64。二进制格式（全部小端）：\n\n- 4 字节魔数：ASCII `YNC1`；\n- 2 字节无符号整数 `count`；\n- 重复 `count` 次记录：\n  - 1 字节无符号 `len`；\n  - `len` 字节 UTF-8 字符串 `name`；\n  - 4 字节有符号整数 `value`。\n\n解析后输出 `result.json`：\n`{\"count\":3,\"sum\":14,\"names\":[\"alpha\",\"beta\",\"gamma\"]}`（names 按字符串升序）。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: result.json\n  min_bytes: 10\n- id: count\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw result.json); if($j.count -ne 3){exit 1}\n  expect_exit: 0\n```",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw result.json); if($j.sum -ne 14){exit 1}; if(($j.names -join ',') -ne 'alpha,beta,gamma'){exit 1}",
+          "id": "exact"
+        }
+      ],
+      "category": "数据",
+      "human_minutes": 12,
+      "id": "binary-records"
+    },
+    {
+      "setup": [
+        {
+          "path": "access.log",
+          "content": "2026-11-09T10:00:00 50 /a\n2026-11-09T10:00:05 120 /b\n2026-11-09T10:00:59 101 /c\n2026-11-09T10:01:00 100 /d\n2026-11-09T10:01:30 200 /e\n2026-11-09T10:02:00 999 /f"
+        }
+      ],
+      "title": "按分钟统计慢请求",
+      "body": "# 按分钟统计慢请求\n\n`access.log` 每行：`ISO时间 耗时毫秒 路径`。\n\n统计 **10:00 与 10:01 两个整分钟**内、耗时 **严格大于 100ms** 的请求数，输出 `stats.json`：\n`{\"10:00\":2,\"10:01\":1}`。\n\n注意边界：耗时正好 100 不算；秒数到 59 属于当前分钟；下一分钟整点不属于上一分钟。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: stats.json\n  min_bytes: 2\n- id: first\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw stats.json); if($j.'10:00' -ne 2){exit 1}\n  expect_exit: 0\n```",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw stats.json); if($j.'10:01' -ne 1){exit 1}; if($j.PSObject.Properties.Name.Count -ne 2){exit 1}",
+          "id": "exact"
+        }
+      ],
+      "category": "数据",
+      "human_minutes": 10,
+      "id": "time-window"
+    }
+  ]
+}

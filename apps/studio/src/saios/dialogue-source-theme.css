@@ -1,0 +1,122 @@
+/* Sidebar primitives copied from future-agi-platform-redesign/src/index.css. */
+.studio-shell.is-dialogue-redesign {
+  font-family: var(--font-serif);
+}
+
+.side-bg {
+  background: linear-gradient(180deg, rgb(239 229 210 / 90%), rgb(236 224 202 / 95%));
+}
+
+.brush-active {
+  background: linear-gradient(90deg, rgb(214 190 150 / 55%), rgb(214 190 150 / 15%) 85%, transparent);
+  border-radius: 6px 28px 28px 6px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  letter-spacing: .04em;
+}
+
+.reference-nav-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-size: 17px;
+  transition: color 150ms ease;
+}
+
+.reference-nav-item:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+.reference-add-thread {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  color: #6a5e53;
+  background: transparent;
+}
+
+.reference-add-thread:hover,
+.reference-delete-thread:hover {
+  color: #b2352b;
+  background: #e7dac2;
+}
+
+.reference-thread-row {
+  position: relative;
+}
+
+.reference-thread-open {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: .75rem;
+  padding: .625rem .75rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  text-align: left;
+}
+
+.reference-thread-row.is-active .reference-thread-open {
+  background: rgb(231 218 194 / 80%);
+  box-shadow: inset 0 0 0 1px rgb(120 90 50 / 8%);
+}
+
+.reference-thread-open:hover {
+  background: rgb(231 218 194 / 40%);
+}
+
+.reference-delete-thread {
+  position: absolute;
+  top: 50%;
+  right: .35rem;
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 999px;
+  color: #9a8d7f;
+  background: rgb(246 239 226 / 88%);
+  opacity: 0;
+  transition: opacity 150ms ease, color 150ms ease, background 150ms ease;
+}
+
+.reference-thread-row:hover .reference-delete-thread,
+.reference-delete-thread:focus-visible {
+  opacity: 1;
+}
+
+.reference-settings {
+  flex: 0 0 auto;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  background: transparent;
+}
+
+.reference-settings.is-active {
+  color: #231d19;
+  background: linear-gradient(90deg, rgb(214 190 150 / 55%), rgb(214 190 150 / 15%) 85%, transparent);
+  border-radius: 6px 28px 28px 6px;
+}
+
+@media (max-height: 760px) {
+  .dialogue-reference-sidebar > div:nth-of-type(2) {
+    padding-top: 1rem;
+    padding-bottom: .75rem;
+  }
+}

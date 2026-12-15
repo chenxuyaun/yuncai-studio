@@ -1,0 +1,19 @@
+[Unit]
+Description=YunCai Knowledge - AKOS phase 1 retrieval (BM25, Node 22)
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/yuncai-knowledge
+# ExecStart 由 remote-install.sh 按服务器实际 node22 路径改写（nvm 路径随版本变化）。
+ExecStart=/home/ubuntu/.nvm/versions/node/v22.23.2/bin/node /opt/yuncai-knowledge/server.mjs /opt/yuncai-knowledge
+Restart=on-failure
+RestartSec=5
+# 服务器 1.9G 内存偏紧（方案硬性要求）：语料 ~30KB，300M 上限富余且防失控。
+MemoryMax=300M
+Environment=HOST=127.0.0.1
+Environment=PORT=18700
+
+[Install]
+WantedBy=multi-user.target

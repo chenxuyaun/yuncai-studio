@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>云章 · 模型网关配置</title>
+<style>
+  :root {
+    --bg: #070d1c; --panel: #0c162e; --panel2: #101c38; --line: rgba(120, 152, 214, .16);
+    --text: #e8eefc; --muted: #8fa3c8; --accent: #3b82f6; --accent2: #22d3ee;
+    --ok: #34d399; --warn: #fbbf24; --err: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
+  header h1 small { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 10px; }
+  a { color: var(--accent2); text-decoration: none; }
+  main { max-width: 1040px; margin: 0 auto; padding: 22px 28px 60px; display: flex; flex-direction: column; gap: 22px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+  section h2 { margin: 0 0 12px; font-size: 14px; font-weight: 700; color: #cfe0ff; letter-spacing: .4px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 5px; }
+  input, select { background: #060c18; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; min-width: 0; }
+  input:focus, select:focus { outline: none; border-color: rgba(59, 130, 246, .65); }
+  button { background: #15233f; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: rgba(59, 130, 246, .55); }
+  button.primary { background: linear-gradient(135deg, #1d4ed8, #0891b2); border-color: transparent; font-weight: 600; }
+  button.danger { color: var(--err); }
+  button.small { padding: 5px 10px; font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table td:last-child { white-space: nowrap; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.on { color: var(--ok); border-color: rgba(52, 211, 153, .45); }
+  .badge.warn { color: var(--warn); border-color: rgba(251, 191, 36, .45); }
+  code, .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; word-break: break-all; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 13px; align-items: center; }
+  .kv .k { color: var(--muted); }
+  .hint { color: var(--muted); font-size: 12px; }
+  #toast { position: fixed; right: 24px; bottom: 24px; background: #101c38; border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; font-size: 13px; opacity: 0; transition: opacity .2s; max-width: 420px; }
+  #toast.show { opacity: 1; }
+  #toast.err { border-color: rgba(251, 113, 133, .6); color: #ffd1dc; }
+  .search-hit { border-top: 1px solid var(--line); padding: 8px 0; font-size: 12.5px; }
+  .search-hit b { color: #9db7ff; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>云章 · 模型网关 <small>本地模型配置 / OpenAI 兼容入口 / 写作参考知识库</small></h1>
+  <div class="row">
+    <a href="/write">写作页 →</a>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>网关信息</h2>
+    <div class="kv">
+      <span class="k">OpenAI 入口</span><span class="mono" id="gwBase">—</span>
+      <span class="k">访问令牌</span>
+      <span class="row">
+        <span class="mono" id="gwToken">—</span>
+        <button class="small" onclick="toggleToken()" id="tokenBtn">显示</button>
+        <button class="small" onclick="copyToken()">复制</button>
+        <button class="small" onclick="resetToken()">重置</button>
+      </span>
+      <span class="k">接入示例</span>
+      <span class="mono hint">把任意工具（Cherry Studio / Cline / 脚本）的 Base URL 配成上面的入口，API Key 填这枚令牌。</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>模型服务</h2>
+    <table>
+      <thead><tr><th>名称</th><th>类型</th><th>模型</th><th>地址</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="providers"></tbody>
+    </table>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" onclick="openForm()">添加服务</button>
+      <span class="hint">密钥写入 Windows 系统凭据库（与云章共用同一套目标名），不落盘、不回传。</span>
+    </div>
+
+    <div id="form" style="display:none; margin-top:16px; border-top:1px solid var(--line); padding-top:14px">
+      <div class="grid2">
+        <label>名称<input id="fName" placeholder="如：GLM 官方 / 本地网关" /></label>
+        <label>类型
+          <select id="fKind">
+            <option value="chat">chat（对话）</option>
+            <option value="embedding">embedding（向量）</option>
+          </select>
+        </label>
+        <label>Base URL<input id="fBase" placeholder="https://open.bigmodel.cn/api/paas/v4 或 http://127.0.0.1:3425/v1" /></label>
+        <label>模型名<input id="fModel" placeholder="如 glm-4.6 / deepseek-chat" /></label>
+        <label>API Key（编辑时留空表示不修改）<input id="fKey" type="password" placeholder="sk-..." /></label>
+        <label style="flex-direction:row; align-items:center; gap:8px; margin-top:20px">
+          <input type="checkbox" id="fDefault" style="width:16px;height:16px" /> 设为该类型默认
+        </label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" onclick="saveProvider()" id="saveBtn">保存</button>
+        <button onclick="closeForm()">取消</button>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>写作参考知识库</h2>
+    <div class="kv">
+      <span class="k">索引状态</span><span id="kbState">—</span>
+      <span class="k">来源块数</span><span id="kbCounts">—</span>
+    </div>
+    <div class="grid2" style="margin-top:12px">
+      <label>方法论文档目录（逗号分隔）<input id="kbDirs" placeholder="docs" /></label>
+      <label>语料库 JSONL 路径（留空用默认）<input id="kbCorpus" placeholder="<数据目录>/kb/corpus.jsonl" /></label>
+    </div>
+    <label style="flex-direction:row; align-items:center; gap:8px; margin-top:10px">
+      <input type="checkbox" id="kbWorks" style="width:16px;height:16px" /> 索引云章作品库（只读 saios/novels.db）
+    </label>
+    <div class="row" style="margin-top:12px">
+      <button onclick="saveKb()">保存知识库设置</button>
+      <button class="primary" onclick="rebuildKb()" id="rebuildBtn">重建索引</button>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <input id="kbQuery" placeholder="输入一句话测试检索（如：雨夜 书店 招牌）" style="flex:1; min-width:220px" />
+      <button onclick="searchKb()">检索</button>
+    </div>
+    <div id="kbHits" style="margin-top:8px"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+let state = null;
+let showToken = false;
+
+async function api(path, body) {
+  const resp = await fetch(path, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+  return data;
+}
+
+function toast(message, isError) {
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.className = isError ? "show err" : "show";
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.className = ""; }, isError ? 6000 : 2600);
+}
+
+async function refresh() {
+  try {
+    state = await api("/api/state");
+    document.getElementById("gwBase").textContent = state.gateway.baseUrl;
+    document.getElementById("gwToken").textContent = showToken ? state.gateway.token : "••••••••••••（点击显示）";
+    renderProviders();
+    renderKb();
+  } catch (e) {
+    toast(String(e.message || e), true);
+  }
+}
+
+function renderProviders() {
+  const body = document.getElementById("providers");
+  body.innerHTML = "";
+  if (!state.providers.length) {
+    body.innerHTML = `<tr><td colspan="6" class="hint">还没有服务。点「添加服务」填入你自己的模型地址与 Key。</td></tr>`;
+    return;
+  }
+  for (const p of state.providers) {
+    const tr = document.createElement("tr");
+    const isDefault = p.kind === "chat" ? p.isDefaultChat : p.isDefaultEmbedding;
+    tr.innerHTML = `
+      <td>${esc(p.name || "（未命名）")}</td>
+      <td><span class="badge">${esc(p.kind)}</span></td>
+      <td class="mono">${esc(p.model)}</td>
+      <td class="mono">${esc(p.baseUrl)}</td>
+      <td>
+        <span class="badge ${p.hasKey ? "on" : "warn"}">${p.hasKey ? "有密钥" : "无密钥"}</span>
+        ${isDefault ? '<span class="badge on">默认</span>' : ""}
+      </td>
+      <td class="row">
+        ${p.kind === "chat" || p.kind === "embedding" ? `<button class="small" onclick="setDefault('${p.id}')">设默认</button>` : ""}
+        <button class="small" onclick="testProvider('${p.id}')">测试</button>
+        <button class="small" onclick="editProvider('${p.id}')">编辑</button>
+        <button class="small danger" onclick="deleteProvider('${p.id}')">删除</button>
+      </td>`;
+    body.appendChild(tr);
+  }
+}
+
+function renderKb() {
+  const idx = state.kbIndex || {};
+  document.getElementById("kbState").textContent = idx.exists
+    ? `已建立（${(idx.bytes / 1024).toFixed(0)} KB）`
+    : "还没有索引";
+  const counts = state.kbIndex && idx.exists ? "" : "";
+  document.getElementById("kbCounts").textContent = counts || "见重建结果";
+  const kb = state.kb || {};
+  document.getElementById("kbDirs").value = (kb.docDirs || []).join(",");
+  document.getElementById("kbCorpus").value = kb.corpusJsonl || "";
+  document.getElementById("kbWorks").checked = kb.includeWorks !== false;
+}
+
+let editingId = "";
+function openForm(id) {
+  editingId = id || "";
+  document.getElementById("form").style.display = "block";
+  document.getElementById("saveBtn").textContent = editingId ? "保存修改" : "保存";
+  if (!editingId) {
+    fName.value = ""; fBase.value = ""; fModel.value = ""; fKey.value = ""; fKind.value = "chat"; fDefault.checked = false;
+  }
+}
+function closeForm() {
+  document.getElementById("form").style.display = "none";
+  editingId = "";
+}
+function editProvider(id) {
+  const p = state.providers.find((x) => x.id === id);
+  if (!p) return;
+  openForm(id);
+  fName.value = p.name; fBase.value = p.baseUrl; fModel.value = p.model; fKind.value = p.kind; fKey.value = ""; fDefault.checked = false;
+}
+async function saveProvider() {
+  try {
+    await api("/api/providers/save", {
+      id: editingId || null,
+      name: fName.value, baseUrl: fBase.value, model: fModel.value,
+      kind: fKind.value, key: fKey.value || null, makeDefault: fDefault.checked,
+    });
+    toast("已保存");
+    closeForm();
+    await refresh();
+  } catch (e) { toast(String(e.message || e), true); }
+}
+async function deleteProvider(id) {
+  if (!confirm("删除这组模型服务？（系统凭据里的密钥也会删除）")) return;
+  try { await api("/api/providers/delete", { id }); toast("已删除"); await refresh(); }
+  catch (e) { toast(String(e.message || e), true); }
+}
+async function setDefault(id) {
+  try { await api("/api/providers/default", { id }); toast("已设为默认"); await refresh(); }
+  catch (e) { toast(String(e.message || e), true); }
+}
+async function testProvider(id) {
+  try {
+    const r = await api("/api/providers/test", { id });
+    if (r.ok) toast(`连通（HTTP ${r.status}）` + (r.models?.length ? `，模型：${r.models.slice(0, 3).join(" / ")}` : ""));
+    else toast(`不通（HTTP ${r.status || 0}）${r.error || ""}`, true);
+  } catch (e) { toast(String(e.message || e), true); }
+}
+async function saveKb() {
+  try {
+    await api("/api/kb/save", {
+      docDirs: kbDirs.value.split(",").map((s) => s.trim()).filter(Boolean),
+      corpusJsonl: kbCorpus.value.trim(),
+      includeWorks: kbWorks.checked,
+    });
+    toast("知识库设置已保存");
+    await refresh();
+  } catch (e) { toast(String(e.message || e), true); }
+}
+async function rebuildKb() {
+  const btn = document.getElementById("rebuildBtn");
+  btn.disabled = true; btn.textContent = "重建中…";
+  try {
+    const r = await api("/api/kb/rebuild", {});
+    const counts = Object.entries(r.sourceCounts || {}).map(([k, v]) => `${k} ${v} 块`).join(" · ");
+    toast(`索引完成：${r.chunks} 块${counts ? "（" + counts + "）" : ""}`);
+    document.getElementById("kbCounts").textContent = counts || "0";
+    (r.log || []).forEach((line) => console.log("[kb]", line));
+    await refresh();
+  } catch (e) { toast(String(e.message || e), true); }
+  finally { btn.disabled = false; btn.textContent = "重建索引"; }
+}
+async function searchKb() {
+  try {
+    const r = await api("/api/kb/search", { query: kbQuery.value, k: 5 });
+    const box = document.getElementById("kbHits");
+    box.innerHTML = r.items.length
+      ? r.items.map((h) => `<div class="search-hit"><b>${esc(h.source)} · ${esc(h.title)}</b> <span class="hint">score ${h.score.toFixed(2)}</span><div>${esc(h.text)}</div></div>`).join("")
+      : `<div class="hint">没有命中</div>`;
+  } catch (e) { toast(String(e.message || e), true); }
+}
+function toggleToken() {
+  showToken = !showToken;
+  document.getElementById("tokenBtn").textContent = showToken ? "隐藏" : "显示";
+  refresh();
+}
+async function copyToken() {
+  try { await navigator.clipboard.writeText(state.gateway.token); toast("令牌已复制"); }
+  catch { toast("复制失败，请手动选中", true); }
+}
+async function resetToken() {
+  if (!confirm("重置后旧令牌立即失效（重启网关生效）。继续？")) return;
+  try {
+    const r = await api("/api/token/reset", {});
+    toast(r.note || "已重置");
+  } catch (e) { toast(String(e.message || e), true); }
+}
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+refresh();
+</script>
+</body>
+</html>

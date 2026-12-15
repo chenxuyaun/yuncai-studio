@@ -1,0 +1,64 @@
+[package]
+name = "yuncai-studio"
+default-run = "yuncai-studio"
+version = "0.1.0"
+description = "云章 · 工作室（Tauri 外壳 + React 前端）"
+license = "MIT"
+edition = "2024"
+
+[features]
+default = ["protocol-asset"]
+# 让 `cfg(feature = "protocol-asset")` 指向本 crate 的开关，同时映射到 Tauri 的资产协议能力。
+protocol-asset = ["tauri/protocol-asset"]
+
+[lib]
+name = "yuncai_studio_lib"
+# 桌面端仅需 rlib；保留 mobile 用的 staticlib/cdylib 会导致 Windows Release 重复执行 2 次全量 ThinLTO 触发 LLVM OOM。
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.4", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.5", features = ["protocol-asset", "unstable"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-window-state = "2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rusqlite = { workspace = true }
+# 引擎直接链进本进程（不再启动 harness-rs serve，也不走 HTTP）。
+harness-rs = { path = "../../../engine/harness" }
+# provider.rs 仍用 ureq 打媒体桥/远端服务（那是外部依赖，不在引擎迁移范围）。
+ureq = { workspace = true }
+base64 = { workspace = true }
+dirs = { workspace = true }
+log = "0.4"
+uuid = { workspace = true }
+chrono = "0.4"
+image = { workspace = true }
+sha2 = "0.10"
+calamine = { version = "0.40", features = ["dates"] }
+yz-kernel = { workspace = true }
+yz-story-video = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Accessibility",
+] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+

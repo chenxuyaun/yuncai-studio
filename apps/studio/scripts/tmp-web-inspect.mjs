@@ -1,0 +1,11 @@
+import puppeteer from "puppeteer-core";
+const EDGE="C:\\\\Program Files (x86)\\\\Microsoft\\\\Edge\\\\Application\\\\msedge.exe";
+const b=await puppeteer.launch({executablePath:EDGE,headless:"new",args:["--no-sandbox"]});
+const p=await b.newPage();
+const errs=[]; p.on("pageerror",e=>errs.push(String(e))); p.on("console",m=>{if(m.type()==="error")errs.push("console:"+m.text().slice(0,200));});
+await p.goto("http://localhost:5173/dialogue",{waitUntil:"networkidle2",timeout:60000}).catch(e=>errs.push("goto:"+e.message));
+await new Promise(r=>setTimeout(r,1500));
+const info=await p.evaluate(()=>({body:(document.body.innerText||"").slice(0,120),send:Array.from(document.querySelectorAll("button")).filter(x=>x.getAttribute("aria-label")).map(x=>x.getAttribute("aria-label")),textarea:Boolean(document.querySelector("textarea"))}));
+console.log(JSON.stringify({errs,info},null,1));
+await p.screenshot({path:"D:\\\\software\\\\code\\\\ideas\\\\yuncai\\\\.tmp\\\\web-error.png"});
+await b.close();

@@ -1,0 +1,77 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "云章工作室",
+  "version": "0.1.0",
+  "identifier": "site.yuncai.studio",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "云章",
+        "width": 1320,
+        "height": 760,
+        "minWidth": 360,
+        "minHeight": 560,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' asset: http://asset.localhost blob: data: https:",
+        "media-src": "'self' asset: http://asset.localhost blob: data: https://*.freesound.org https://*.jamendo.com https://archive.org https://*.archive.org https://*.openverse.org https://upload.wikimedia.org https://*.mixkit.co https://*.dova-s.jp https://cdn.pixabay.com https://www.sakugabooru.com https://sakugabooru.com",
+        "font-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$LOCALDATA/云章/assets/**",
+          "$LOCALDATA/云章/videos/**",
+          "$LOCALDATA/云章/thumbs/**",
+          "$LOCALDATA/云章/music-exports/**",
+          "$LOCALDATA/云章/comic-exports/**",
+          "$LOCALDATA/云章/exports/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis"],
+    "resources": {
+      "../../../target/release/harness-rs.exe": "engine/harness/harness-rs.exe",
+      "../../../engine/harness/benchmarks": "engine/harness/benchmarks",
+      "../../../engine/harness/templates": "engine/harness/templates",
+      "../../../engine/harness/scripts/probe": "engine/harness/scripts/probe"
+    },
+    "publisher": "云章",
+    "shortDescription": "云章 · 图像工坊",
+    "windows": {
+      "wix": {
+        "language": "zh-CN"
+      },
+      "nsis": {
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
+

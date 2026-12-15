@@ -1,0 +1,24 @@
+[package]
+name = "yz-kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+image.workspace = true
+dirs.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
+ureq.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+# Windows 凭据管理器（提示词库令牌的安全存储）。
+# 版本与 eframe/winit 已经拉进来的那一份对齐，避免同 crate 多版本。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation"] }
+
+[dev-dependencies]
+uuid.workspace = true
+base64.workspace = true

@@ -1,0 +1,16 @@
+{
+  "description": "从 <USER_HOME>\\harness-ws\\arc-e2e\\import-dir\\sample.json 导入的 1 道 ARC 题（外部数据，用户提供）",
+  "human_note": "外部数据未附带人类用时，这里不编造人类基线。",
+  "id": "arc-sample-v1",
+  "max_rounds": 2,
+  "name": "ARC 导入：sample",
+  "source": "<USER_HOME>\\harness-ws\\arc-e2e\\import-dir\\sample.json",
+  "tasks": [
+    {
+      "body": "# ARC：从示例推断输出（sample 第 1 题）\n\n先从下面的示例里归纳规则：\n\n示例 1 输入：`[[0,1],[1,0]]`\n\n示例 1 输出：`[[1,0],[0,1]]`\n\n示例 2 输入：`[[1,1],[0,1]]`\n\n示例 2 输出：`[[0,0],[1,0]]`\n\n现在对下面的测试输入给出输出：\n\n`[[0,0,1],[1,0,0],[0,1,0]]`\n\n把输出网格写进 `answer.json`（JSON 数组的数组），只写结果。\n\n```yaml acceptance\n- id: answer\n  kind: artifact\n  path: answer.json\n  min_bytes: 5\n- id: grid\n  kind: command\n  cmd: powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $f=@(); foreach($r in $a){$f+=$r}; $e=@(1,1,0,0,1,1,1,0,1); if($f.Count -ne $e.Count){exit 1}; for($i=0;$i -lt $e.Count;$i++){if([int]$f[$i] -ne $e[$i]){exit 1}}\n  expect_exit: 0\n```\n",
+      "category": "推理",
+      "id": "t1",
+      "title": "ARC sample #1"
+    }
+  ]
+}

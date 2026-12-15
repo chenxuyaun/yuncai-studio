@@ -1,0 +1,24 @@
+{
+  "queries": [
+    { "q": "怎么开始做 demo", "expect": ["raw-DEMO", "wiki-workflow-creation", "wiki-INDEX"] },
+    { "q": "录一段 iPhone 演示视频", "expect": ["raw-DEMO"] },
+    { "q": "composer 发送和停止按钮", "expect": ["raw-DEMO", "raw-EXPERIENCE", "wiki-design-principles", "wiki-workflow-creation", "wiki-glossary"] },
+    { "q": "agent browser 怎么跑起来", "expect": ["raw-DEMO", "wiki-workflow-creation"] },
+    { "q": "打断回复会丢草稿吗", "expect": ["raw-EXPERIENCE", "raw-DEMO", "wiki-workflow-creation"] },
+    { "q": "长按 stop 保留 draft", "expect": ["raw-DEMO", "raw-EXPERIENCE", "wiki-glossary"] },
+    { "q": "谋篇的交互设计原则", "expect": ["raw-EXPERIENCE", "wiki-design-principles"] },
+    { "q": "消息气泡和视觉语言", "expect": ["raw-EXPERIENCE", "wiki-design-principles"] },
+    { "q": "avatar 头像是谁的", "expect": ["raw-EXPERIENCE", "raw-DEMO", "wiki-glossary"] },
+    { "q": "agent 有哪些已实现能力", "expect": ["raw-FEATURES", "wiki-design-principles"] },
+    { "q": "浏览器工具能做什么", "expect": ["raw-FEATURES", "raw-EXPERIENCE", "wiki-design-principles"] },
+    { "q": "PDF 任务怎么处理", "expect": ["raw-FEATURES", "wiki-design-principles"] },
+    { "q": "docker 工作区还在吗", "expect": ["raw-FEATURES", "raw-EXPERIENCE", "wiki-design-principles", "wiki-glossary"] },
+    { "q": "OpenBot 是什么", "expect": ["raw-FEATURES", "wiki-glossary"] },
+    { "q": "文档导航入口在哪", "expect": ["raw-README", "wiki-INDEX"] },
+    { "q": "资源页有哪几组", "expect": ["raw-RESOURCES-ROADMAP", "wiki-external-resources"] },
+    { "q": "我的提示词怎么保存", "expect": ["raw-RESOURCES-ROADMAP", "wiki-external-resources"] },
+    { "q": "MCP stdio 为什么要在容器里跑", "expect": ["raw-RESOURCES-ROADMAP", "wiki-external-resources"] },
+    { "q": "场景工坊的星尘粒子", "expect": ["raw-SCENE-STUDIO", "wiki-glossary"] },
+    { "q": "模型只写数据不写代码", "expect": ["raw-SCENE-STUDIO", "wiki-workflow-creation"] }
+  ]
+}

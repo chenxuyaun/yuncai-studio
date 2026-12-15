@@ -1,0 +1,921 @@
+/* saiOS 未来创作工作台：与 home.css 完全对齐的深海星云玻璃态视觉系统与确定性网格布局 */
+:root {
+  --saios-btn-grad: linear-gradient(105deg, #2894ff 0%, #685eff 58%, #a04ff6 100%);
+  --saios-pill-grad: linear-gradient(105deg, #2d87ff, #7258ff);
+  --saios-glow-color: rgb(68 106 246 / 35%);
+  --saios-active-border: rgb(104 166 255 / 80%);
+  --saios-active-bg: linear-gradient(135deg, rgb(42 86 184 / 45%), rgb(88 64 196 / 32%));
+}
+
+html[data-saios-accent="星空蓝"] {
+  --saios-btn-grad: linear-gradient(105deg, #0ea5e9 0%, #2563eb 58%, #1d4ed8 100%);
+  --saios-pill-grad: linear-gradient(105deg, #0ea5e9, #2563eb);
+  --saios-glow-color: rgb(37 99 235 / 40%);
+  --saios-active-border: rgb(56 189 248 / 82%);
+  --saios-active-bg: linear-gradient(135deg, rgb(14 116 196 / 45%), rgb(37 99 235 / 34%));
+  --home-nav-active-bg: linear-gradient(100deg, #0ea5e9 0%, #1d4ed8 56%, #0e2454 100%);
+  --home-nav-active-border: rgb(56 189 248 / 48%);
+}
+
+html[data-saios-accent="樱花粉"] {
+  --saios-btn-grad: linear-gradient(105deg, #f43f5e 0%, #ec4899 55%, #a855f7 100%);
+  --saios-pill-grad: linear-gradient(105deg, #f43f5e, #ec4899);
+  --saios-glow-color: rgb(236 72 153 / 38%);
+  --saios-active-border: rgb(244 114 182 / 82%);
+  --saios-active-bg: linear-gradient(135deg, rgb(190 24 93 / 38%), rgb(147 51 234 / 28%));
+  --home-nav-active-bg: linear-gradient(100deg, #e11d48 0%, #9333ea 56%, #2b124c 100%);
+  --home-nav-active-border: rgb(244 114 182 / 48%);
+}
+
+html[data-saios-mode="深空高对比"] .saios-subpage {
+  --saios-line: rgb(138 180 250 / 42%);
+  --saios-line-strong: rgb(172 206 255 / 72%);
+  --saios-text: #ffffff;
+  --saios-muted: #b8cbed;
+}
+
+html[data-saios-mode="深空高对比"] .saios-panel {
+  background: linear-gradient(155deg, rgb(9 20 48 / 95%), rgb(3 9 26 / 98%));
+  box-shadow: 0 14px 36px rgb(0 4 18 / 65%), inset 0 1px rgb(210 228 255 / 16%);
+}
+
+html[data-saios-mode="深空高对比"] .saios-subcard {
+  background: linear-gradient(155deg, rgb(12 28 66 / 86%), rgb(5 13 36 / 94%));
+  border-color: rgb(138 180 250 / 34%);
+}
+
+.saios-subpage {
+  --saios-line: rgb(92 135 209 / 28%);
+  --saios-line-strong: rgb(138 176 248 / 55%);
+  --saios-text: #f1f6ff;
+  --saios-muted: #98acd1;
+  --saios-accent: var(--saios-accent-custom, #5b7cff);
+  --saios-cyan: #36d7ff;
+  --saios-emerald: #2ee59d;
+  --saios-amber: #ffbf52;
+  --saios-rose: #ff5b79;
+  --saios-surface-inset: rgb(6 14 32 / 70%);
+  --saios-surface-media: #030816;
+  --saios-surface-warn: rgb(146 64 14 / 22%);
+  --saios-border-warn: rgb(251 191 36 / 38%);
+  --saios-surface-info: rgb(14 116 144 / 20%);
+  --saios-surface-success: rgb(11 46 33 / 45%);
+  --saios-surface-danger: rgb(120 26 52 / 30%);
+  --saios-modal-backdrop: rgb(2 7 18 / 80%);
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-height: 100%;
+  padding: 18px 22px 24px;
+  color: var(--saios-text);
+  box-sizing: border-box;
+}
+.saios-subpage *,
+.saios-subpage *::before,
+.saios-subpage *::after {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(92 138 224 / 42%) transparent;
+}
+.saios-subpage ::-webkit-scrollbar { width: 6px; height: 6px; }
+.saios-subpage ::-webkit-scrollbar-track { background: transparent; }
+.saios-subpage ::-webkit-scrollbar-thumb {
+  background: rgb(92 138 224 / 38%);
+  border-radius: 9999px;
+}
+.saios-subpage ::-webkit-scrollbar-thumb:hover { background: rgb(128 172 255 / 62%); }
+
+.saios-subpage button:focus-visible,
+.saios-subpage a:focus-visible,
+.saios-subpage select:focus-visible,
+.saios-subpage input:focus-visible,
+.saios-subpage textarea:focus-visible {
+  outline: 2px solid var(--saios-cyan);
+  outline-offset: 2px;
+}
+
+.saios-btn-primary:disabled,
+.saios-btn-ghost:disabled,
+.saios-pill:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* 问题 21：页面级错误边界卡片（子页崩溃时不拖垮整个桌面，可重试/返回首页） */
+.page-error-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 260px;
+  padding: 28px 24px;
+  border: 1px solid rgb(255 91 121 / 38%);
+  border-radius: 14px;
+  background: rgb(255 91 121 / 7%);
+  color: var(--saios-text);
+  text-align: center;
+}
+.page-error-panel strong { font-size: 17px; color: #ffb9c6; }
+.page-error-message {
+  max-width: 560px;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--saios-muted);
+}
+.page-error-actions { display: flex; gap: 10px; margin-top: 4px; }
+.page-error-btn {
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--saios-line-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--saios-text);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.page-error-btn:hover { background: rgb(138 176 248 / 14%); }
+.page-error-btn-primary {
+  border-color: rgb(46 229 157 / 55%);
+  background: rgb(46 229 157 / 14%);
+  color: #c9ffe8;
+}
+.page-error-btn-primary:hover { background: rgb(46 229 157 / 22%); }
+
+/* 顶部标题区 */
+.saios-page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.saios-page-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 760;
+  letter-spacing: 0.01em;
+  color: #f6f9ff;
+  line-height: 1.2;
+}
+.saios-page-subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--saios-muted);
+}
+.saios-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 确定性多栏布局系统（不依赖 Tailwind 断点动态扫描） */
+.saios-cols-3 {
+  display: grid;
+  grid-template-columns: 278px minmax(0, 1fr) 288px;
+  gap: 14px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.saios-cols-3-narrow {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 316px;
+  gap: 14px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.saios-cols-3-char {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(380px, 1.35fr) 260px;
+  gap: 14px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.saios-cols-2-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 14px;
+  align-items: start;
+}
+/* 知识图谱页：图谱面板占满剩余高度（原内联样式迁移，问题 18）。 */
+.saios-graph-layout {
+  flex: 1;
+  align-items: stretch;
+}
+.saios-cols-2-even {
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.saios-cols-2-media {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.saios-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+}
+.saios-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.saios-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.saios-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.saios-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+
+/* 主玻璃面板与内部子卡 */
+.saios-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 15px 16px;
+  border: 1px solid var(--saios-line);
+  border-radius: 15px;
+  background: linear-gradient(155deg, rgb(16 34 74 / 86%), rgb(8 19 46 / 94%));
+  box-shadow: 0 12px 32px rgb(2 8 28 / 38%), inset 0 1px rgb(196 218 255 / 8%);
+  backdrop-filter: blur(12px);
+}
+.saios-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.saios-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3f7ff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.saios-panel-title svg { color: #8cb8ff; }
+
+.saios-subcard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgb(96 138 212 / 22%);
+  border-radius: 11px;
+  background: linear-gradient(155deg, rgb(21 44 92 / 64%), rgb(11 25 58 / 78%));
+  transition: border-color 150ms ease, background 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+}
+.saios-subcard.is-clickable { cursor: pointer; text-align: left; width: 100%; }
+.saios-subcard.is-clickable:hover {
+  border-color: rgb(142 184 255 / 55%);
+  background: linear-gradient(155deg, rgb(29 59 122 / 75%), rgb(14 32 74 / 86%));
+}
+.saios-subcard.is-active {
+  border-color: var(--saios-active-border);
+  background: var(--saios-active-bg);
+  box-shadow: 0 0 18px var(--saios-glow-color), inset 0 1px rgb(255 255 255 / 12%);
+}
+
+/* 按钮与胶囊 */
+.saios-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid rgb(206 222 255 / 28%);
+  border-radius: 10px;
+  background: var(--saios-btn-grad);
+  box-shadow: 0 6px 20px var(--saios-glow-color), inset 0 1px rgb(255 255 255 / 22%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: filter 150ms ease, transform 120ms ease, box-shadow 150ms ease;
+}
+.saios-btn-primary:hover { filter: brightness(1.1); box-shadow: 0 8px 24px rgb(86 112 255 / 48%); }
+.saios-btn-primary:active { transform: translateY(1px); }
+.saios-btn-primary.is-sm { height: 30px; padding: 0 11px; font-size: 11.5px; border-radius: 8px; }
+.saios-btn-primary.is-icon { width: 32px; height: 32px; padding: 0; }
+.saios-btn-primary.is-lg { height: 42px; font-size: 13.5px; width: 100%; }
+
+.saios-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--saios-line);
+  border-radius: 9px;
+  background: rgb(22 43 88 / 65%);
+  color: #e3edff;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.saios-btn-ghost:hover {
+  color: #ffffff;
+  border-color: var(--saios-line-strong);
+  background: rgb(38 71 142 / 75%);
+}
+.saios-btn-ghost.is-sm { height: 29px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; }
+.saios-btn-ghost.is-icon { width: 32px; height: 32px; padding: 0; }
+.saios-btn-ghost.is-danger { border-color: rgb(255 91 121 / 38%); background: rgb(120 28 52 / 30%); color: #ff9eb0; }
+.saios-btn-ghost.is-danger:hover { background: rgb(156 32 64 / 45%); color: #fff; }
+
+.saios-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 29px;
+  padding: 0 12px;
+  border: 1px solid var(--saios-line);
+  border-radius: 9999px;
+  background: rgb(17 36 78 / 72%);
+  color: #b4c6e8;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+.saios-pill:hover { color: #ffffff; border-color: var(--saios-line-strong); }
+.saios-pill.is-active {
+  color: #ffffff;
+  border-color: rgb(175 204 255 / 55%);
+  background: var(--saios-pill-grad);
+  box-shadow: 0 3px 12px var(--saios-glow-color);
+}
+
+/* 表单控件 */
+/* 仅供屏幕阅读器的文本（问题 19：图标按钮的可访问名称）。 */
+.saios-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.saios-field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  color: var(--saios-muted);
+}
+.saios-field-label strong { color: #f1f6ff; font-weight: 600; }
+.saios-input,
+.saios-select,
+.saios-textarea {
+  width: 100%;
+  border: 1px solid rgb(96 138 212 / 28%);
+  border-radius: 9px;
+  background: rgb(6 15 37 / 84%);
+  color: #f0f5ff;
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.saios-input,
+.saios-select { height: 34px; padding: 0 10px; }
+.saios-textarea { padding: 9px 11px; line-height: 1.55; resize: none; }
+.saios-input:focus,
+.saios-select:focus,
+.saios-textarea:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 2px rgb(59 130 246 / 22%);
+}
+.saios-range { width: 100%; accent-color: #6366f1; cursor: pointer; }
+
+/* 拟物切换开关 */
+.saios-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #dce7fc;
+  cursor: pointer;
+}
+.saios-switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 9999px;
+  background: rgb(55 78 122 / 70%);
+  border: 1px solid rgb(120 155 215 / 35%);
+  transition: background 160ms ease;
+  flex-shrink: 0;
+}
+.saios-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 160ms ease;
+}
+.saios-switch.is-on {
+  background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+  border-color: rgb(167 195 255 / 60%);
+}
+.saios-switch.is-on::after { transform: translateX(16px); }
+
+/* 进度条与图像框 */
+.saios-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: rgb(120 153 211 / 20%);
+  overflow: hidden;
+}
+.saios-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #3998ff, #38efcf);
+  box-shadow: 0 0 10px rgb(56 239 207 / 35%);
+}
+.saios-thumb {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgb(123 162 232 / 26%);
+  background: #07122c;
+}
+.saios-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.saios-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgb(62 110 220 / 26%);
+  border: 1px solid rgb(104 152 248 / 28%);
+  color: #b7d2ff;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.saios-tag.is-cyan { background: rgb(16 140 185 / 24%); border-color: rgb(56 210 245 / 34%); color: #84ebff; }
+.saios-tag.is-green { background: rgb(18 148 104 / 24%); border-color: rgb(46 229 157 / 34%); color: #7ff5c5; }
+.saios-tag.is-amber { background: rgb(176 116 20 / 26%); border-color: rgb(255 191 82 / 34%); color: #ffd98a; }
+.saios-tag.is-rose { background: rgb(244 63 94 / 20%); border-color: rgb(251 113 133 / 36%); color: #fda4af; }
+
+/* Hero 横幅（智能体广场 / 工具集市 / 音乐播放器） */
+.saios-hero-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 158px;
+  padding: 22px 26px;
+  overflow: hidden;
+  border: 1px solid rgb(135 174 252 / 36%);
+  border-radius: 16px;
+  background:
+    radial-gradient(circle at 82% 50%, rgb(46 135 255 / 32%), transparent 52%),
+    linear-gradient(115deg, rgb(18 39 88 / 92%), rgb(28 32 94 / 88%) 55%, rgb(13 28 66 / 95%));
+  box-shadow: 0 14px 36px rgb(2 10 34 / 45%), inset 0 1px rgb(255 255 255 / 10%);
+}
+.saios-hero-banner > img.saios-hero-art {
+  position: relative;
+  z-index: 1;
+  width: 150px;
+  height: 118px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid rgb(165 198 255 / 35%);
+  box-shadow: 0 10px 26px rgb(4 12 36 / 55%);
+  flex-shrink: 0;
+}
+
+/* 对话气泡 */
+.saios-chat-msg {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.saios-chat-msg.is-user { flex-direction: row-reverse; }
+.saios-chat-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgb(139 180 255 / 45%);
+  flex-shrink: 0;
+}
+.saios-chat-bubble {
+  max-width: 82%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgb(104 146 224 / 24%);
+  background: rgb(18 37 82 / 78%);
+  color: #e9f1ff;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.saios-chat-msg.is-user .saios-chat-bubble {
+  background: linear-gradient(125deg, #2d7aff, #6952f5);
+  border-color: rgb(172 198 255 / 40%);
+  color: #ffffff;
+}
+.saios-code-box {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgb(102 145 224 / 24%);
+  background: #050c1f;
+  color: #93e5ff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  overflow-x: auto;
+}
+
+/* 表格、DAG 节点与追踪泳道扩展样式 */
+.nav-subitems button.is-active {
+  color: #ffffff;
+  border-color: var(--saios-active-border, rgb(96 156 255 / 45%));
+  background: var(--saios-active-bg, linear-gradient(90deg, rgb(41 104 235 / 42%), rgb(90 74 220 / 24%)));
+  font-weight: 650;
+}
+.nav-subitems button.is-active svg {
+  color: #79b8ff;
+}
+
+.saios-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.saios-table th {
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--saios-muted);
+  border-bottom: 1px solid var(--saios-line);
+  white-space: nowrap;
+}
+.saios-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid rgb(92 135 209 / 14%);
+  color: #e6efff;
+  vertical-align: middle;
+}
+.saios-table tr:last-child td { border-bottom: 0; }
+.saios-table tbody tr:hover { background: rgb(42 82 168 / 16%); }
+
+.saios-dag-node {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid rgb(104 148 228 / 32%);
+  background: linear-gradient(160deg, rgb(18 38 84 / 92%), rgb(9 21 50 / 95%));
+  box-shadow: 0 8px 22px rgb(2 8 28 / 45%);
+  min-width: 0;
+}
+.saios-dag-node.is-active {
+  border-color: #60a5fa;
+  box-shadow: 0 0 22px rgb(59 130 246 / 32%);
+}
+.saios-dag-node.is-done {
+  border-color: rgb(46 229 157 / 42%);
+}
+
+.saios-cols-2-op {
+  display: grid;
+  grid-template-columns: 350px minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+  flex: 1;
+}
+.saios-cols-2-equal {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.saios-cols-3-even {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+/* 小说创作工作台（AGI Novel Runtime）专属样式 */
+.saios-novel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--saios-line);
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgb(16 34 74 / 88%), rgb(8 19 46 / 95%));
+  box-shadow: 0 8px 24px rgb(2 8 28 / 32%);
+}
+.saios-novel-cols {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 348px;
+  gap: 14px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+}
+.saios-novel-zen {
+  max-width: 860px;
+  width: 100%;
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.saios-novel-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgb(7 16 39 / 75%);
+  border: 1px solid rgb(104 148 228 / 18%);
+}
+.saios-novel-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--saios-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.saios-novel-tab:hover {
+  color: #e6f0ff;
+}
+.saios-novel-tab.is-active {
+  background: linear-gradient(135deg, rgb(54 114 235 / 42%), rgb(34 80 185 / 55%));
+  color: #fff;
+  box-shadow: inset 0 1px rgb(255 255 255 / 16%);
+}
+.saios-novel-prose {
+  flex: 1;
+  min-height: 360px;
+  padding: 16px 18px;
+  font-size: 15px;
+  line-height: 1.92;
+  letter-spacing: 0.015em;
+  color: #edf3ff;
+  background: rgb(6 14 34 / 68%);
+  border: 1px solid rgb(104 148 228 / 20%);
+  border-radius: 12px;
+  resize: vertical;
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.saios-novel-prose:focus {
+  border-color: rgb(118 175 255 / 60%);
+  box-shadow: 0 0 0 2px rgb(68 136 255 / 16%);
+}
+.saios-novel-editor-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+}
+.saios-novel-editor-wrap .ProseMirror {
+  flex: 1;
+  min-height: 360px;
+  padding: 16px 20px;
+  font-size: 15px;
+  line-height: 1.92;
+  letter-spacing: 0.015em;
+  color: #edf3ff;
+  background: rgb(6 14 34 / 68%);
+  border: 1px solid rgb(104 148 228 / 20%);
+  border-radius: 12px;
+  outline: none;
+  overflow-y: auto;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.saios-novel-editor-wrap .ProseMirror:focus {
+  border-color: rgb(118 175 255 / 60%);
+  box-shadow: 0 0 0 2px rgb(68 136 255 / 16%);
+}
+.saios-novel-editor-wrap .ProseMirror p {
+  margin: 0 0 0.75em 0;
+}
+.saios-novel-editor-wrap .ProseMirror p:last-child {
+  margin-bottom: 0;
+}
+.saios-novel-bubble {
+  position: absolute;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  border: 1px solid rgb(118 175 255 / 45%);
+  background: linear-gradient(155deg, rgb(16 36 82 / 96%), rgb(8 19 46 / 98%));
+  box-shadow: 0 10px 28px rgb(0 0 0 / 55%);
+  backdrop-filter: blur(10px);
+}
+.saios-novel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid rgb(108 156 240 / 28%);
+  background: rgb(20 44 96 / 55%);
+  color: #bed7ff;
+}
+.saios-novel-badge.is-emerald {
+  border-color: rgb(46 229 157 / 42%);
+  background: rgb(15 72 56 / 45%);
+  color: #9cf7d1;
+}
+.saios-novel-badge.is-amber {
+  border-color: rgb(255 190 76 / 42%);
+  background: rgb(88 58 14 / 45%);
+  color: #ffe09e;
+}
+.saios-novel-badge.is-rose {
+  border-color: rgb(255 96 132 / 45%);
+  background: rgb(92 22 44 / 48%);
+  color: #ffc5d3;
+}
+.saios-novel-diff-box {
+  flex: 1;
+  min-height: 340px;
+  max-height: 520px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgb(104 148 228 / 26%);
+  background: rgb(6 14 34 / 82%);
+  font-size: 13.5px;
+  line-height: 1.78;
+}
+.saios-novel-diff-line {
+  padding: 2px 8px;
+  border-radius: 6px;
+  margin-bottom: 3px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.saios-novel-diff-line.is-add {
+  background: rgb(20 98 68 / 38%);
+  border-left: 3px solid var(--saios-emerald);
+  color: #c5fce3;
+}
+.saios-novel-diff-line.is-del {
+  background: rgb(120 26 52 / 34%);
+  border-left: 3px solid #ff6b8b;
+  color: #ffc8d4;
+  text-decoration: line-through;
+  opacity: 0.85;
+}
+.saios-novel-diff-line.is-same {
+  color: #c5d4ef;
+  opacity: 0.78;
+}
+
+/* 响应式回退（仅在窄窗口折叠） */
+@media (max-width: 1100px) {
+  .saios-cols-3,
+  .saios-cols-3-narrow,
+  .saios-cols-3-char,
+  .saios-novel-cols,
+  .saios-cols-2-rail,
+  .saios-cols-2-even,
+  .saios-cols-2-media,
+  .saios-cols-2-op,
+  .saios-cols-2-equal,
+  .saios-cols-3-even {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .saios-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .saios-grid-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* 首页 AGI 指挥塔玻璃面板与作品卡片 */
+.saios-glass {
+  border: 1px solid var(--saios-line);
+  background: linear-gradient(155deg, rgb(16 34 74 / 78%), rgb(8 19 46 / 88%));
+  box-shadow: 0 12px 32px rgb(2 8 28 / 38%), inset 0 1px rgb(196 218 255 / 10%);
+  backdrop-filter: blur(14px);
+}
+.saios-card {
+  border: 1px solid rgb(96 138 212 / 24%);
+  border-radius: 11px;
+  background: linear-gradient(155deg, rgb(21 44 92 / 64%), rgb(11 25 58 / 78%));
+  transition: border-color 150ms ease, background 150ms ease;
+}
+.saios-card:hover {
+  border-color: rgb(142 184 255 / 48%);
+}
+
+/* 对话中枢：宽屏把整页锁在一屏内，消息区自己滚；窄屏保持页面滚动（单列堆叠）。 */
+.saios-dialogue-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+@media (min-width: 1101px) {
+  .saios-dialogue-page {
+    height: calc(100dvh - 144px);
+    min-height: 420px;
+    overflow: hidden;
+  }
+}
+/* 对话主栏：宽屏跟随网格行高；窄屏（单列堆叠）把会话放到最前并占一屏，
+   输入框才不会掉到几千像素外。 */
+.saios-dialogue-page .saios-cols-3 > section:nth-child(2) {
+  height: 100%;
+  min-height: 0;
+}
+.saios-dialogue-shell {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+.saios-dialogue-shell.has-right-panel {
+  grid-template-columns: 236px minmax(0, 1fr) 290px;
+}
+@media (max-width: 1100px) {
+  .saios-dialogue-shell,
+  .saios-dialogue-shell.has-right-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .saios-dialogue-page .saios-cols-3 > section:nth-child(2) {
+    order: -1;
+    height: calc(100dvh - 170px);
+    min-height: 380px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saios-card,
+  .saios-subcard,
+  .saios-btn-primary,
+  .saios-btn-ghost,
+  .saios-pill,
+  .saios-progress-fill,
+  .saios-switch,
+  .saios-switch::after,
+  .animate-spin {
+    transition: none !important;
+    animation: none !important;
+  }
+}

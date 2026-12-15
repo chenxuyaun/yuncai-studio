@@ -1,0 +1,325 @@
+/* Apply the same paper, ink and cinnabar language to system settings. */
+.studio-shell.is-settings-redesign {
+  --sidebar-width: 272px;
+  color-scheme: light;
+  color: #231d19;
+  font-family: var(--font-serif, "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif);
+  background: #f6efe2;
+}
+
+.studio-shell.is-settings-redesign .studio-sidebar {
+  display: none;
+}
+
+.studio-shell.is-settings-redesign > .dialogue-reference-sidebar {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.studio-shell.is-settings-redesign > .studio-main {
+  grid-column: 2;
+  grid-row: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.studio-shell.is-settings-redesign .studio-main > .topbar,
+.studio-shell.is-settings-redesign .studio-main > .home-footer {
+  display: none;
+}
+
+.studio-shell.is-settings-redesign .studio-main > .home-content {
+  grid-row: 1;
+}
+
+.studio-shell.is-settings-redesign .home-content {
+  background-color: #f6efe2;
+  background-image:
+    radial-gradient(1200px 600px at 85% -10%, rgb(255 236 200 / 70%), transparent 60%),
+    radial-gradient(900px 500px at 0% 100%, rgb(214 190 150 / 35%), transparent 60%),
+    linear-gradient(rgb(90 60 30 / 3.5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(90 60 30 / 3.5%) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 32px 32px;
+  color: #231d19;
+}
+
+.saios-settings-page {
+  --saios-line: rgb(70 48 24 / 16%);
+  --saios-line-strong: rgb(112 80 46 / 34%);
+  --saios-text: #231d19;
+  --saios-muted: #76695d;
+  --saios-accent: #355b9b;
+  --saios-cyan: #327f87;
+  --saios-emerald: #287858;
+  --saios-amber: #976916;
+  --saios-rose: #a13e36;
+  min-height: 100%;
+  color: #231d19;
+  font-family: var(--font-serif, "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif);
+}
+
+.saios-settings-page .saios-page-title {
+  color: #231d19;
+  font-family: var(--font-serif, "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif);
+  font-weight: 600;
+}
+
+.saios-settings-page .saios-page-subtitle {
+  color: #6a5e53;
+}
+
+.saios-settings-page .saios-panel,
+html[data-saios-mode] .saios-settings-page .saios-panel {
+  border-color: rgb(70 48 24 / 14%);
+  border-radius: 14px;
+  background: rgb(255 250 243 / 84%);
+  box-shadow: 0 8px 24px rgb(73 48 27 / 6%);
+  color: #231d19;
+}
+
+.saios-settings-page .saios-panel-title,
+.saios-settings-page .saios-panel-title svg {
+  color: #231d19;
+}
+
+.saios-settings-page .saios-panel-title {
+  font-size: 15px;
+  letter-spacing: .015em;
+}
+
+.saios-settings-page .saios-subcard,
+html[data-saios-mode] .saios-settings-page .saios-subcard {
+  border-color: rgb(70 48 24 / 16%);
+  border-radius: 10px;
+  background: rgb(239 229 210 / 72%);
+  color: #231d19;
+}
+
+.saios-settings-page .saios-subcard.is-clickable:hover {
+  border-color: #cdbda8;
+  background: #f0e6d7;
+}
+
+.saios-settings-page .saios-subcard.is-active {
+  border-color: rgb(178 53 43 / 48%);
+  background: rgb(178 53 43 / 8%);
+  box-shadow: inset 3px 0 #b2352b;
+  color: #231d19;
+}
+
+.saios-settings-page .saios-btn-ghost {
+  border-color: #cdbda8;
+  background: #fffaf3;
+  color: #4e443b;
+}
+
+.saios-settings-page .saios-btn-ghost:hover {
+  border-color: #b2352b;
+  background: #f4e8d8;
+  color: #231d19;
+}
+
+.saios-settings-page .saios-btn-primary {
+  border-color: #274a9d;
+  background: linear-gradient(135deg, #456da9, #36588e);
+  box-shadow: 0 5px 14px rgb(39 74 157 / 16%);
+  color: #fffaf3;
+}
+
+.saios-settings-page .saios-input,
+.saios-settings-page .saios-select,
+.saios-settings-page .saios-textarea {
+  border-color: #cdbda8;
+  background: #fffaf3;
+  color: #231d19;
+}
+
+.saios-settings-page .saios-input::placeholder,
+.saios-settings-page .saios-textarea::placeholder {
+  color: #9a8d7f;
+}
+
+.saios-settings-page .saios-input:focus,
+.saios-settings-page .saios-select:focus,
+.saios-settings-page .saios-textarea:focus {
+  border-color: #274a9d;
+  box-shadow: 0 0 0 2px rgb(39 74 157 / 12%);
+}
+
+.saios-settings-page .saios-field-label,
+.saios-settings-page .saios-field-label strong,
+.saios-settings-page .saios-switch-row {
+  color: #4e443b;
+}
+
+.saios-settings-page .saios-tag {
+  border-color: rgb(39 74 157 / 18%);
+  background: rgb(39 74 157 / 8%);
+  color: #274a9d;
+}
+
+.saios-settings-page .saios-tag.is-green {
+  border-color: rgb(40 120 88 / 22%);
+  background: rgb(40 120 88 / 9%);
+  color: #287858;
+}
+
+.saios-settings-page .saios-tag.is-cyan {
+  border-color: rgb(50 127 135 / 22%);
+  background: rgb(50 127 135 / 9%);
+  color: #327f87;
+}
+
+.saios-settings-page .saios-tag.is-amber {
+  border-color: rgb(151 105 22 / 26%);
+  background: rgb(151 105 22 / 10%);
+  color: #8a5e12;
+}
+
+.saios-settings-page .saios-settings-provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  max-height: clamp(280px, 56vh, 620px);
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+
+.saios-settings-modal {
+  --saios-line: rgb(70 48 24 / 16%);
+  --saios-text: #231d19;
+  --saios-muted: #76695d;
+  --saios-rose: #a13e36;
+  color: #231d19;
+  font-family: var(--font-serif, "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif);
+}
+
+.saios-settings-modal .saios-input,
+.saios-settings-modal .saios-select {
+  border-color: #cdbda8;
+  background: #fffaf3;
+  color: #231d19;
+}
+
+.saios-settings-modal .saios-input::placeholder {
+  color: #9a8d7f;
+}
+
+.saios-settings-modal .saios-input:focus,
+.saios-settings-modal .saios-select:focus {
+  border-color: #274a9d;
+  box-shadow: 0 0 0 2px rgb(39 74 157 / 12%);
+}
+
+.saios-settings-modal .saios-btn-ghost {
+  border-color: #cdbda8;
+  background: #fffaf3;
+  color: #4e443b;
+}
+
+.saios-settings-modal .saios-btn-ghost:hover {
+  border-color: #b2352b;
+  background: #f4e8d8;
+  color: #231d19;
+}
+
+.saios-settings-modal .saios-btn-primary {
+  border-color: #274a9d;
+  background: linear-gradient(135deg, #456da9, #36588e);
+  box-shadow: 0 5px 14px rgb(39 74 157 / 16%);
+  color: #fffaf3;
+}
+
+.saios-settings-page .saios-pill {
+  border-color: #cdbda8;
+  background: #fffaf3;
+  color: #6a5e53;
+}
+
+.saios-settings-page .saios-pill.is-active {
+  border-color: rgb(178 53 43 / 40%);
+  background: rgb(178 53 43 / 8%);
+  color: #8f3029;
+}
+
+.saios-settings-page .is-danger {
+  color: #a13e36;
+}
+
+.saios-settings-page .saios-progress-track {
+  background: rgb(70 48 24 / 12%);
+}
+
+.saios-settings-page > .saios-subcard {
+  background: #fffaf3;
+}
+
+.saios-root.is-settings-redesign {
+  color-scheme: light;
+  color: #231d19;
+  background: #f6efe2;
+  font-family: var(--font-serif, "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif);
+}
+
+.saios-root.is-settings-redesign > div > aside[aria-label="saiOS 主导航"] {
+  border-right-color: rgb(70 48 24 / 14%);
+  background: linear-gradient(180deg, #f6efe2, #efe5d2);
+  color: #231d19;
+}
+
+.saios-root.is-settings-redesign > div > aside[aria-label="saiOS 主导航"] .text-white,
+.saios-root.is-settings-redesign > div > aside[aria-label="saiOS 主导航"] .text-indigo-100\/90 {
+  color: #231d19;
+}
+
+.saios-root.is-settings-redesign > div > aside[aria-label="saiOS 主导航"] .saios-nav-item {
+  color: #6a5e53;
+}
+
+.saios-root.is-settings-redesign > div > aside[aria-label="saiOS 主导航"] .saios-nav-item.is-active {
+  border-color: rgb(70 48 24 / 10%);
+  border-radius: 6px 28px 28px 6px;
+  background: linear-gradient(90deg, rgb(214 190 150 / 55%), rgb(214 190 150 / 15%) 85%, transparent);
+  color: #231d19;
+}
+
+.saios-root.is-settings-redesign > div > div > header,
+.saios-root.is-settings-redesign > div > div > footer {
+  border-color: rgb(70 48 24 / 14%);
+  background: rgb(255 250 243 / 90%);
+  color: #6a5e53;
+}
+
+.saios-root.is-settings-redesign > div > div > header input {
+  border-color: #cdbda8;
+  background: #fffaf3;
+  color: #231d19;
+}
+
+.saios-root.is-settings-redesign > div > div > main {
+  background-color: #f6efe2;
+  background-image:
+    linear-gradient(rgb(90 60 30 / 2.8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(90 60 30 / 2.8%) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@media (max-width: 900px) {
+  .saios-settings-page .saios-cols-3-narrow {
+    grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) !important;
+  }
+  .saios-settings-page .saios-cols-3-narrow > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .saios-settings-page .saios-cols-3-narrow {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .saios-settings-page .saios-cols-3-narrow > :last-child {
+    grid-column: auto;
+  }
+}

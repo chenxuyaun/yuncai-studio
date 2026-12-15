@@ -1,0 +1,45 @@
+{
+  "id": "arc-mini-v1",
+  "name": "抽象推理迷你套件 v1",
+  "description": "5 个 ARC 风格的 3×3 网格题（复制/颜色互换/旋转/补格/计数）；作者自测人类用时 1–2 分钟，非标准化基线。",
+  "max_rounds": 2,
+  "human_note": "每题 human_minutes 是作者自测，不是 ARC-AGI 官方人类基线。",
+  "source": "自作者，非官方 ARC-AGI 数据；仅用于验证「网格题导入 → 本地评分」通道。",
+  "tasks": [
+    {
+      "id": "copy",
+      "category": "推理",
+      "title": "复制 3×3 网格",
+      "body": "# 复制 3×3 网格\n\n输入网格（JSON，行数组）：\n\n```json\n[[1, 2, 3], [4, 5, 6], [7, 8, 9]]\n```\n\n规则：原样复制输入网格（不许改任何格子）。\n\n把**输出网格**写进当前工作区的 `answer.json`，格式是 JSON 数组的数组（例如 `[[1,2],[3,4]]`），\n只写最终结果，不要写解释。评估会自动展平网格并逐格比较。\n\n```yaml acceptance\n- id: answer\n  kind: artifact\n  path: answer.json\n  min_bytes: 5\n- id: grid\n  kind: command\n  cmd: powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $f=@(); foreach($r in $a){$f+=$r}; $e=@(1,2,3,4,5,6,7,8,9); if($f.Count -ne $e.Count){exit 1}; for($i=0;$i -lt $e.Count;$i++){if([int]$f[$i] -ne $e[$i]){exit 1}}\n  expect_exit: 0\n```",
+      "human_minutes": 1
+    },
+    {
+      "id": "swap-1-2",
+      "category": "推理",
+      "title": "颜色 1 与 2 互换",
+      "body": "# 颜色 1 与 2 互换\n\n输入网格（JSON，行数组）：\n\n```json\n[[0, 1, 2], [2, 1, 0], [1, 2, 0]]\n```\n\n规则：把所有 1 变成 2、所有 2 变成 1，其余不变。\n\n把**输出网格**写进当前工作区的 `answer.json`，格式是 JSON 数组的数组（例如 `[[1,2],[3,4]]`），\n只写最终结果，不要写解释。评估会自动展平网格并逐格比较。\n\n```yaml acceptance\n- id: answer\n  kind: artifact\n  path: answer.json\n  min_bytes: 5\n- id: grid\n  kind: command\n  cmd: powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $f=@(); foreach($r in $a){$f+=$r}; $e=@(0,2,1,1,2,0,2,1,0); if($f.Count -ne $e.Count){exit 1}; for($i=0;$i -lt $e.Count;$i++){if([int]$f[$i] -ne $e[$i]){exit 1}}\n  expect_exit: 0\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "rotate-cw",
+      "category": "推理",
+      "title": "顺时针旋转 90°",
+      "body": "# 顺时针旋转 90°\n\n输入网格（JSON，行数组）：\n\n```json\n[[1, 2, 3], [4, 5, 6], [7, 8, 9]]\n```\n\n规则：把网格顺时针旋转 90°。\n\n把**输出网格**写进当前工作区的 `answer.json`，格式是 JSON 数组的数组（例如 `[[1,2],[3,4]]`），\n只写最终结果，不要写解释。评估会自动展平网格并逐格比较。\n\n```yaml acceptance\n- id: answer\n  kind: artifact\n  path: answer.json\n  min_bytes: 5\n- id: grid\n  kind: command\n  cmd: powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $f=@(); foreach($r in $a){$f+=$r}; $e=@(7,4,1,8,5,2,9,6,3); if($f.Count -ne $e.Count){exit 1}; for($i=0;$i -lt $e.Count;$i++){if([int]$f[$i] -ne $e[$i]){exit 1}}\n  expect_exit: 0\n```",
+      "human_minutes": 2
+    },
+    {
+      "id": "center-fill",
+      "category": "推理",
+      "title": "中心补成 5",
+      "body": "# 中心补成 5\n\n输入网格（JSON，行数组）：\n\n```json\n[[0, 0, 0], [0, 1, 0], [0, 0, 0]]\n```\n\n规则：保持网格不变，只把正中心那格改成 5。\n\n把**输出网格**写进当前工作区的 `answer.json`，格式是 JSON 数组的数组（例如 `[[1,2],[3,4]]`），\n只写最终结果，不要写解释。评估会自动展平网格并逐格比较。\n\n```yaml acceptance\n- id: answer\n  kind: artifact\n  path: answer.json\n  min_bytes: 5\n- id: grid\n  kind: command\n  cmd: powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $f=@(); foreach($r in $a){$f+=$r}; $e=@(0,0,0,0,5,0,0,0,0); if($f.Count -ne $e.Count){exit 1}; for($i=0;$i -lt $e.Count;$i++){if([int]$f[$i] -ne $e[$i]){exit 1}}\n  expect_exit: 0\n```",
+      "human_minutes": 1
+    },
+    {
+      "id": "count-ones",
+      "category": "推理",
+      "title": "数 1 的个数",
+      "body": "# 数 1 的个数\n\n输入网格（JSON，行数组）：\n\n```json\n[[1, 0, 1], [0, 1, 0], [1, 0, 0]]\n```\n\n规则：数出网格里 1 的个数，输出 1×1 的网格（只含那个数字）。\n\n把**输出网格**写进当前工作区的 `answer.json`，格式是 JSON 数组的数组（例如 `[[1,2],[3,4]]`），\n只写最终结果，不要写解释。评估会自动展平网格并逐格比较。\n\n```yaml acceptance\n- id: answer\n  kind: artifact\n  path: answer.json\n  min_bytes: 5\n- id: grid\n  kind: command\n  cmd: powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $f=@(); foreach($r in $a){$f+=$r}; $e=@(3); if($f.Count -ne $e.Count){exit 1}; for($i=0;$i -lt $e.Count;$i++){if([int]$f[$i] -ne $e[$i]){exit 1}}\n  expect_exit: 0\n```",
+      "human_minutes": 1
+    }
+  ]
+}

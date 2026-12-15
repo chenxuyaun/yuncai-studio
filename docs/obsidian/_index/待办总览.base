@@ -1,0 +1,71 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+
+properties:
+  status:
+    displayName: 状态
+  priority:
+    displayName: 优先级
+  area:
+    displayName: 模块
+  effort:
+    displayName: 工作量
+  created:
+    displayName: 创建
+
+views:
+  - type: table
+    name: "问题"
+    limit: 50
+    filters:
+      and:
+        - 'type == "problem"'
+        - 'status != "solved"'
+        - 'status != "wontfix"'
+    order:
+      - file.name
+      - status
+      - priority
+      - area
+      - created
+
+  - type: table
+    name: "点子"
+    limit: 50
+    filters:
+      and:
+        - 'type == "idea"'
+        - 'status == "sparking"'
+    order:
+      - file.name
+      - area
+      - effort
+      - created
+
+  - type: table
+    name: "需求"
+    limit: 50
+    filters:
+      and:
+        - 'type == "requirement"'
+        - 'status != "done"'
+        - 'status != "cut"'
+    order:
+      - file.name
+      - status
+      - priority
+      - area
+      - created
+
+  - type: table
+    name: "已解决"
+    limit: 30
+    filters:
+      and:
+        - 'type == "problem"'
+        - 'status == "solved"'
+    order:
+      - file.name
+      - area
+      - solved

@@ -1,0 +1,46 @@
+[workspace]
+members = [
+    "apps/desktop",
+    "apps/studio/src-tauri",
+    "apps/model-gateway",
+    "apps/installer",
+    "crates/yz-kernel",
+    "crates/yz-story-video",
+    "engine/harness",
+    "modules/image-generate",
+    "modules/image-edit",
+    "modules/image-history",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+eframe = "=0.35.0"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+dirs = "6"
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+ureq = { version = "2.12", features = ["json"] }
+serde_json = "1"
+base64 = "0.22"
+yz-kernel = { path = "crates/yz-kernel" }
+yz-story-video = { path = "crates/yz-story-video" }
+yz-image-generate = { path = "modules/image-generate" }
+yz-image-edit = { path = "modules/image-edit" }
+yz-image-history = { path = "modules/image-history" }
+
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 16
+strip = true
+
+# yuncai-studio 主 crate 含超 2 万行 dialogue_agent 模块，Windows 低剩余虚拟内存下 LLVM 优化阶段易 OOM；
+# 仅对主包关闭 LLVM 优化（依赖 crate 仍保留 opt-level = "s" 全量优化），保障 Release 打包稳定通过。
+[profile.release.package.yuncai-studio]
+opt-level = 0
+

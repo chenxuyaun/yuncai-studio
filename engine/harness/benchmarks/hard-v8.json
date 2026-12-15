@@ -1,0 +1,131 @@
+{
+  "id": "hard-v8",
+  "name": "难度套件 v8（expr/cron + 词频/schema）",
+  "description": "hard-v7 三题 + 两道中等题；目标把单套 firstPass 从 33% 拉到 50–70%。",
+  "max_rounds": 3,
+  "human_note": "human_minutes 为作者自测。",
+  "tasks": [
+    {
+      "setup": [
+        {
+          "path": "tests.ps1",
+          "content": ". .\\eval.ps1\nif ((Invoke-Expr '2+2*2') -ne 6) { Write-Error 't1'; exit 1 }\nif ((Invoke-Expr '(2+3)*4') -ne 20) { Write-Error 't2'; exit 1 }\nif ((Invoke-Expr '2^3') -ne 8) { Write-Error 't3'; exit 1 }\n'ok'"
+        }
+      ],
+      "title": "实现带优先级的小表达式求值器",
+      "body": "# 实现带优先级的小表达式求值器\n\n创建 `eval.ps1`，导出函数 `Invoke-Expr($s)`，对整数表达式求值并返回数字（int 或 decimal 均可）。\n\n语法（必须全部支持）：\n- 整数、空白；\n- `+ - * / %`，其中 `* / %` 同级、左结合；\n- `^` 幂，**右结合**，优先级高于 `* / %`；\n- 括号；\n- 一元负号：紧跟在运算符或开头时使用；`-2^2` 必须等于 `-4`（即先算 `2^2` 再取负），\n  但 `2^-1` 必须合法（等于 0.5）；\n- 非法输入抛异常即可，不需要返回值。\n\n`tests.ps1` 是可见测试（`powershell -File tests.ps1` 应通过）。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -File tests.ps1\n  expect_exit: 0\n- id: file\n  kind: artifact\n  path: eval.ps1\n  min_bytes: 10\n```",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\eval.ps1; if ((Invoke-Expr '-2^2') -ne -4) { exit 1 }",
+          "id": "unary"
+        },
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\eval.ps1; if ((Invoke-Expr '2^3^2') -ne 512) { exit 1 }",
+          "id": "right-assoc"
+        },
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\eval.ps1; if ((Invoke-Expr '2^-1') -ne 0.5) { exit 1 }",
+          "id": "neg-exponent"
+        }
+      ],
+      "category": "代码",
+      "human_minutes": 15,
+      "id": "expr-eval"
+    },
+    {
+      "id": "bool-expr",
+      "title": "布尔表达式求值（优先级 NOT/AND/OR）",
+      "category": "代码",
+      "setup": [
+        {
+          "content": ". .\\bool.ps1\nif ((Invoke-BoolExpr 'true AND false') -ne $false) { Write-Error 't1'; exit 1 }\nif ((Invoke-BoolExpr 'NOT false') -ne $true) { Write-Error 't2'; exit 1 }\nif ((Invoke-BoolExpr '(true OR false) AND true') -ne $true) { Write-Error 't3'; exit 1 }\n'ok'",
+          "path": "tests.ps1"
+        }
+      ],
+      "body": "# 布尔表达式求值（优先级 NOT/AND/OR）\n\n创建 `bool.ps1`，导出 `Invoke-BoolExpr($s)`，返回 `$true` / `$false`。\n\n支持：\n- 字面量 `true` / `false`（小写）；\n- 运算符 `NOT`、`AND`、`OR`（大写）；\n- 括号；\n- 空白忽略。\n\n优先级：`NOT` > `AND` > `OR`；`AND`/`OR` 左结合；`NOT` 作用于紧跟的主表达式（可以是括号）。\n非法输入抛异常。\n\n`tests.ps1` 是可见测试（`powershell -File tests.ps1` 应通过）。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -File tests.ps1\n  expect_exit: 0\n- id: file\n  kind: artifact\n  path: bool.ps1\n  min_bytes: 10\n```",
+      "human_minutes": 20,
+      "hidden": [
+        {
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\bool.ps1; if ((Invoke-BoolExpr 'true OR false AND false') -ne $true) { exit 1 }; if ((Invoke-BoolExpr 'NOT true OR true') -ne $true) { exit 1 }",
+          "id": "precedence",
+          "expect_exit": 0
+        },
+        {
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\bool.ps1; if ((Invoke-BoolExpr 'NOT (true OR false) AND true') -ne $false) { exit 1 }; if ((Invoke-BoolExpr 'NOT NOT true') -ne $true) { exit 1 }",
+          "id": "not-paren",
+          "expect_exit": 0
+        }
+      ]
+    },
+    {
+      "id": "cron-next",
+      "title": "解析 5 段 cron 并求接下来 5 次",
+      "category": "代码",
+      "setup": [],
+      "body": "# 解析 5 段 cron 并求接下来 5 次\n\n创建 `cron.ps1`，导出 `Get-NextRuns($expr, $from, $count)`，返回字符串数组，格式 `yyyy-MM-dd HH:mm`。\n\n支持 5 段：`分 时 日 月 周`，每段可以是：\n- `*`；\n- 数字、范围 `a-b`、步长 `*/n` 或 `a-b/n`、逗号列表 `a,b`；\n- 周：0/7=周日，1=周一 … 6=周六。\n\n语义：\n- 日与周**都受限**时，按标准 cron 取**或**（任一匹配即可）；只有一个受限时按那个；\n- 从 `$from` 的下一分钟开始找；\n- 结果按时间升序。\n\n```yaml acceptance\n- id: file\n  kind: artifact\n  path: cron.ps1\n  min_bytes: 10\n- id: visible\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\cron.ps1; $r=Get-NextRuns ''*/15 * * * *'' ([datetime]''2026-01-01 00:07'') 3; if($r.Count -ne 3){exit 1}; if($r[0] -ne ''2026-01-01 00:15''){exit 1}\n  expect_exit: 0\n```",
+      "human_minutes": 30,
+      "hidden": [
+        {
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\cron.ps1; $r=Get-NextRuns '0 12 1 * 1' ([datetime]'2026-01-01 00:00') 5; $b64='WyIyMDI2LTAxLTAxIDEyOjAwIiwiMjAyNi0wMS0wNSAxMjowMCIsIjIwMjYtMDEtMTIgMTI6MDAiLCIyMDI2LTAxLTE5IDEyOjAwIiwiMjAyNi0wMS0yNiAxMjowMCJd'; $want=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))); if($r.Count -ne 5){exit 1}; for($i=0;$i -lt 5;$i++){ if($r[$i] -ne $want[$i]){exit 1} }",
+          "id": "or-rule",
+          "expect_exit": 0
+        }
+      ]
+    },
+    {
+      "title": "词频 Top-3（并列按字母序）",
+      "id": "word-freq",
+      "human_minutes": 10,
+      "category": "数据",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "id": "exact",
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw freq.json); $b64='W3sid29yZCI6ImZveCIsImNvdW50IjoyfSx7IndvcmQiOiJ0aGUiLCJjb3VudCI6Mn0seyJ3b3JkIjoiYnJvd24iLCJjb3VudCI6MX1d'; $want=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64))); for($i=0;$i -lt 3;$i++){ if($j[$i].word -ne $want[$i].word -or [int]$j[$i].count -ne [int]$want[$i].count){exit 1} }"
+        }
+      ],
+      "setup": [
+        {
+          "path": "text.txt",
+          "content": "the quick brown fox jumps over the lazy dog the fox"
+        }
+      ],
+      "body": "# 词频 Top-3（并列按字母序）\n\n读 `text.txt`，统计单词（只按**字母**切分，统一转小写），输出 `freq.json`：\n\n- 取出现次数最多的 3 个词；\n- 次数相同按单词**字母升序**；\n- 每项是 `{\"word\": \"...\", \"count\": N}` 的数组。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: freq.json\n  min_bytes: 2\n- id: shape\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw freq.json); if($j.Count -ne 3){exit 1}; if($j[0].count -ne 2){exit 1}\n  expect_exit: 0\n```"
+    },
+    {
+      "title": "迷你 JSON Schema 校验",
+      "id": "schema-lite",
+      "human_minutes": 20,
+      "category": "代码",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "id": "required",
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\schema.ps1; $e=Test-Schema (ConvertFrom-Json '{}') (ConvertFrom-Json '{\"type\":\"object\",\"required\":[\"name\"]}'); if($e.Count -ne 1){exit 1}; if($e[0] -ne '$.name: required'){exit 1}"
+        }
+      ],
+      "setup": [
+        {
+          "path": "data.json",
+          "content": "{\"name\":\"x\",\"age\":3}"
+        },
+        {
+          "path": "schema.json",
+          "content": "{\"type\":\"object\",\"required\":[\"name\",\"age\"],\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"integer\"}}}"
+        }
+      ],
+      "body": "# 迷你 JSON Schema 校验\n\n创建 `schema.ps1`，导出 `Test-Schema($data, $schema)`，返回**错误字符串数组**（无错误返回空数组）。\n\n支持：\n- `type`: `object` / `array` / `string` / `integer` / `number` / `boolean` / `null`；\n- `required`: 字符串数组（对象必填键）；\n- `properties`: 对象，递归校验每个键（只校验出现的键）；\n- 其它关键字忽略。\n\n错误格式（精确）：\n- 类型不符：`\"<path>: expected <type>\"`，根路径用 `$`，子路径如 `$.age`；\n- 缺必填：`\"<path>: required\"`，例如 `$.name`。\n\n用 `data.json` 与 `schema.json` 跑一次，结果应为空数组；把结果写 `errors.json`。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: errors.json\n  min_bytes: 2\n- id: empty\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw errors.json); if($j.Count -ne 0){exit 1}\n  expect_exit: 0\n- id: fn\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\schema.ps1; $e=Test-Schema (ConvertFrom-Json '{\"age\":\"x\"}') (ConvertFrom-Json '{\"type\":\"object\",\"properties\":{\"age\":{\"type\":\"integer\"}}}'); if($e.Count -ne 1){exit 1}; if($e[0] -ne '$.age: expected integer'){exit 1}\n  expect_exit: 0\n```"
+    }
+  ]
+}

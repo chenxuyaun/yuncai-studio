@@ -1,0 +1,15 @@
+[package]
+name = "yuncai-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+image.workspace = true
+yz-kernel.workspace = true
+yz-image-generate.workspace = true
+yz-image-edit.workspace = true
+yz-image-history.workspace = true
+chrono = "0.4"
+uuid.workspace = true

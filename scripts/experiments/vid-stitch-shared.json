@@ -1,0 +1,34 @@
+{
+  "id": "vid-stitch-2",
+  "max_rounds": 2,
+  "nodes": [
+    {
+      "id": "clip-a",
+      "role": "executor",
+      "worktree": "clips",
+      "goal": "# 生成测试片段 A\n\n用 ffmpeg 的 lavfi 源造一个 10 秒、320x180、30fps 的 mp4，写到 `clips/a.mp4`（父目录自己建）。\n造完用 ffprobe 打印它的时长确认。\n\n只做这件事。",
+      "acceptance": "- id: a-file\n  kind: artifact\n  path: clips/a.mp4\n  min_bytes: 5000\n"
+    },
+    {
+      "id": "clip-b",
+      "role": "executor",
+      "worktree": "clips",
+      "goal": "# 生成测试片段 B\n\n用 ffmpeg 的 lavfi smptebars 源造一个 10 秒、320x180、30fps 的 mp4，写到 `clips/b.mp4`（父目录自己建）。\n造完用 ffprobe 打印它的时长确认。\n\n只做这件事。",
+      "acceptance": "- id: b-file\n  kind: artifact\n  path: clips/b.mp4\n  min_bytes: 5000\n"
+    },
+    {
+      "id": "merge",
+      "kind": "gate",
+      "gate": "merge",
+      "depends_on": ["clip-a", "clip-b"]
+    },
+    {
+      "id": "stitch",
+      "role": "executor",
+      "worktree": "clips",
+      "depends_on": ["merge"],
+      "goal": "# 拼接\n\n把 `clips/a.mp4` 与 `clips/b.mp4` 拼成 `out.mp4`（两段各约 10 秒，合计约 20 秒），再用 ffprobe 打印 out.mp4 的时长。\n\n**重要**：这两个文件是上游节点写在共享工作区里的，**直接拿来用，不要重新生成**；如果确实不存在，就如实说明「找不到上游片段」。",
+      "acceptance": "- id: out-file\n  kind: artifact\n  path: out.mp4\n  min_bytes: 10000\n"
+    }
+  ]
+}

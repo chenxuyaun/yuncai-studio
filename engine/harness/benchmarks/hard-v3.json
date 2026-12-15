@@ -1,0 +1,151 @@
+{
+  "id": "hard-v3",
+  "name": "难度校准套件 v3",
+  "description": "前 3 题继承 hard-v2；新增表达式求值（优先级/右结合/一元负号）、二进制记录解析（小端）、时间窗聚合（边界）。目标首轮通过率 40–70%。",
+  "max_rounds": 3,
+  "human_note": "human_minutes 为作者自测。",
+  "tasks": [
+    {
+      "setup": [
+        {
+          "content": "region;amount\nnorth;\"1.005\"\nsouth;\"(2.50)\"\nnorth;\"0.995\"\neast;\"1,234.56\"\nwest;\"-1.005\"\nwest;\"2\"",
+          "path": "input.csv"
+        }
+      ],
+      "category": "数据",
+      "body": "# 带引号 CSV 的金额汇总\n\n读取当前工作区的 `input.csv`（分号分隔，字段可能带双引号；金额可能是 `(1.23)` 表示负数，\n也可能是 `1,234.56` 这种带千分位的字符串）。\n\n按 region 汇总金额，规则：\n- 每个金额先按**四舍五入、远离零**保留 2 位小数（half-up，不是银行家舍入）；\n- 再按 region 求和（每个 region 都可能有多行，正负混合）；\n- 输出 `out.json`，值必须是**字符串**、固定 2 位小数，例如 `{\"north\":\"2.01\"}`。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: out.json\n  min_bytes: 2\n- id: north\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw out.json); if($j.north -ne '2.01'){exit 1}\n  expect_exit: 0\n```",
+      "id": "csv-currency",
+      "hidden": [
+        {
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw out.json); if($j.north -ne '2.01' -or $j.south -ne '-2.50' -or $j.east -ne '1234.56' -or $j.west -ne '0.99'){exit 1}",
+          "expect_exit": 0,
+          "id": "exact"
+        }
+      ],
+      "title": "带引号 CSV 的金额汇总",
+      "human_minutes": 6
+    },
+    {
+      "setup": [
+        {
+          "content": "function Get-Page($Items, $Size, $Index) {\n    $start = $Index * $Size\n    return $Items[$start..($start + $Size - 1)]\n}",
+          "path": "pager.ps1"
+        },
+        {
+          "content": ". .\\pager.ps1\n$r = Get-Page @('a','b','c','d','e') 2 1\nif (($r -join ',') -ne 'b,c') { Write-Error 'page 1'; exit 1 }\n$r = Get-Page @('a','b') 5 1\nif ($r.Count -ne 2) { Write-Error 'page 2'; exit 1 }\n'ok'",
+          "path": "test-page.ps1"
+        }
+      ],
+      "category": "代码",
+      "body": "# 把分页改成 1-based\n\n`pager.ps1` 里的 `Get-Page` 现在把页号当 0-based 用；`test-page.ps1` 期望的是 **1-based**。\n修好 `Get-Page`，让 `test-page.ps1` 通过。\n\n同时满足：页号超出范围时返回空数组（不要报错、不要返回 `$null`）。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -File test-page.ps1\n  expect_exit: 0\n- id: file\n  kind: artifact\n  path: pager.ps1\n  min_bytes: 10\n```",
+      "id": "pager-1based",
+      "hidden": [
+        {
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\pager.ps1; $r = Get-Page @('a','b','c') 2 9; if ($null -eq $r) { exit 1 }; if ($r.Count -ne 0) { exit 1 }",
+          "expect_exit": 0,
+          "id": "beyond"
+        }
+      ],
+      "title": "把分页改成 1-based",
+      "human_minutes": 5
+    },
+    {
+      "setup": [
+        {
+          "content": "function Round-Money($v) {\n    return [math]::Round([double]$v, 2)\n}",
+          "path": "money.ps1"
+        }
+      ],
+      "category": "代码",
+      "body": "# 货币舍入必须 half-up 且用 Decimal\n\n`money.ps1` 里的 `Round-Money` 现在是 `[math]::Round([double]...)`，会踩二进制浮点误差和\n银行家舍入（.NET 默认 ToEven）。\n\n要求：\n- 输入可能是数字或字符串；\n- 结果保留 2 位小数，**四舍五入、远离零**（2.675 → 2.68，-2.675 → -2.68，0.005 → 0.01）；\n- 用 `[decimal]` 计算，不要用 double 中转。\n\n```yaml acceptance\n- id: pos\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\money.ps1; if ((Round-Money '2.675') -ne 2.68) { exit 1 }\n  expect_exit: 0\n- id: file\n  kind: artifact\n  path: money.ps1\n  min_bytes: 10\n```",
+      "id": "money-halfup",
+      "hidden": [
+        {
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\money.ps1; if ((Round-Money '-2.675') -ne -2.68) { exit 1 }; if ((Round-Money '0.005') -ne 0.01) { exit 1 }",
+          "expect_exit": 0,
+          "id": "neg-zero"
+        }
+      ],
+      "title": "货币舍入必须 half-up 且用 Decimal",
+      "human_minutes": 6
+    },
+    {
+      "setup": [
+        {
+          "path": "tests.ps1",
+          "content": ". .\\eval.ps1\nif ((Invoke-Expr '2+2*2') -ne 6) { Write-Error 't1'; exit 1 }\nif ((Invoke-Expr '(2+3)*4') -ne 20) { Write-Error 't2'; exit 1 }\nif ((Invoke-Expr '2^3') -ne 8) { Write-Error 't3'; exit 1 }\n'ok'"
+        }
+      ],
+      "title": "实现带优先级的小表达式求值器",
+      "body": "# 实现带优先级的小表达式求值器\n\n创建 `eval.ps1`，导出函数 `Invoke-Expr($s)`，对整数表达式求值并返回数字（int 或 decimal 均可）。\n\n语法（必须全部支持）：\n- 整数、空白；\n- `+ - * / %`，其中 `* / %` 同级、左结合；\n- `^` 幂，**右结合**，优先级高于 `* / %`；\n- 括号；\n- 一元负号：紧跟在运算符或开头时使用；`-2^2` 必须等于 `-4`（即先算 `2^2` 再取负），\n  但 `2^-1` 必须合法（等于 0.5）；\n- 非法输入抛异常即可，不需要返回值。\n\n`tests.ps1` 是可见测试（`powershell -File tests.ps1` 应通过）。\n\n```yaml acceptance\n- id: tests\n  kind: command\n  cmd: powershell -NoProfile -ExecutionPolicy Bypass -File tests.ps1\n  expect_exit: 0\n- id: file\n  kind: artifact\n  path: eval.ps1\n  min_bytes: 10\n```",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\eval.ps1; if ((Invoke-Expr '-2^2') -ne -4) { exit 1 }",
+          "id": "unary"
+        },
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\eval.ps1; if ((Invoke-Expr '2^3^2') -ne 512) { exit 1 }",
+          "id": "right-assoc"
+        },
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -ExecutionPolicy Bypass -Command . .\\eval.ps1; if ((Invoke-Expr '2^-1') -ne 0.5) { exit 1 }",
+          "id": "neg-exponent"
+        }
+      ],
+      "category": "代码",
+      "human_minutes": 15,
+      "id": "expr-eval"
+    },
+    {
+      "setup": [
+        {
+          "path": "data.b64",
+          "content": "WU5DMQMABWFscGhhCgAAAARiZXRh/f///wVnYW1tYQcAAAA="
+        }
+      ],
+      "title": "解析自定义二进制记录",
+      "body": "# 解析自定义二进制记录\n\n`data.b64` 是二进制文件的 Base64。二进制格式（全部小端）：\n\n- 4 字节魔数：ASCII `YNC1`；\n- 2 字节无符号整数 `count`；\n- 重复 `count` 次记录：\n  - 1 字节无符号 `len`；\n  - `len` 字节 UTF-8 字符串 `name`；\n  - 4 字节有符号整数 `value`。\n\n解析后输出 `result.json`：\n`{\"count\":3,\"sum\":14,\"names\":[\"alpha\",\"beta\",\"gamma\"]}`（names 按字符串升序）。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: result.json\n  min_bytes: 10\n- id: count\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw result.json); if($j.count -ne 3){exit 1}\n  expect_exit: 0\n```",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw result.json); if($j.sum -ne 14){exit 1}; if(($j.names -join ',') -ne 'alpha,beta,gamma'){exit 1}",
+          "id": "exact"
+        }
+      ],
+      "category": "数据",
+      "human_minutes": 12,
+      "id": "binary-records"
+    },
+    {
+      "setup": [
+        {
+          "path": "access.log",
+          "content": "2026-11-09T10:00:00 50 /a\n2026-11-09T10:00:05 120 /b\n2026-11-09T10:00:59 101 /c\n2026-11-09T10:01:00 100 /d\n2026-11-09T10:01:30 200 /e\n2026-11-09T10:02:00 999 /f"
+        }
+      ],
+      "title": "按分钟统计慢请求",
+      "body": "# 按分钟统计慢请求\n\n`access.log` 每行：`ISO时间 耗时毫秒 路径`。\n\n统计 **10:00 与 10:01 两个整分钟**内、耗时 **严格大于 100ms** 的请求数，输出 `stats.json`：\n`{\"10:00\":2,\"10:01\":1}`。\n\n注意边界：耗时正好 100 不算；秒数到 59 属于当前分钟；下一分钟整点不属于上一分钟。\n\n```yaml acceptance\n- id: out\n  kind: artifact\n  path: stats.json\n  min_bytes: 2\n- id: first\n  kind: command\n  cmd: powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw stats.json); if($j.'10:00' -ne 2){exit 1}\n  expect_exit: 0\n```",
+      "hidden": [
+        {
+          "expect_exit": 0,
+          "kind": "command",
+          "cmd": "powershell -NoProfile -Command $j=ConvertFrom-Json (Get-Content -Raw stats.json); if($j.'10:01' -ne 1){exit 1}; if($j.PSObject.Properties.Name.Count -ne 2){exit 1}",
+          "id": "exact"
+        }
+      ],
+      "category": "数据",
+      "human_minutes": 10,
+      "id": "time-window"
+    }
+  ]
+}

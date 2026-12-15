@@ -1,0 +1,21 @@
+{
+  "attachmentFolderPath": "_assets",
+  "newFileLocation": "folder",
+  "newFileFolderPath": "00-inbox",
+  "alwaysUpdateLinks": true,
+  "readableLineLength": true,
+  "promptDelete": false,
+  "trashOption": "local",
+  "propertiesInDocument": "visible",
+  "newLinkFormat": "shortest",
+  "useMarkdownLinks": false,
+  "showInlineTitle": true,
+  "foldHeading": true,
+  "foldIndent": true,
+  "livePreview": true,
+  "defaultViewMode": "source",
+  "showUnsupportedFiles": false,
+  "strictLineBreaks": false,
+  "spellcheck": false,
+  "smartIndentList": true
+}
