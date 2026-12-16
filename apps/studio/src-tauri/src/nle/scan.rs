@@ -979,17 +979,14 @@ pub(crate) fn apply_vlm_shot_scores_batch(
     updated > 0
 }
 
-/// 基于 FFmpeg 镜头自然边界检测 + 每镜关键帧抽取 + 可选 VLM 看图打分 + 可选 JEV 节奏复核。
-pub fn smart_cut_scan_blocking(
-    root: &Path,
-    req: &NleSmartCutScanRequest,
-) -> Result<NleSmartCutScanResponse, String> {
-    let ffmpeg = ffmpeg_path()?;
-    let thumbs_dir = root.join("thumbs");
-    std::fs::create_dir_all(&thumbs_dir).map_err(|e| format!("创建镜头缩略图目录失败：{e}"))?;
-
+#[inline(never)]
+fn collect_natural_shots_from_sources(
+    ffmpeg: &Path,
+    thumbs_dir: &Path,
+    source_paths: &[String],
+) -> Vec<NleShotSegment> {
     let mut unique_paths: Vec<String> = Vec::new();
-    for sp in &req.source_paths {
+    for sp in source_paths {
         let clean = sp.trim().to_owned();
         if !clean.is_empty() && !unique_paths.contains(&clean) {
             unique_paths.push(clean);
@@ -1041,10 +1038,10 @@ pub fn smart_cut_scan_blocking(
             continue;
         }
 
-        let Ok((dur, _fps)) = crate::lapian_analyze::probe(&ffmpeg, p) else {
+        let Ok((dur, _fps)) = crate::lapian_analyze::probe(ffmpeg, p) else {
             continue;
         };
-        let cuts = crate::lapian_analyze::detect_cuts(&ffmpeg, p, 0.25).unwrap_or_default();
+        let cuts = crate::lapian_analyze::detect_cuts(ffmpeg, p, 0.25).unwrap_or_default();
         let raw_shots = crate::lapian_analyze::shots_from_cuts(&cuts, dur);
         let natural = normalize_natural_shots(&raw_shots, dur);
         if natural.is_empty() {
@@ -1088,7 +1085,7 @@ pub fn smart_cut_scan_blocking(
             let thumb_ok = if thumb_file.is_file() {
                 true
             } else {
-                crate::lapian_analyze::grab_frame(&ffmpeg, p, mid, &thumb_file)
+                crate::lapian_analyze::grab_frame(ffmpeg, p, mid, &thumb_file)
             };
             let thumb_bytes = if thumb_ok {
                 std::fs::metadata(&thumb_file).map(|m| m.len()).unwrap_or(0)
@@ -1146,148 +1143,152 @@ pub fn smart_cut_scan_blocking(
             });
         }
     }
+    shots
+}
 
-    if shots.is_empty() {
-        return Err("未能从所选素材中检测到有效视频或图像镜头".to_owned());
-    }
-
+#[inline(never)]
+fn score_shots_with_vlm(
+    root: &Path,
+    thumbs_dir: &Path,
+    goal: &str,
+    shots: &mut Vec<NleShotSegment>,
+    notes: &mut Vec<String>,
+) -> (bool, Option<String>) {
     let mut vlm_used = false;
     let mut vlm_model: Option<String> = None;
-    let mut notes: Vec<String> = Vec::new();
 
-    if req.use_vlm {
-        let mut frame_paths: Vec<PathBuf> = Vec::new();
-        let mut frame_shot_indices: Vec<usize> = Vec::new();
-        let canonical_root = root.canonicalize().ok();
-        for (idx, sh) in shots.iter().enumerate() {
-            if frame_paths.len() >= 24 {
-                break;
-            }
-            if sh.score < 0.3 {
-                continue;
-            }
-            if let Some(tp) = sh.thumb_path.as_deref() {
-                let path = PathBuf::from(tp);
-                if path.is_file() {
-                    // chat_wire_messages 出于安全策略仅允许读取 root 内图片；若静图来自外部路径，先缩放转存进 thumbs_dir
-                    let vlm_path = if canonical_root
-                        .as_ref()
-                        .and_then(|cr| path.canonicalize().ok().map(|cp| cp.starts_with(cr)))
-                        .unwrap_or(false)
-                    {
-                        path
-                    } else if let Ok(img) = image::open(&path) {
-                        let resized = img.resize(640, 360, image::imageops::FilterType::Triangle);
-                        let cached = thumbs_dir.join(format!("vlm-img-{idx}.jpg"));
-                        if resized.save(&cached).is_ok() {
-                            cached
-                        } else {
-                            continue;
-                        }
+    let mut frame_paths: Vec<PathBuf> = Vec::new();
+    let mut frame_shot_indices: Vec<usize> = Vec::new();
+    let canonical_root = root.canonicalize().ok();
+    for (idx, sh) in shots.iter().enumerate() {
+        if frame_paths.len() >= 24 {
+            break;
+        }
+        if sh.score < 0.3 {
+            continue;
+        }
+        if let Some(tp) = sh.thumb_path.as_deref() {
+            let path = PathBuf::from(tp);
+            if path.is_file() {
+                // chat_wire_messages 出于安全策略仅允许读取 root 内图片；若静图来自外部路径，先缩放转存进 thumbs_dir
+                let vlm_path = if canonical_root
+                    .as_ref()
+                    .and_then(|cr| path.canonicalize().ok().map(|cp| cp.starts_with(cr)))
+                    .unwrap_or(false)
+                {
+                    path
+                } else if let Ok(img) = image::open(&path) {
+                    let resized = img.resize(640, 360, image::imageops::FilterType::Triangle);
+                    let cached = thumbs_dir.join(format!("vlm-img-{idx}.jpg"));
+                    if resized.save(&cached).is_ok() {
+                        cached
                     } else {
                         continue;
-                    };
-                    frame_paths.push(vlm_path);
-                    frame_shot_indices.push(idx);
-                }
-            }
-        }
-
-        if !frame_paths.is_empty() {
-            const VLM_BATCH_SIZE: usize = 4;
-            let goal_text = if req.goal.trim().is_empty() {
-                "挑选主体突出、情绪连贯的高光镜头用于音乐混剪"
-            } else {
-                req.goal.trim()
-            };
-            let mut batch_errors: Vec<String> = Vec::new();
-            for (batch_idx, (paths_chunk, idx_chunk)) in frame_paths
-                .chunks(VLM_BATCH_SIZE)
-                .zip(frame_shot_indices.chunks(VLM_BATCH_SIZE))
-                .enumerate()
-            {
-                if batch_idx > 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(350));
-                }
-                let man_lines: Vec<String> = idx_chunk
-                    .iter()
-                    .enumerate()
-                    .map(|(pos, &shot_idx)| {
-                        let sh = &shots[shot_idx];
-                        format!(
-                            "图{} (idx={}) | {:.2}s–{:.2}s ({:.2}s)",
-                            pos, pos, sh.in_sec, sh.out_sec, sh.duration_sec
-                        )
-                    })
-                    .collect();
-                let max_local_idx = paths_chunk.len().saturating_sub(1);
-                let prompt = format!(
-                    "你是动漫/视频混剪导演。下方第 {} 批共 {} 张附图按顺序严格对应下述本批候选自然镜（idx 仅填本批序号 0..{}）。\n创作目标：{}\n本批候选：\n{}\n\n请只依据画面真实内容逐镜评分并标注景别、运动趋势、叙事/季节阶段与焦点。\n⚠️ 仅淘汰明确违和/废镜（满足任一必须给 score <= 0.25）：\n1) 角色摔倒/趴地/躺地/惊恐夸张颜艺，或玄关木地板/客厅行李箱旁的滑稽搞笑打闹（必须 <= 0.20，绝不允许臆想成浪漫或季节场景）；\n2) 纯无人的白墙空门框/纯黑场/无主体的模糊过渡帧（必须 <= 0.25）。\n✨ 核心保留规则：凡人物在室外雪景、盛夏绿意/栏杆树影、阳光街道/樱花/海风中的深情凝视、低眉沉默、侧颜特写或背影（哪怕神情克制平静），均属纯爱高光镜头，请打 0.80~0.95 高分，并按 冬季冷调雪景=opening、过渡蓄势/深情特写=rising、盛夏绿荫/明亮晴空高潮=climax、夕阳或背影余韵=ending 标注 phase！\n只返回长度 {} 的标准 JSON 数组（idx 逐一填 0..{}，严禁照抄示例文字，不要夹带解释文本）：[ {{\"idx\":0,\"score\":0.91,\"energy\":\"intense\",\"phase\":\"opening\",\"shotScale\":\"CU\",\"motionDirection\":\"push\",\"focalPoint\":{{\"x\":0.46,\"y\":0.36}},\"label\":\"雪夜回眸\",\"summary\":\"具体画面主体与氛围\"}} ]，其中 energy 仅填 calm/medium/intense；phase 仅填 opening/rising/climax/ending；shotScale 仅填 WS/MS/CU/ECU；motionDirection 仅填 left/right/push/pull/static；focalPoint 为 0~1 主体中心坐标。",
-                    batch_idx + 1,
-                    paths_chunk.len(),
-                    max_local_idx,
-                    goal_text,
-                    man_lines.join("\n"),
-                    paths_chunk.len(),
-                    max_local_idx
-                );
-                let msgs = vec![ChatMessageInput {
-                    role: "user".to_owned(),
-                    content: prompt,
-                }];
-                let mut last_err: Option<String> = None;
-                let mut batch_ok = false;
-                for attempt in 0..2 {
-                    if attempt > 0 {
-                        std::thread::sleep(std::time::Duration::from_millis(850));
                     }
-                    match chat_complete_v2_blocking_with_images_and_tier(
-                        root,
-                        &msgs,
-                        None,
-                        None,
-                        Some("balanced"),
-                        Some(1600),
-                        Some(0.2),
-                        paths_chunk,
-                    ) {
-                        Ok(resp) => {
-                            vlm_model = Some(resp.model);
-                            if apply_vlm_shot_scores_batch(
-                                &resp.content,
-                                &mut shots,
-                                Some(idx_chunk),
-                            ) {
-                                vlm_used = true;
-                                batch_ok = true;
-                                last_err = None;
-                                break;
-                            }
-                            last_err = Some(format!("第{}批 VLM 返回 JSON 未解析", batch_idx + 1));
-                        }
-                        Err(e) => {
-                            last_err = Some(format!("第{}批 {}", batch_idx + 1, e));
-                        }
-                    }
-                }
-                if !batch_ok {
-                    if let Some(err) = last_err {
-                        append_nle_log(root, "WARN", "smart_cut_vlm", &err);
-                        batch_errors.push(err);
-                    }
-                }
-            }
-            if !batch_errors.is_empty() {
-                let prefix = if vlm_used {
-                    "部分批次视觉打分未完成"
                 } else {
-                    "视觉模型回退（已用 FFmpeg 自然镜与像素评分）"
+                    continue;
                 };
-                notes.push(format!("{prefix}：{}", batch_errors.join("；")));
+                frame_paths.push(vlm_path);
+                frame_shot_indices.push(idx);
             }
         }
     }
 
+    if !frame_paths.is_empty() {
+        const VLM_BATCH_SIZE: usize = 4;
+        let goal_text = if goal.trim().is_empty() {
+            "挑选主体突出、情绪连贯的高光镜头用于音乐混剪"
+        } else {
+            goal.trim()
+        };
+        let mut batch_errors: Vec<String> = Vec::new();
+        for (batch_idx, (paths_chunk, idx_chunk)) in frame_paths
+            .chunks(VLM_BATCH_SIZE)
+            .zip(frame_shot_indices.chunks(VLM_BATCH_SIZE))
+            .enumerate()
+        {
+            if batch_idx > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+            }
+            let man_lines: Vec<String> = idx_chunk
+                .iter()
+                .enumerate()
+                .map(|(pos, &shot_idx)| {
+                    let sh = &shots[shot_idx];
+                    format!(
+                        "图{} (idx={}) | {:.2}s–{:.2}s ({:.2}s)",
+                        pos, pos, sh.in_sec, sh.out_sec, sh.duration_sec
+                    )
+                })
+                .collect();
+            let max_local_idx = paths_chunk.len().saturating_sub(1);
+            let prompt = format!(
+                "你是动漫/视频混剪导演。下方第 {} 批共 {} 张附图按顺序严格对应下述本批候选自然镜（idx 仅填本批序号 0..{}）。\n创作目标：{}\n本批候选：\n{}\n\n请只依据画面真实内容逐镜评分并标注景别、运动趋势、叙事/季节阶段与焦点。\n⚠️ 仅淘汰明确违和/废镜（满足任一必须给 score <= 0.25）：\n1) 角色摔倒/趴地/躺地/惊恐夸张颜艺，或玄关木地板/客厅行李箱旁的滑稽搞笑打闹（必须 <= 0.20，绝不允许臆想成浪漫或季节场景）；\n2) 纯无人的白墙空门框/纯黑场/无主体的模糊过渡帧（必须 <= 0.25）。\n✨ 核心保留规则：凡人物在室外雪景、盛夏绿意/栏杆树影、阳光街道/樱花/海风中的深情凝视、低眉沉默、侧颜特写或背影（哪怕神情克制平静），均属纯爱高光镜头，请打 0.80~0.95 高分，并按 冬季冷调雪景=opening、过渡蓄势/深情特写=rising、盛夏绿荫/明亮晴空高潮=climax、夕阳或背影余韵=ending 标注 phase！\n只返回长度 {} 的标准 JSON 数组（idx 逐一填 0..{}，严禁照抄示例文字，不要夹带解释文本）：[ {{\"idx\":0,\"score\":0.91,\"energy\":\"intense\",\"phase\":\"opening\",\"shotScale\":\"CU\",\"motionDirection\":\"push\",\"focalPoint\":{{\"x\":0.46,\"y\":0.36}},\"label\":\"雪夜回眸\",\"summary\":\"具体画面主体与氛围\"}} ]，其中 energy 仅填 calm/medium/intense；phase 仅填 opening/rising/climax/ending；shotScale 仅填 WS/MS/CU/ECU；motionDirection 仅填 left/right/push/pull/static；focalPoint 为 0~1 主体中心坐标。",
+                batch_idx + 1,
+                paths_chunk.len(),
+                max_local_idx,
+                goal_text,
+                man_lines.join("\n"),
+                paths_chunk.len(),
+                max_local_idx
+            );
+            let msgs = vec![ChatMessageInput {
+                role: "user".to_owned(),
+                content: prompt,
+            }];
+            let mut last_err: Option<String> = None;
+            let mut batch_ok = false;
+            for attempt in 0..2 {
+                if attempt > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(850));
+                }
+                match chat_complete_v2_blocking_with_images_and_tier(
+                    root,
+                    &msgs,
+                    None,
+                    None,
+                    Some("balanced"),
+                    Some(1600),
+                    Some(0.2),
+                    paths_chunk,
+                ) {
+                    Ok(resp) => {
+                        vlm_model = Some(resp.model);
+                        if apply_vlm_shot_scores_batch(&resp.content, shots, Some(idx_chunk)) {
+                            vlm_used = true;
+                            batch_ok = true;
+                            last_err = None;
+                            break;
+                        }
+                        last_err = Some(format!("第{}批 VLM 返回 JSON 未解析", batch_idx + 1));
+                    }
+                    Err(e) => {
+                        last_err = Some(format!("第{}批 {}", batch_idx + 1, e));
+                    }
+                }
+            }
+            if !batch_ok {
+                if let Some(err) = last_err {
+                    append_nle_log(root, "WARN", "smart_cut_vlm", &err);
+                    batch_errors.push(err);
+                }
+            }
+        }
+        if !batch_errors.is_empty() {
+            let prefix = if vlm_used {
+                "部分批次视觉打分未完成"
+            } else {
+                "视觉模型回退（已用 FFmpeg 自然镜与像素评分）"
+            };
+            notes.push(format!("{prefix}：{}", batch_errors.join("；")));
+        }
+    }
+
+    (vlm_used, vlm_model)
+}
+
+#[inline(never)]
+fn apply_jev_review_to_shots(root: &Path, shots: &mut [NleShotSegment]) -> bool {
     // 可选 JEV 100ms 级结构化排序/去冗复核（仅送自然镜摘要事实，绝不传原始音视频）
     let mut jev_used = false;
     let jev_items: Vec<crate::autocut::JevReviewItemInput> = shots
@@ -1326,6 +1327,32 @@ pub fn smart_cut_scan_blocking(
             }
         }
     }
+    jev_used
+}
+
+/// 基于 FFmpeg 镜头自然边界检测 + 每镜关键帧抽取 + 可选 VLM 看图打分 + 可选 JEV 节奏复核。
+pub fn smart_cut_scan_blocking(
+    root: &Path,
+    req: &NleSmartCutScanRequest,
+) -> Result<NleSmartCutScanResponse, String> {
+    let ffmpeg = ffmpeg_path()?;
+    let thumbs_dir = root.join("thumbs");
+    std::fs::create_dir_all(&thumbs_dir).map_err(|e| format!("创建镜头缩略图目录失败：{e}"))?;
+
+    let mut shots = collect_natural_shots_from_sources(&ffmpeg, &thumbs_dir, &req.source_paths);
+
+    if shots.is_empty() {
+        return Err("未能从所选素材中检测到有效视频或图像镜头".to_owned());
+    }
+
+    let mut notes: Vec<String> = Vec::new();
+    let (vlm_used, vlm_model) = if req.use_vlm {
+        score_shots_with_vlm(root, &thumbs_dir, &req.goal, &mut shots, &mut notes)
+    } else {
+        (false, None)
+    };
+
+    let jev_used = apply_jev_review_to_shots(root, &mut shots);
 
     let source = match (vlm_used, jev_used) {
         (true, true) => "vision+jev",
