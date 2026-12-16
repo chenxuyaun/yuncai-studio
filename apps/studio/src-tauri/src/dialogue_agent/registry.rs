@@ -114,31 +114,12 @@ pub(super) fn validate_tool_args(spec: &ToolSpec, args: &Value) -> Result<(), St
     Ok(())
 }
 
-/// 迁移期对照：原 `json!` 版本的工具清单，只在测试里编译，确认等价后下一个 PR 删除。
-#[cfg(test)]
-mod legacy;
-
 #[cfg(test)]
 mod registry_json_tests {
     use super::*;
 
     /// 不需要审批、也不走写工具分发的写类工具：由 Bot 交接流程单独处理。
     const SPECIAL_WRITE_TOOLS: &[&str] = &["handoff_to_bot"];
-
-    #[test]
-    fn json_registry_matches_legacy_json_macro_version() {
-        let new = tool_registry();
-        let old = legacy::legacy_tool_registry();
-        assert_eq!(new.len(), old.len(), "工具数量不一致");
-        for (n, o) in new.iter().zip(old.iter()) {
-            assert_eq!(
-                serde_json::to_value(n).unwrap(),
-                serde_json::to_value(o).unwrap(),
-                "工具 {} 与旧定义不一致",
-                o.name
-            );
-        }
-    }
 
     #[test]
     fn tool_names_are_unique() {
