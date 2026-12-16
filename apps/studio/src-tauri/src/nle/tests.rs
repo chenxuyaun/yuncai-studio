@@ -1527,3 +1527,91 @@
         )
         .unwrap();
     }
+
+    #[test]
+    #[ignore = "真实调用已配置视频模型服务生成动态短片并核验账本与 MP4，手动验收时运行"]
+    fn live_i2v_clip_via_configured_video_provider() {
+        let local_app = std::env::var("LOCALAPPDATA").expect("LOCALAPPDATA set");
+        let base_root = PathBuf::from(&local_app).join("云章");
+        let verify_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.tmp-test/verify-2026-12-16");
+        let iso_root = verify_root.join("i2v-live");
+        std::fs::create_dir_all(&iso_root).unwrap();
+
+        let src_providers = base_root.join("model-providers.json");
+        assert!(src_providers.is_file(), "expected model-providers.json in LOCALAPPDATA/云章");
+        let host_filter = std::env::var("YC_VIDEO_HOST_FILTER").ok().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
+        let iso_root = if let Some(ref hf) = host_filter {
+            let sub = verify_root.join(format!("i2v-{}", hf.replace('.', "_")));
+            std::fs::create_dir_all(&sub).unwrap();
+            let raw = std::fs::read_to_string(&src_providers).unwrap();
+            let mut val: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            if let Some(arr) = val.get_mut("providers").and_then(|v| v.as_array_mut()) {
+                arr.retain(|p| p.get("baseUrl").and_then(|u| u.as_str()).unwrap_or("").to_ascii_lowercase().contains(hf));
+            }
+            if let Some(obj) = val.as_object_mut() {
+                obj.remove("videoProviderId");
+            }
+            std::fs::write(sub.join("model-providers.json"), serde_json::to_string_pretty(&val).unwrap()).unwrap();
+            sub
+        } else {
+            std::fs::copy(&src_providers, iso_root.join("model-providers.json")).unwrap();
+            iso_root
+        };
+
+        let status = probe_video_service_blocking(&iso_root);
+        eprintln!(
+            "VIDEO SERVICE configured={} mock={} label={} protocol={} model={} reason={:?}",
+            status.configured,
+            status.mock_mode,
+            status.provider_label,
+            status.protocol,
+            status.model,
+            status.reason
+        );
+        assert!(
+            status.configured && !status.mock_mode,
+            "expected real configured video service, got {:?}",
+            status.reason
+        );
+
+        let first_frame = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../.tmp-test/verify-2026-12-14/isolated-data/media/gen-e5d322a317d24072bc0e8d4a47348c17.webp");
+        let first_frame_opt = first_frame.is_file().then(|| first_frame.to_string_lossy().into_owned());
+
+        let res = generate_i2v_clip_blocking(
+            &iso_root,
+            &NleGenerateI2vRequest {
+                prompt: "Gentle snowfall drifting past a quiet anime street at dusk, soft warm light, subtle camera push-in".to_owned(),
+                first_frame_path: first_frame_opt,
+                last_frame_path: None,
+                ratio: Some("16:9".to_owned()),
+                duration_sec: Some(4),
+                project_id: Some("verify-2026-12-16".to_owned()),
+                shot_id: Some("shot-live-i2v-1".to_owned()),
+                timeout_sec: Some(360),
+            },
+        )
+        .expect("live video generation succeeds");
+
+        eprintln!(
+            "LIVE VIDEO path={} protocol={} model={} dur={}s size={:?}x{:?} job={:?} reused={}",
+            res.video_path,
+            res.protocol,
+            res.model,
+            res.duration_sec,
+            res.width,
+            res.height,
+            res.job_id,
+            res.reused_checkpoint
+        );
+        assert_ne!(res.protocol, "mock");
+        assert!(Path::new(&res.video_path).is_file(), "output mp4 missing");
+        assert!(res.duration_sec >= 1.5, "unexpected short video {}", res.duration_sec);
+        let jobs = load_nle_video_jobs(&iso_root);
+        assert!(
+            jobs.iter().any(|j| j.shot_id.as_deref() == Some("shot-live-i2v-1") && j.status == "succeeded"),
+            "expected succeeded job in nle-video-jobs.json, got {:?}",
+            jobs
+        );
+    }
