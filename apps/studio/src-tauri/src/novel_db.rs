@@ -348,7 +348,7 @@ pub fn add_user_word(root: &Path, word: &str) -> Result<Vec<String>, String> {
     if trimmed.chars().count() > 32 {
         return Err("单个高频词不超过 32 字".to_owned());
     }
-    let mut conn = open_db(root)?;
+    let conn = open_db(root)?;
     conn.execute(
         "INSERT OR REPLACE INTO novel_user_words (word, updated_at) VALUES (?1, ?2)",
         params![trimmed, now_ms()],
@@ -360,7 +360,7 @@ pub fn add_user_word(root: &Path, word: &str) -> Result<Vec<String>, String> {
 
 /// 删除一个高频词；返回最新词表。
 pub fn remove_user_word(root: &Path, word: &str) -> Result<Vec<String>, String> {
-    let mut conn = open_db(root)?;
+    let conn = open_db(root)?;
     conn.execute(
         "DELETE FROM novel_user_words WHERE word = ?1",
         params![word.trim()],

@@ -1,6 +1,6 @@
 
 use super::*;
-use crate::saios_store::{dialogue_create, dialogue_list};
+use crate::saios_store::{MusicSection, NovelCharacterState, dialogue_create, dialogue_list};
 
 fn temp_root(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("yuncai-dlg-test-{}-{}", name, new_id("t")));

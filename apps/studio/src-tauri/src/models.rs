@@ -567,6 +567,13 @@ pub fn provider_by_host_with_key(
 /// 视频用哪一组（R5 视频 provider）：先用明确选择的服务；无效或无密钥时回退到首个可用视频服务。
 ///
 /// 返回 `(展示名, base_url, model, key)`；没有就 None（视频面板如实显示未配置）。
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "tuple wrapper kept for models::tests video routing coverage"
+    )
+)]
 pub fn video_service(root: &Path) -> Option<(String, String, String, String)> {
     video_service_record(root).map(|r| (r.label, r.base_url, r.model, r.key))
 }

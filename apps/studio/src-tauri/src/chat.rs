@@ -13,6 +13,10 @@ const MAX_REPLY_CHARS: usize = 12000;
 
 #[derive(Clone)]
 pub struct ChatConfig {
+    #[expect(
+        dead_code,
+        reason = "provider display label retained on ChatConfig for future diagnostics"
+    )]
     pub label: String,
     pub base_url: String,
     pub model: String,

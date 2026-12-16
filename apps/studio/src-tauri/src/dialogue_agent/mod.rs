@@ -25,11 +25,11 @@ use crate::dsh_bridge::{
 };
 use crate::job_store::JobStore;
 use crate::saios_store::{
-    self, CharacterCard, ComicPanel, ComicProject, DialogueMessage, DialogueStore, MusicSection,
-    MusicTrack, NovelBook, NovelChapter, NovelCharacterState, NovelRevision, VideoClipDraft,
-    VideoProjectRecord, character_list, character_save, comic_list, comic_save,
-    ensure_dialogue_store, knowledge_list, music_list, music_save, new_id, novel_list, novel_save,
-    now_secs, store_mutex, video_project_list, video_project_save,
+    self, CharacterCard, ComicPanel, ComicProject, DialogueMessage, DialogueStore, MusicTrack,
+    NovelBook, NovelChapter, NovelRevision, VideoClipDraft, VideoProjectRecord, character_list,
+    character_save, comic_list, comic_save, ensure_dialogue_store, knowledge_list, music_list,
+    music_save, new_id, novel_list, novel_save, now_secs, store_mutex, video_project_list,
+    video_project_save,
 };
 
 mod types;
@@ -1237,8 +1237,8 @@ fn parse_shot_count_spec(text: &str) -> ShotCountSpec {
             continue;
         }
         if let Some((n0, j0)) = parse_cn_numeral_at(&chars, i, &cn_value) {
-            let mut n = n0;
-            let mut j = j0;
+            let n = n0;
+            let j = j0;
             let mut k = j;
             while k < chars.len() && chars[k].is_whitespace() {
                 k += 1;
@@ -2631,7 +2631,6 @@ struct TextOverlay {
     opacity: f32,
     font_file: String,
     line_height: f64,
-    align: String,
     blend_mode: String,
 }
 
@@ -2826,7 +2825,6 @@ fn collect_export_nodes(
                     opacity,
                     font_file,
                     line_height,
-                    align,
                     blend_mode: blend.to_owned(),
                 });
             }
@@ -3372,7 +3370,6 @@ fn render_comic_page(
                 opacity: 1.0,
                 font_file: "C:/Windows/Fonts/msyh.ttc".to_owned(),
                 line_height: 1.4,
-                align: "left".to_owned(),
                 blend_mode: "normal".to_owned(),
             });
         }
@@ -3400,7 +3397,6 @@ fn render_comic_page(
                 opacity: 1.0,
                 font_file: "C:/Windows/Fonts/msyh.ttc".to_owned(),
                 line_height: 1.35,
-                align: "left".to_owned(),
                 blend_mode: "normal".to_owned(),
             });
         }
@@ -3414,7 +3410,6 @@ fn render_comic_page(
         opacity: 1.0,
         font_file: "C:/Windows/Fonts/msyh.ttc".to_owned(),
         line_height: 1.2,
-        align: "right".to_owned(),
         blend_mode: "normal".to_owned(),
     });
     if let Some(parent) = out_path.parent() {
@@ -4973,11 +4968,6 @@ fn looks_like_script_pipeline(text: &str) -> bool {
     .filter(|k| t.contains(*k))
     .count();
     has_shot && has_target && split && checks >= 1
-}
-
-/// 旧函数名保留给既有调用点（固定六镜的历史路径），新代码用带数量的版本。
-fn looks_like_six_shot_pipeline(text: &str) -> bool {
-    looks_like_script_pipeline(text)
 }
 
 /// 漫画工作室复用后端现成的分页 PNG 渲染器，直接导出整话分页成图。

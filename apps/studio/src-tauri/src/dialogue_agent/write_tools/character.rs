@@ -260,7 +260,7 @@ pub(super) fn apply_character_image_result(
             "image-studio",
         );
         let _ = clear_pending_image_job(root, &job_id);
-        let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
+        let (_reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
         return Ok(WriteToolOutcome {
             artifact: DialogueArtifactRef {
                 work_key: format!("image-studio:{doc_id}"),

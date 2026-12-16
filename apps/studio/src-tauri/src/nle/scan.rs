@@ -815,6 +815,13 @@ pub(super) fn normalize_shot_phase(raw: &str) -> Option<String> {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "single-batch score helper exercised by nle::tests"
+    )
+)]
 pub(crate) fn apply_vlm_shot_scores(raw: &str, shots: &mut [NleShotSegment]) -> bool {
     apply_vlm_shot_scores_batch(raw, shots, None)
 }

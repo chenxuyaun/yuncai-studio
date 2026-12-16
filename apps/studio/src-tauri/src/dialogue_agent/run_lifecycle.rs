@@ -334,7 +334,7 @@ pub(super) fn reconcile_task_saved(
 /// 从任务卡继续：已完成步骤不重跑；待确认时只返回同一份预览，不重新生成。
 pub fn dialogue_task_resume(root: &Path, run_id: &str) -> Result<Value, String> {
     if task_executor_alive(run_id) {
-        let (run, task) = load_run_task(root, run_id)?;
+        let (run, _task) = load_run_task(root, run_id)?;
         return Ok(json!({
             "resumed": false,
             "alreadyRunning": true,

@@ -776,6 +776,13 @@ fn probe_video_duration_secs(ffmpeg: &Path, clip_path: &str) -> Option<f64> {
 
 /// 纯函数：拼 ffmpeg filter_complex，便于单测（不跑进程）。
 /// 返回 (filtergraph, 最终视频标签)。
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "pure filter-graph entry point exercised by video_tools::tests"
+    )
+)]
 pub fn build_filter(plan: &VideoPlan, subtitle: Option<&Path>) -> Result<(String, String), String> {
     build_filter_with_clip_durations(plan, subtitle, &[])
 }
