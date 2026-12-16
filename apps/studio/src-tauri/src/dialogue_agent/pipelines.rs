@@ -1895,42 +1895,20 @@ pub(super) fn write_music_wav(path: &Path, notes: &[u16], bpm: u32) -> Result<()
     Ok(())
 }
 
-pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> PipelineOutcome {
-    let mut checkpoints = vec!["task_started".to_owned()];
-    let fail = |mut task: DialogueTask,
-                step: &str,
-                err: String,
-                checkpoints: Vec<String>|
-     -> PipelineOutcome {
-        set_step_error(&mut task, step, err.clone());
-        task.status = "failed".to_owned();
-        let reply = format!(
-            "任务在「{step}」失败：{err}\n\n已完成的步骤保留，可在任务卡点「继续任务」重试这一步。"
-        );
-        PipelineOutcome {
-            task,
-            reply,
-            status: "failed".to_owned(),
-            next: vec!["继续任务".to_owned()],
-            error: Some(err),
-            ticket: None,
-            checkpoints,
-        }
-    };
-
+#[inline(never)]
+fn novel_stage_read_chapter(
+    ctx: &TaskCtx,
+    mut task: DialogueTask,
+    mut checkpoints: Vec<String>,
+) -> Result<(DialogueTask, Vec<String>, NovelBook), PipelineOutcome> {
     // 1. 读取章节与正史快照
     if !step_done(&task, "read_chapter") {
         if ctx.cancelled() {
-            task.status = "cancelled".to_owned();
-            return PipelineOutcome {
+            return Err(pipeline_cancelled(
                 task,
-                reply: "已停止任务，已完成的步骤保留。".to_owned(),
-                status: "cancelled".to_owned(),
-                next: vec!["继续任务".to_owned()],
-                error: None,
-                ticket: None,
+                "已停止任务，已完成的步骤保留。",
                 checkpoints,
-            };
+            ));
         }
         set_step(
             &mut task,
@@ -1941,7 +1919,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
         );
         let verified = verify_work_reopenable_impl(ctx.root, ctx.project_id, ctx.work_key);
         if let Err(err) = verified {
-            return fail(task, "read_chapter", err, checkpoints);
+            return Err(pipeline_fail(task, "read_chapter", err, checkpoints));
         }
         let books = novel_list(ctx.root);
         let book = books
@@ -1953,28 +1931,28 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                     .find(|b| b.id == task.book_id)
             });
         let Some(book) = book else {
-            return fail(
+            return Err(pipeline_fail(
                 task,
                 "read_chapter",
                 "目标书籍已不存在，请重新选择".to_owned(),
                 checkpoints,
-            );
+            ));
         };
         let Some(chapter) = book.chapters.iter().find(|c| c.id == task.chapter_id) else {
-            return fail(
+            return Err(pipeline_fail(
                 task,
                 "read_chapter",
                 "目标章节已不存在，请重新选择".to_owned(),
                 checkpoints,
-            );
+            ));
         };
         if chapter.content.trim().is_empty() {
-            return fail(
+            return Err(pipeline_fail(
                 task,
                 "read_chapter",
                 "目标章节正文为空，请先在小说工作室补写".to_owned(),
                 checkpoints,
-            );
+            ));
         }
         let chars = chapter.content.chars().count();
         let (_, canon) = build_novel_canon(&book);
@@ -1993,7 +1971,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
         );
         checkpoints.push("chapter_read".to_owned());
         if let Err(err) = ctx.stage("正在读取章节与已确认正史", &task) {
-            return fail(task, "read_chapter", err, checkpoints);
+            return Err(pipeline_fail(task, "read_chapter", err, checkpoints));
         }
     }
 
@@ -2008,28 +1986,33 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 .find(|b| b.id == task.book_id)
         });
     let Some(book) = book else {
-        return fail(
+        return Err(pipeline_fail(
             task,
             "read_chapter",
             "目标书籍已不存在".to_owned(),
             checkpoints,
-        );
+        ));
     };
-    let (canon_text, canon_entries) = build_novel_canon(&book);
+    Ok((task, checkpoints, book))
+}
 
+#[inline(never)]
+fn novel_stage_review(
+    ctx: &TaskCtx,
+    mut task: DialogueTask,
+    mut checkpoints: Vec<String>,
+    book: &NovelBook,
+    canon_text: &str,
+    canon_entries: &[Value],
+) -> Result<(DialogueTask, Vec<String>), PipelineOutcome> {
     // 2. 审校（模型给结构化冲突，代码校验引用）
     if !step_done(&task, "review") {
         if ctx.cancelled() {
-            task.status = "cancelled".to_owned();
-            return PipelineOutcome {
+            return Err(pipeline_cancelled(
                 task,
-                reply: "已停止任务，已完成的步骤保留。".to_owned(),
-                status: "cancelled".to_owned(),
-                next: vec!["继续任务".to_owned()],
-                error: None,
-                ticket: None,
+                "已停止任务，已完成的步骤保留。",
                 checkpoints,
-            };
+            ));
         }
         set_step(
             &mut task,
@@ -2052,7 +2035,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             }
             match task_model_json(ctx.root, ctx.provider_id, ctx.model, sys, &user, 3200) {
                 Ok(value) => {
-                    match validate_novel_conflicts(&value, &task.source_script, &canon_entries) {
+                    match validate_novel_conflicts(&value, &task.source_script, canon_entries) {
                         Ok((confirmed, notes)) => {
                             parsed = Some((confirmed, notes));
                             task.conflicts = Some(value);
@@ -2065,7 +2048,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             }
         }
         let Some((confirmed, notes)) = parsed else {
-            return fail(task, "review", last_err, checkpoints);
+            return Err(pipeline_fail(task, "review", last_err, checkpoints));
         };
         set_step(
             &mut task,
@@ -2130,7 +2113,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 None,
                 &checkpoints,
             );
-            return PipelineOutcome {
+            return Err(PipelineOutcome {
                 task,
                 reply,
                 status: "completed".to_owned(),
@@ -2138,7 +2121,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 error: None,
                 ticket: None,
                 checkpoints,
-            };
+            });
         }
         if task.check_only {
             for id in [
@@ -2186,7 +2169,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 None,
                 &checkpoints,
             );
-            return PipelineOutcome {
+            return Err(PipelineOutcome {
                 task,
                 reply,
                 status: "completed".to_owned(),
@@ -2194,24 +2177,20 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 error: None,
                 ticket: None,
                 checkpoints,
-            };
+            });
         }
     }
+    Ok((task, checkpoints))
+}
 
-    let confirmed = task
-        .conflicts
-        .as_ref()
-        .and_then(|v| v.get("conflicts").and_then(|x| x.as_array()).cloned())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|c| {
-            c.get("status")
-                .and_then(|v| v.as_str())
-                .unwrap_or("confirmed")
-                == "confirmed"
-        })
-        .collect::<Vec<_>>();
-
+#[inline(never)]
+fn novel_stage_revise(
+    ctx: &TaskCtx,
+    mut task: DialogueTask,
+    mut checkpoints: Vec<String>,
+    canon_text: &str,
+    confirmed: &[Value],
+) -> Result<(DialogueTask, Vec<String>), PipelineOutcome> {
     // 3. 证据校验（记录校验通过的结果，便于中断恢复）
     if !step_done(&task, "validate_evidence") {
         set_step(
@@ -2230,16 +2209,11 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
     // 4. 局部修订（最多一轮）
     if !step_done(&task, "revise") {
         if ctx.cancelled() {
-            task.status = "cancelled".to_owned();
-            return PipelineOutcome {
+            return Err(pipeline_cancelled(
                 task,
-                reply: "已停止任务，已完成的步骤保留。".to_owned(),
-                status: "cancelled".to_owned(),
-                next: vec!["继续任务".to_owned()],
-                error: None,
-                ticket: None,
+                "已停止任务，已完成的步骤保留。",
                 checkpoints,
-            };
+            ));
         }
         set_step(
             &mut task,
@@ -2274,7 +2248,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             }
         }
         let Some((changes, after)) = result else {
-            return fail(task, "revise", last_err, checkpoints);
+            return Err(pipeline_fail(task, "revise", last_err, checkpoints));
         };
         task.revision_rounds = 1;
         set_step(
@@ -2286,31 +2260,26 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
         );
         checkpoints.push("novel_revised".to_owned());
     }
+    Ok((task, checkpoints))
+}
 
-    let revised_text = task
-        .revision
-        .as_ref()
-        .and_then(|v| v.get("changes").and_then(|c| c.as_array()).cloned())
-        .map(|changes| {
-            validate_novel_revisions(&json!({ "changes": changes }), &task.source_script)
-                .map(|(_, after)| after)
-                .unwrap_or_default()
-        })
-        .unwrap_or_default();
-
+#[inline(never)]
+fn novel_stage_recheck(
+    ctx: &TaskCtx,
+    mut task: DialogueTask,
+    mut checkpoints: Vec<String>,
+    canon_text: &str,
+    canon_entries: &[Value],
+    revised_text: &str,
+) -> Result<(DialogueTask, Vec<String>), PipelineOutcome> {
     // 5. 复检
     if !step_done(&task, "recheck") {
         if ctx.cancelled() {
-            task.status = "cancelled".to_owned();
-            return PipelineOutcome {
+            return Err(pipeline_cancelled(
                 task,
-                reply: "已停止任务，已完成的步骤保留。".to_owned(),
-                status: "cancelled".to_owned(),
-                next: vec!["继续任务".to_owned()],
-                error: None,
-                ticket: None,
+                "已停止任务，已完成的步骤保留。",
                 checkpoints,
-            };
+            ));
         }
         set_step(
             &mut task,
@@ -2330,7 +2299,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             }
             match task_model_json(ctx.root, ctx.provider_id, ctx.model, sys, &user, 3000) {
                 Ok(value) => {
-                    match validate_novel_conflicts(&value, &revised_text, &canon_entries) {
+                    match validate_novel_conflicts(&value, revised_text, canon_entries) {
                         Ok((confirmed2, _notes)) => {
                             list = Some(confirmed2);
                             task.conflicts = Some(
@@ -2345,7 +2314,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             }
         }
         let Some(remaining) = list else {
-            return fail(task, "recheck", last_err, checkpoints);
+            return Err(pipeline_fail(task, "recheck", last_err, checkpoints));
         };
         set_step(
             &mut task,
@@ -2375,7 +2344,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 None,
                 &checkpoints,
             );
-            return PipelineOutcome {
+            return Err(PipelineOutcome {
                 task,
                 reply,
                 status: "needs_attention".to_owned(),
@@ -2383,10 +2352,21 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
                 error: None,
                 ticket: None,
                 checkpoints,
-            };
+            });
         }
     }
+    Ok((task, checkpoints))
+}
 
+#[inline(never)]
+fn novel_stage_preview_and_ticket(
+    ctx: &TaskCtx,
+    mut task: DialogueTask,
+    mut checkpoints: Vec<String>,
+    book: &NovelBook,
+    confirmed: &[Value],
+    revised_text: String,
+) -> PipelineOutcome {
     // 6. 预览
     let changes = task
         .revision
@@ -2402,7 +2382,7 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             None,
         );
         let _ = ctx.stage("正在生成修订预览", &task);
-        let preview = novel_preview_value(&task, &revised_text, &changes, &confirmed);
+        let preview = novel_preview_value(&task, &revised_text, &changes, confirmed);
         task.preview = Some(preview.clone());
         task.preview_hash = Some(short_content_hash(&[&preview.to_string()]));
         set_step(
@@ -2525,4 +2505,65 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
         ticket: None,
         checkpoints,
     }
+}
+
+pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, task: DialogueTask) -> PipelineOutcome {
+    let checkpoints = vec!["task_started".to_owned()];
+
+    let (task, checkpoints, book) = match novel_stage_read_chapter(ctx, task, checkpoints) {
+        Ok(v) => v,
+        Err(outcome) => return outcome,
+    };
+    let (canon_text, canon_entries) = build_novel_canon(&book);
+
+    let (task, checkpoints) =
+        match novel_stage_review(ctx, task, checkpoints, &book, &canon_text, &canon_entries) {
+            Ok(v) => v,
+            Err(outcome) => return outcome,
+        };
+
+    let confirmed = task
+        .conflicts
+        .as_ref()
+        .and_then(|v| v.get("conflicts").and_then(|x| x.as_array()).cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| {
+            c.get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("confirmed")
+                == "confirmed"
+        })
+        .collect::<Vec<_>>();
+
+    let (task, checkpoints) = match novel_stage_revise(ctx, task, checkpoints, &canon_text, &confirmed)
+    {
+        Ok(v) => v,
+        Err(outcome) => return outcome,
+    };
+
+    let revised_text = task
+        .revision
+        .as_ref()
+        .and_then(|v| v.get("changes").and_then(|c| c.as_array()).cloned())
+        .map(|changes| {
+            validate_novel_revisions(&json!({ "changes": changes }), &task.source_script)
+                .map(|(_, after)| after)
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+
+    let (task, checkpoints) = match novel_stage_recheck(
+        ctx,
+        task,
+        checkpoints,
+        &canon_text,
+        &canon_entries,
+        &revised_text,
+    ) {
+        Ok(v) => v,
+        Err(outcome) => return outcome,
+    };
+
+    novel_stage_preview_and_ticket(ctx, task, checkpoints, &book, &confirmed, revised_text)
 }
