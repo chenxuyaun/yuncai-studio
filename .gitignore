@@ -64,3 +64,4 @@ apps/studio/evals/history/
 .tmp/
 target-review/
 *.pdb
+*-log.txt
