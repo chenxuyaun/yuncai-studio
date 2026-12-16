@@ -1936,6 +1936,305 @@ fn append_chat_novel_turn(
     }))
 }
 
+#[inline(never)]
+fn commit_novel_create_book(
+    root: &Path,
+    args: &DialogueNovelCommitArgs,
+    card_val: &Value,
+    chosen_model: &str,
+) -> Result<Value, String> {
+    let proposal = card_val
+        .get("proposal")
+        .ok_or_else(|| "开书方案缺少 proposal 数据".to_owned())?;
+    let mut book = build_book_from_proposal_json(proposal, "未命名新书", "原创小说", "");
+    let mut drafted_msg: Option<DialogueMessage> = None;
+
+    if args.action == "create_book_and_draft_ch1" {
+        // 先建书保存正史，让第 1 章能享受完整场景正史召回
+        novel_save(root, book.clone())?;
+        let ch1 = book.chapters[0].clone();
+        let res = novel_ai_assist(
+            root,
+            "continue",
+            &book.title,
+            &ch1.title,
+            &ch1.outline,
+            "",
+            Some("请直接写出精彩、有画面感、带强开篇钩子的第 1 章正文（约 600-900 字）。"),
+            Some(chosen_model),
+            Some(&book.id),
+        )?;
+        let ch1_prose = res
+            .get("generated")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned();
+        if !ch1_prose.is_empty() {
+            book.chapters[0].content = ch1_prose.clone();
+            novel_save(root, book.clone())?;
+        }
+        let draft_card = json!({
+            "kind": "chapter_draft",
+            "mode": "ch1_initial",
+            "applyMode": "replace",
+            "bookId": book.id,
+            "bookTitle": book.title,
+            "chapterId": ch1.id,
+            "chapterTitle": ch1.title,
+            "instruction": "一键建书并生成第 1 章",
+            "previousContent": "",
+            "proposedContent": ch1_prose,
+            "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
+            "adopted": true,
+        });
+        drafted_msg = Some(DialogueMessage {
+            id: new_msg_id("msg"),
+            role: "assistant".to_owned(),
+            content: format!(
+                "《{}》已建书并写入 {} 正文！你可以直接在下方继续说「把主角对白写狠一点」「这一章去 AI 味」「给三个后续走向」或「改成漫剧剧本」。",
+                book.title, ch1.title
+            ),
+            model: res
+                .get("model")
+                .and_then(|v| v.as_str())
+                .unwrap_or(chosen_model)
+                .to_owned(),
+            created_at: now_secs(),
+            intent: Some("chat_novel".to_owned()),
+            delivery_status: Some("delivered".to_owned()),
+            novel_card: Some(draft_card),
+            ..Default::default()
+        });
+    } else {
+        novel_save(root, book.clone())?;
+    }
+
+    let ch1 = book.chapters[0].clone();
+    let target = DialogueNovelTarget {
+        book_id: book.id.clone(),
+        book_title: book.title.clone(),
+        chapter_id: ch1.id.clone(),
+        chapter_title: ch1.title.clone(),
+        updated_at: now_secs(),
+    };
+
+    let threads = update_dialogue_store(root, |store| {
+        let thread = store
+            .threads
+            .iter_mut()
+            .find(|t| t.id == args.thread_id)
+            .ok_or_else(|| "对话线程不存在".to_owned())?;
+        if let Some(msg) = thread.messages.iter_mut().find(|m| m.id == args.message_id) {
+            if let Some(card) = msg.novel_card.as_mut() {
+                card["committed"] = json!(true);
+                card["status"] = json!("committed");
+                card["bookId"] = json!(book.id);
+                card["chapterId"] = json!(ch1.id);
+            }
+        }
+        thread.active_novel_target = Some(target.clone());
+        if let Some(dmsg) = drafted_msg.clone() {
+            thread.messages.push(dmsg);
+        }
+        thread.updated_at = now_secs();
+        Ok(store.threads.clone())
+    })?;
+
+    let books = load_novels_books(root);
+    Ok(json!({
+        "book": book,
+        "chapterId": ch1.id,
+        "activeNovelTarget": target,
+        "books": books,
+        "threads": threads,
+    }))
+}
+
+#[inline(never)]
+fn commit_novel_adopt_chapter_draft(
+    root: &Path,
+    args: &DialogueNovelCommitArgs,
+    card_val: &Value,
+) -> Result<Value, String> {
+    let book_id = card_val
+        .get("bookId")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "草稿卡片缺少 bookId".to_owned())?;
+    let chapter_id = card_val
+        .get("chapterId")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "草稿卡片缺少 chapterId".to_owned())?;
+    let proposed = card_val
+        .get("proposedContent")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "草稿正文为空，无法采纳".to_owned())?;
+    let apply_mode = args
+        .apply_mode
+        .as_deref()
+        .or_else(|| card_val.get("applyMode").and_then(|v| v.as_str()))
+        .unwrap_or("replace");
+
+    let books = load_novels_books(root);
+    let mut book = books
+        .into_iter()
+        .find(|b| b.id == book_id)
+        .ok_or_else(|| "目标小说不存在".to_owned())?;
+    let chapter = book
+        .chapters
+        .iter_mut()
+        .find(|c| c.id == chapter_id)
+        .ok_or_else(|| "目标章节不存在".to_owned())?;
+
+    // 强制建修订快照备份，保证作者随时可一键回滚
+    if !chapter.content.trim().is_empty() {
+        let mode_tag = card_val
+            .get("mode")
+            .and_then(|v| v.as_str())
+            .unwrap_or("edit");
+        chapter.revisions.push(NovelRevision {
+            id: new_id("rev"),
+            label: format!("对话采纳前自动快照（{mode_tag}）"),
+            content: chapter.content.clone(),
+            created_at: now_secs(),
+        });
+    }
+    if apply_mode == "append" && !chapter.content.trim().is_empty() {
+        chapter.content = format!("{}\n\n{proposed}", chapter.content.trim_end());
+    } else {
+        chapter.content = proposed.to_owned();
+    }
+    let target = DialogueNovelTarget {
+        book_id: book.id.clone(),
+        book_title: book.title.clone(),
+        chapter_id: chapter.id.clone(),
+        chapter_title: chapter.title.clone(),
+        updated_at: now_secs(),
+    };
+    let saved = novel_save(root, book.clone())?;
+
+    let threads = update_dialogue_store(root, |store| {
+        let thread = store
+            .threads
+            .iter_mut()
+            .find(|t| t.id == args.thread_id)
+            .ok_or_else(|| "对话线程不存在".to_owned())?;
+        if let Some(msg) = thread.messages.iter_mut().find(|m| m.id == args.message_id) {
+            if let Some(card) = msg.novel_card.as_mut() {
+                card["adopted"] = json!(true);
+                card["adoptedApplyMode"] = json!(apply_mode);
+            }
+        }
+        thread.active_novel_target = Some(target.clone());
+        thread.updated_at = now_secs();
+        Ok(store.threads.clone())
+    })?;
+
+    Ok(json!({
+        "adopted": true,
+        "activeNovelTarget": target,
+        "books": saved.get("books").cloned().unwrap_or_else(|| json!([])),
+        "threads": threads,
+    }))
+}
+
+#[inline(never)]
+fn commit_novel_adopt_branch(
+    root: &Path,
+    args: &DialogueNovelCommitArgs,
+    card_val: &Value,
+) -> Result<Value, String> {
+    let book_id = card_val
+        .get("bookId")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "分支卡片缺少 bookId".to_owned())?;
+    let chapter_id = card_val
+        .get("chapterId")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "分支卡片缺少 chapterId".to_owned())?;
+    let branch_id = args
+        .branch_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "请选择要采纳的剧情走向分支".to_owned())?;
+    let branch = card_val
+        .get("branches")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|b| b.get("id").and_then(|v| v.as_str()) == Some(branch_id))
+        })
+        .ok_or_else(|| format!("找不到分支：{branch_id}"))?;
+    let prose = branch
+        .get("prose")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "分支正文为空".to_owned())?;
+    let tag = branch
+        .get("tag")
+        .and_then(|v| v.as_str())
+        .unwrap_or(branch_id);
+
+    let books = load_novels_books(root);
+    let mut book = books
+        .into_iter()
+        .find(|b| b.id == book_id)
+        .ok_or_else(|| "目标小说不存在".to_owned())?;
+    let chapter = book
+        .chapters
+        .iter_mut()
+        .find(|c| c.id == chapter_id)
+        .ok_or_else(|| "目标章节不存在".to_owned())?;
+
+    if !chapter.content.trim().is_empty() {
+        chapter.revisions.push(NovelRevision {
+            id: new_id("rev"),
+            label: format!("采纳分支「{tag}」前备份"),
+            content: chapter.content.clone(),
+            created_at: now_secs(),
+        });
+        chapter.content = format!("{}\n\n{prose}", chapter.content.trim_end());
+    } else {
+        chapter.content = prose.to_owned();
+    }
+    let target = DialogueNovelTarget {
+        book_id: book.id.clone(),
+        book_title: book.title.clone(),
+        chapter_id: chapter.id.clone(),
+        chapter_title: chapter.title.clone(),
+        updated_at: now_secs(),
+    };
+    let saved = novel_save(root, book.clone())?;
+
+    let threads = update_dialogue_store(root, |store| {
+        let thread = store
+            .threads
+            .iter_mut()
+            .find(|t| t.id == args.thread_id)
+            .ok_or_else(|| "对话线程不存在".to_owned())?;
+        if let Some(msg) = thread.messages.iter_mut().find(|m| m.id == args.message_id) {
+            if let Some(card) = msg.novel_card.as_mut() {
+                card["adoptedBranchId"] = json!(branch_id);
+            }
+        }
+        thread.active_novel_target = Some(target.clone());
+        thread.updated_at = now_secs();
+        Ok(store.threads.clone())
+    })?;
+
+    Ok(json!({
+        "adopted": true,
+        "adoptedBranchId": branch_id,
+        "activeNovelTarget": target,
+        "books": saved.get("books").cloned().unwrap_or_else(|| json!([])),
+        "threads": threads,
+    }))
+}
+
 /// 处理对话内小说卡片的确定性落盘动作（建书 / 建书并写第 1 章 / 采纳章节草稿 / 采纳分支续写）。
 pub fn commit_dialogue_novel_action(
     root: &Path,
@@ -1970,288 +2269,10 @@ pub fn commit_dialogue_novel_action(
 
     match args.action.as_str() {
         "create_book_only" | "create_book_and_draft_ch1" => {
-            let proposal = card_val
-                .get("proposal")
-                .ok_or_else(|| "开书方案缺少 proposal 数据".to_owned())?;
-            let mut book = build_book_from_proposal_json(proposal, "未命名新书", "原创小说", "");
-            let mut drafted_msg: Option<DialogueMessage> = None;
-
-            if args.action == "create_book_and_draft_ch1" {
-                // 先建书保存正史，让第 1 章能享受完整场景正史召回
-                novel_save(root, book.clone())?;
-                let ch1 = book.chapters[0].clone();
-                let res = novel_ai_assist(
-                    root,
-                    "continue",
-                    &book.title,
-                    &ch1.title,
-                    &ch1.outline,
-                    "",
-                    Some("请直接写出精彩、有画面感、带强开篇钩子的第 1 章正文（约 600-900 字）。"),
-                    Some(&chosen_model),
-                    Some(&book.id),
-                )?;
-                let ch1_prose = res
-                    .get("generated")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .to_owned();
-                if !ch1_prose.is_empty() {
-                    book.chapters[0].content = ch1_prose.clone();
-                    novel_save(root, book.clone())?;
-                }
-                let draft_card = json!({
-                    "kind": "chapter_draft",
-                    "mode": "ch1_initial",
-                    "applyMode": "replace",
-                    "bookId": book.id,
-                    "bookTitle": book.title,
-                    "chapterId": ch1.id,
-                    "chapterTitle": ch1.title,
-                    "instruction": "一键建书并生成第 1 章",
-                    "previousContent": "",
-                    "proposedContent": ch1_prose,
-                    "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
-                    "adopted": true,
-                });
-                drafted_msg = Some(DialogueMessage {
-                    id: new_msg_id("msg"),
-                    role: "assistant".to_owned(),
-                    content: format!(
-                        "《{}》已建书并写入 {} 正文！你可以直接在下方继续说「把主角对白写狠一点」「这一章去 AI 味」「给三个后续走向」或「改成漫剧剧本」。",
-                        book.title, ch1.title
-                    ),
-                    model: res
-                        .get("model")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(&chosen_model)
-                        .to_owned(),
-                    created_at: now_secs(),
-                    intent: Some("chat_novel".to_owned()),
-                    delivery_status: Some("delivered".to_owned()),
-                    novel_card: Some(draft_card),
-                    ..Default::default()
-                });
-            } else {
-                novel_save(root, book.clone())?;
-            }
-
-            let ch1 = book.chapters[0].clone();
-            let target = DialogueNovelTarget {
-                book_id: book.id.clone(),
-                book_title: book.title.clone(),
-                chapter_id: ch1.id.clone(),
-                chapter_title: ch1.title.clone(),
-                updated_at: now_secs(),
-            };
-
-            let threads = update_dialogue_store(root, |store| {
-                let thread = store
-                    .threads
-                    .iter_mut()
-                    .find(|t| t.id == args.thread_id)
-                    .ok_or_else(|| "对话线程不存在".to_owned())?;
-                if let Some(msg) = thread.messages.iter_mut().find(|m| m.id == args.message_id) {
-                    if let Some(card) = msg.novel_card.as_mut() {
-                        card["committed"] = json!(true);
-                        card["status"] = json!("committed");
-                        card["bookId"] = json!(book.id);
-                        card["chapterId"] = json!(ch1.id);
-                    }
-                }
-                thread.active_novel_target = Some(target.clone());
-                if let Some(dmsg) = drafted_msg.clone() {
-                    thread.messages.push(dmsg);
-                }
-                thread.updated_at = now_secs();
-                Ok(store.threads.clone())
-            })?;
-
-            let books = load_novels_books(root);
-            Ok(json!({
-                "book": book,
-                "chapterId": ch1.id,
-                "activeNovelTarget": target,
-                "books": books,
-                "threads": threads,
-            }))
+            commit_novel_create_book(root, &args, &card_val, &chosen_model)
         }
-
-        "adopt_chapter_draft" => {
-            let book_id = card_val
-                .get("bookId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "草稿卡片缺少 bookId".to_owned())?;
-            let chapter_id = card_val
-                .get("chapterId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "草稿卡片缺少 chapterId".to_owned())?;
-            let proposed = card_val
-                .get("proposedContent")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "草稿正文为空，无法采纳".to_owned())?;
-            let apply_mode = args
-                .apply_mode
-                .as_deref()
-                .or_else(|| card_val.get("applyMode").and_then(|v| v.as_str()))
-                .unwrap_or("replace");
-
-            let books = load_novels_books(root);
-            let mut book = books
-                .into_iter()
-                .find(|b| b.id == book_id)
-                .ok_or_else(|| "目标小说不存在".to_owned())?;
-            let chapter = book
-                .chapters
-                .iter_mut()
-                .find(|c| c.id == chapter_id)
-                .ok_or_else(|| "目标章节不存在".to_owned())?;
-
-            // 强制建修订快照备份，保证作者随时可一键回滚
-            if !chapter.content.trim().is_empty() {
-                let mode_tag = card_val
-                    .get("mode")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("edit");
-                chapter.revisions.push(NovelRevision {
-                    id: new_id("rev"),
-                    label: format!("对话采纳前自动快照（{mode_tag}）"),
-                    content: chapter.content.clone(),
-                    created_at: now_secs(),
-                });
-            }
-            if apply_mode == "append" && !chapter.content.trim().is_empty() {
-                chapter.content = format!("{}\n\n{proposed}", chapter.content.trim_end());
-            } else {
-                chapter.content = proposed.to_owned();
-            }
-            let target = DialogueNovelTarget {
-                book_id: book.id.clone(),
-                book_title: book.title.clone(),
-                chapter_id: chapter.id.clone(),
-                chapter_title: chapter.title.clone(),
-                updated_at: now_secs(),
-            };
-            let saved = novel_save(root, book.clone())?;
-
-            let threads = update_dialogue_store(root, |store| {
-                let thread = store
-                    .threads
-                    .iter_mut()
-                    .find(|t| t.id == args.thread_id)
-                    .ok_or_else(|| "对话线程不存在".to_owned())?;
-                if let Some(msg) = thread.messages.iter_mut().find(|m| m.id == args.message_id) {
-                    if let Some(card) = msg.novel_card.as_mut() {
-                        card["adopted"] = json!(true);
-                        card["adoptedApplyMode"] = json!(apply_mode);
-                    }
-                }
-                thread.active_novel_target = Some(target.clone());
-                thread.updated_at = now_secs();
-                Ok(store.threads.clone())
-            })?;
-
-            Ok(json!({
-                "adopted": true,
-                "activeNovelTarget": target,
-                "books": saved.get("books").cloned().unwrap_or_else(|| json!([])),
-                "threads": threads,
-            }))
-        }
-
-        "adopt_branch" => {
-            let book_id = card_val
-                .get("bookId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "分支卡片缺少 bookId".to_owned())?;
-            let chapter_id = card_val
-                .get("chapterId")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "分支卡片缺少 chapterId".to_owned())?;
-            let branch_id = args
-                .branch_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "请选择要采纳的剧情走向分支".to_owned())?;
-            let branch = card_val
-                .get("branches")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                        .find(|b| b.get("id").and_then(|v| v.as_str()) == Some(branch_id))
-                })
-                .ok_or_else(|| format!("找不到分支：{branch_id}"))?;
-            let prose = branch
-                .get("prose")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "分支正文为空".to_owned())?;
-            let tag = branch
-                .get("tag")
-                .and_then(|v| v.as_str())
-                .unwrap_or(branch_id);
-
-            let books = load_novels_books(root);
-            let mut book = books
-                .into_iter()
-                .find(|b| b.id == book_id)
-                .ok_or_else(|| "目标小说不存在".to_owned())?;
-            let chapter = book
-                .chapters
-                .iter_mut()
-                .find(|c| c.id == chapter_id)
-                .ok_or_else(|| "目标章节不存在".to_owned())?;
-
-            if !chapter.content.trim().is_empty() {
-                chapter.revisions.push(NovelRevision {
-                    id: new_id("rev"),
-                    label: format!("采纳分支「{tag}」前备份"),
-                    content: chapter.content.clone(),
-                    created_at: now_secs(),
-                });
-                chapter.content = format!("{}\n\n{prose}", chapter.content.trim_end());
-            } else {
-                chapter.content = prose.to_owned();
-            }
-            let target = DialogueNovelTarget {
-                book_id: book.id.clone(),
-                book_title: book.title.clone(),
-                chapter_id: chapter.id.clone(),
-                chapter_title: chapter.title.clone(),
-                updated_at: now_secs(),
-            };
-            let saved = novel_save(root, book.clone())?;
-
-            let threads = update_dialogue_store(root, |store| {
-                let thread = store
-                    .threads
-                    .iter_mut()
-                    .find(|t| t.id == args.thread_id)
-                    .ok_or_else(|| "对话线程不存在".to_owned())?;
-                if let Some(msg) = thread.messages.iter_mut().find(|m| m.id == args.message_id) {
-                    if let Some(card) = msg.novel_card.as_mut() {
-                        card["adoptedBranchId"] = json!(branch_id);
-                    }
-                }
-                thread.active_novel_target = Some(target.clone());
-                thread.updated_at = now_secs();
-                Ok(store.threads.clone())
-            })?;
-
-            Ok(json!({
-                "adopted": true,
-                "adoptedBranchId": branch_id,
-                "activeNovelTarget": target,
-                "books": saved.get("books").cloned().unwrap_or_else(|| json!([])),
-                "threads": threads,
-            }))
-        }
-
+        "adopt_chapter_draft" => commit_novel_adopt_chapter_draft(root, &args, &card_val),
+        "adopt_branch" => commit_novel_adopt_branch(root, &args, &card_val),
         other => Err(format!("未知的小说卡片提交动作：{other}")),
     }
 }
