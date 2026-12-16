@@ -244,15 +244,222 @@ pub fn probe_video_service_blocking(root: &Path) -> NleVideoServiceStatus {
     }
 }
 
+#[inline(never)]
+fn generate_i2v_mock_clip(out_mp4: &Path) -> Result<NleGenerateI2vResult, String> {
+    let ffmpeg = ffmpeg_path()?;
+    let st = run_hidden_cmd(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=24:duration=2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(out_mp4)
+        .status()
+        .map_err(|e| format!("演练视频生成失败：{e}"))?;
+    if !st.success() || !out_mp4.is_file() {
+        return Err("演练视频生成未成功".to_owned());
+    }
+    let probe = probe_media(out_mp4)?;
+    Ok(NleGenerateI2vResult {
+        video_path: out_mp4.to_string_lossy().into_owned(),
+        provider_label: "本地演练视频通道 (Mock H.264)".to_owned(),
+        model: "mock-moving-bar-h264".to_owned(),
+        protocol: "mock".to_owned(),
+        duration_sec: probe.duration_sec,
+        width: probe.width,
+        height: probe.height,
+        job_id: None,
+        reused_checkpoint: false,
+    })
+}
+
+#[inline(never)]
+fn submit_nle_i2v_upstream(
+    target: &NleVideoTarget,
+    clean_prompt: &str,
+    ratio: &str,
+    duration_sec: u32,
+    first_frame: Option<&str>,
+    references: Vec<yz_story_video::providers::VideoReferenceInput>,
+) -> Result<(String, String, String, String), String> {
+    use yz_story_video::providers::{
+        PROTOCOL_MUSE_VIDEO, PROTOCOL_SILICONFLOW_WAN, PROTOCOL_VOLCENGINE_SEEDANCE,
+        SiliconFlowWanConfig, VideoGenerateRequest, VolcengineSeedanceConfig, seedance_submit,
+        siliconflow_submit,
+    };
+
+    Ok(match target {
+        NleVideoTarget::Seedance(rec) => {
+            let cfg = VolcengineSeedanceConfig {
+                base_url: rec.base_url.clone(),
+                api_key: rec.key.clone(),
+            };
+            let vreq = VideoGenerateRequest {
+                model: rec.model.clone(),
+                prompt: clean_prompt.to_owned(),
+                negative_prompt: Some(
+                    "blurry, low quality, distorted face, static freeze, watermark, text"
+                        .to_owned(),
+                ),
+                ratio: ratio.to_owned(),
+                duration_sec,
+                generate_audio: false,
+                references,
+            };
+            let res = seedance_submit(&cfg, &vreq)?;
+            (
+                rec.label.clone(),
+                rec.model.clone(),
+                PROTOCOL_VOLCENGINE_SEEDANCE.to_owned(),
+                res.upstream_job_id,
+            )
+        }
+        NleVideoTarget::SiliconFlow(rec) => {
+            let cfg = SiliconFlowWanConfig {
+                base_url: rec.base_url.clone(),
+                api_key: rec.key.clone(),
+            };
+            let vreq = VideoGenerateRequest {
+                model: rec.model.clone(),
+                prompt: clean_prompt.to_owned(),
+                negative_prompt: Some(
+                    "blurry, low quality, distorted face, static freeze, watermark, text"
+                        .to_owned(),
+                ),
+                ratio: ratio.to_owned(),
+                duration_sec,
+                generate_audio: false,
+                references,
+            };
+            let res = siliconflow_submit(&cfg, &vreq)?;
+            (
+                rec.label.clone(),
+                rec.model.clone(),
+                PROTOCOL_SILICONFLOW_WAN.to_owned(),
+                res.upstream_job_id,
+            )
+        }
+        NleVideoTarget::Muse(cfg) => {
+            let landscape = ratio != "9:16";
+            let res = crate::muse_video::submit(
+                cfg,
+                clean_prompt,
+                duration_sec,
+                landscape,
+                first_frame.map(Path::new),
+            )?;
+            (
+                cfg.label.clone(),
+                cfg.model.clone(),
+                PROTOCOL_MUSE_VIDEO.to_owned(),
+                res.id,
+            )
+        }
+    })
+}
+
+#[inline(never)]
+fn poll_nle_i2v_until_done(
+    root: &Path,
+    target: &NleVideoTarget,
+    out_dir: &Path,
+    job_rec: &mut NleVideoJobRecord,
+    max_wait: Duration,
+) -> Result<String, String> {
+    use yz_story_video::providers::{
+        SiliconFlowWanConfig, VideoPollOutcome, VolcengineSeedanceConfig, seedance_poll,
+        siliconflow_poll,
+    };
+
+    let started = Instant::now();
+    loop {
+        if started.elapsed() > max_wait {
+            job_rec.status = "reconcile_pending".to_owned();
+            job_rec.error = Some("轮询超时，已保留上游任务单号待后续核账恢复".to_owned());
+            job_rec.updated_at = now_unix_secs();
+            let _ = upsert_nle_video_job(root, job_rec.clone());
+            return Err(format!(
+                "{} 生成超时（超过 {}s），已保留任务单号 {} 供后续续查恢复，不会重复提交计费请求",
+                job_rec.provider_label,
+                max_wait.as_secs(),
+                job_rec.upstream_job_id
+            ));
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        let outcome = match target {
+            NleVideoTarget::Seedance(rec) => seedance_poll(
+                &VolcengineSeedanceConfig {
+                    base_url: rec.base_url.clone(),
+                    api_key: rec.key.clone(),
+                },
+                &job_rec.upstream_job_id,
+            )?,
+            NleVideoTarget::SiliconFlow(rec) => siliconflow_poll(
+                &SiliconFlowWanConfig {
+                    base_url: rec.base_url.clone(),
+                    api_key: rec.key.clone(),
+                },
+                &job_rec.upstream_job_id,
+            )?,
+            NleVideoTarget::Muse(cfg) => {
+                match crate::muse_video::poll_detailed(cfg, out_dir, &job_rec.upstream_job_id)? {
+                    crate::muse_video::MusePollOutcome::Queued => {
+                        VideoPollOutcome::Pending { progress: None }
+                    }
+                    crate::muse_video::MusePollOutcome::Running(p) => {
+                        VideoPollOutcome::Running { progress: p }
+                    }
+                    crate::muse_video::MusePollOutcome::Succeeded { path } => {
+                        VideoPollOutcome::Succeeded {
+                            download_url: format!("local://{path}"),
+                        }
+                    }
+                    crate::muse_video::MusePollOutcome::Failed(e)
+                    | crate::muse_video::MusePollOutcome::DownloadFailed { error: e, .. } => {
+                        VideoPollOutcome::Failed { error: e }
+                    }
+                    crate::muse_video::MusePollOutcome::Cancelled => VideoPollOutcome::Cancelled,
+                }
+            }
+        };
+        match outcome {
+            VideoPollOutcome::Pending { .. } | VideoPollOutcome::Running { .. } => continue,
+            VideoPollOutcome::Succeeded { download_url } => return Ok(download_url),
+            VideoPollOutcome::Failed { error } => {
+                job_rec.status = "failed".to_owned();
+                job_rec.error = Some(error.clone());
+                job_rec.updated_at = now_unix_secs();
+                let _ = upsert_nle_video_job(root, job_rec.clone());
+                return Err(format!("{} 生成失败：{error}", job_rec.provider_label));
+            }
+            VideoPollOutcome::Cancelled => {
+                job_rec.status = "failed".to_owned();
+                job_rec.error = Some("用户或上游已取消".to_owned());
+                job_rec.updated_at = now_unix_secs();
+                let _ = upsert_nle_video_job(root, job_rec.clone());
+                return Err(format!("{} 已取消生成任务", job_rec.provider_label));
+            }
+        }
+    }
+}
+
 pub fn generate_i2v_clip_blocking(
     root: &Path,
     req: &NleGenerateI2vRequest,
 ) -> Result<NleGenerateI2vResult, String> {
     use yz_story_video::providers::{
-        PROTOCOL_MUSE_VIDEO, PROTOCOL_SILICONFLOW_WAN, PROTOCOL_VOLCENGINE_SEEDANCE,
-        SiliconFlowWanConfig, VideoGenerateRequest, VideoPollOutcome, VideoReferenceInput,
-        VolcengineSeedanceConfig, download_video_verified, encode_image_file_as_data_uri,
-        seedance_poll, seedance_submit, siliconflow_poll, siliconflow_submit,
+        VideoReferenceInput, download_video_verified, encode_image_file_as_data_uri,
     };
 
     let clean_prompt = req.prompt.trim();
@@ -281,42 +488,7 @@ pub fn generate_i2v_clip_blocking(
     ) || crate::provider_mode::is_mock(root);
 
     if mock_mode {
-        let ffmpeg = ffmpeg_path()?;
-        let st = run_hidden_cmd(&ffmpeg)
-            .args([
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=size=640x360:rate=24:duration=2",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-            ])
-            .arg(&out_mp4)
-            .status()
-            .map_err(|e| format!("演练视频生成失败：{e}"))?;
-        if !st.success() || !out_mp4.is_file() {
-            return Err("演练视频生成未成功".to_owned());
-        }
-        let probe = probe_media(&out_mp4)?;
-        return Ok(NleGenerateI2vResult {
-            video_path: out_mp4.to_string_lossy().into_owned(),
-            provider_label: "本地演练视频通道 (Mock H.264)".to_owned(),
-            model: "mock-moving-bar-h264".to_owned(),
-            protocol: "mock".to_owned(),
-            duration_sec: probe.duration_sec,
-            width: probe.width,
-            height: probe.height,
-            job_id: None,
-            reused_checkpoint: false,
-        });
+        return generate_i2v_mock_clip(&out_mp4);
     }
 
     let target = resolve_nle_video_target(root).ok_or_else(|| {
@@ -410,74 +582,14 @@ pub fn generate_i2v_clip_blocking(
                 true,
             )
         } else {
-            let (pl, md, pr, up_id) = match &target {
-                NleVideoTarget::Seedance(rec) => {
-                    let cfg = VolcengineSeedanceConfig {
-                        base_url: rec.base_url.clone(),
-                        api_key: rec.key.clone(),
-                    };
-                    let vreq = VideoGenerateRequest {
-                        model: rec.model.clone(),
-                        prompt: clean_prompt.to_owned(),
-                        negative_prompt: Some(
-                            "blurry, low quality, distorted face, static freeze, watermark, text"
-                                .to_owned(),
-                        ),
-                        ratio: ratio.clone(),
-                        duration_sec,
-                        generate_audio: false,
-                        references,
-                    };
-                    let res = seedance_submit(&cfg, &vreq)?;
-                    (
-                        rec.label.clone(),
-                        rec.model.clone(),
-                        PROTOCOL_VOLCENGINE_SEEDANCE.to_owned(),
-                        res.upstream_job_id,
-                    )
-                }
-                NleVideoTarget::SiliconFlow(rec) => {
-                    let cfg = SiliconFlowWanConfig {
-                        base_url: rec.base_url.clone(),
-                        api_key: rec.key.clone(),
-                    };
-                    let vreq = VideoGenerateRequest {
-                        model: rec.model.clone(),
-                        prompt: clean_prompt.to_owned(),
-                        negative_prompt: Some(
-                            "blurry, low quality, distorted face, static freeze, watermark, text"
-                                .to_owned(),
-                        ),
-                        ratio: ratio.clone(),
-                        duration_sec,
-                        generate_audio: false,
-                        references,
-                    };
-                    let res = siliconflow_submit(&cfg, &vreq)?;
-                    (
-                        rec.label.clone(),
-                        rec.model.clone(),
-                        PROTOCOL_SILICONFLOW_WAN.to_owned(),
-                        res.upstream_job_id,
-                    )
-                }
-                NleVideoTarget::Muse(cfg) => {
-                    let landscape = ratio != "9:16";
-                    let res = crate::muse_video::submit(
-                        cfg,
-                        clean_prompt,
-                        duration_sec,
-                        landscape,
-                        first_frame.as_deref().map(Path::new),
-                    )?;
-                    (
-                        cfg.label.clone(),
-                        cfg.model.clone(),
-                        PROTOCOL_MUSE_VIDEO.to_owned(),
-                        res.id,
-                    )
-                }
-            };
+            let (pl, md, pr, up_id) = submit_nle_i2v_upstream(
+                &target,
+                clean_prompt,
+                &ratio,
+                duration_sec,
+                first_frame.as_deref(),
+                references,
+            )?;
             let lid = format!("vjob-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
             (lid, pl, md, pr, up_id, 0, false)
         };
@@ -491,7 +603,7 @@ pub fn generate_i2v_clip_blocking(
         provider_label: provider_label.clone(),
         protocol: protocol.clone(),
         model: model.clone(),
-        upstream_job_id: job_id.clone(),
+        upstream_job_id: job_id,
         status: "polling".to_owned(),
         video_path: None,
         error: None,
@@ -501,75 +613,8 @@ pub fn generate_i2v_clip_blocking(
     };
     let _ = upsert_nle_video_job(root, job_rec.clone());
 
-    let started = Instant::now();
     let max_wait = Duration::from_secs(req.timeout_sec.unwrap_or(240).clamp(10, 600));
-    let download_url = loop {
-        if started.elapsed() > max_wait {
-            job_rec.status = "reconcile_pending".to_owned();
-            job_rec.error = Some("轮询超时，已保留上游任务单号待后续核账恢复".to_owned());
-            job_rec.updated_at = now_unix_secs();
-            let _ = upsert_nle_video_job(root, job_rec);
-            return Err(format!(
-                "{provider_label} 生成超时（超过 {}s），已保留任务单号 {job_id} 供后续续查恢复，不会重复提交计费请求",
-                max_wait.as_secs()
-            ));
-        }
-        std::thread::sleep(Duration::from_secs(2));
-        let outcome = match &target {
-            NleVideoTarget::Seedance(rec) => seedance_poll(
-                &VolcengineSeedanceConfig {
-                    base_url: rec.base_url.clone(),
-                    api_key: rec.key.clone(),
-                },
-                &job_id,
-            )?,
-            NleVideoTarget::SiliconFlow(rec) => siliconflow_poll(
-                &SiliconFlowWanConfig {
-                    base_url: rec.base_url.clone(),
-                    api_key: rec.key.clone(),
-                },
-                &job_id,
-            )?,
-            NleVideoTarget::Muse(cfg) => {
-                match crate::muse_video::poll_detailed(cfg, &out_dir, &job_id)? {
-                    crate::muse_video::MusePollOutcome::Queued => {
-                        VideoPollOutcome::Pending { progress: None }
-                    }
-                    crate::muse_video::MusePollOutcome::Running(p) => {
-                        VideoPollOutcome::Running { progress: p }
-                    }
-                    crate::muse_video::MusePollOutcome::Succeeded { path } => {
-                        VideoPollOutcome::Succeeded {
-                            download_url: format!("local://{path}"),
-                        }
-                    }
-                    crate::muse_video::MusePollOutcome::Failed(e)
-                    | crate::muse_video::MusePollOutcome::DownloadFailed { error: e, .. } => {
-                        VideoPollOutcome::Failed { error: e }
-                    }
-                    crate::muse_video::MusePollOutcome::Cancelled => VideoPollOutcome::Cancelled,
-                }
-            }
-        };
-        match outcome {
-            VideoPollOutcome::Pending { .. } | VideoPollOutcome::Running { .. } => continue,
-            VideoPollOutcome::Succeeded { download_url } => break download_url,
-            VideoPollOutcome::Failed { error } => {
-                job_rec.status = "failed".to_owned();
-                job_rec.error = Some(error.clone());
-                job_rec.updated_at = now_unix_secs();
-                let _ = upsert_nle_video_job(root, job_rec);
-                return Err(format!("{provider_label} 生成失败：{error}"));
-            }
-            VideoPollOutcome::Cancelled => {
-                job_rec.status = "failed".to_owned();
-                job_rec.error = Some("用户或上游已取消".to_owned());
-                job_rec.updated_at = now_unix_secs();
-                let _ = upsert_nle_video_job(root, job_rec);
-                return Err(format!("{provider_label} 已取消生成任务"));
-            }
-        }
-    };
+    let download_url = poll_nle_i2v_until_done(root, &target, &out_dir, &mut job_rec, max_wait)?;
 
     let final_path = if let Some(local) = download_url.strip_prefix("local://") {
         PathBuf::from(local)
