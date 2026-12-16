@@ -39,8 +39,7 @@ lto = false
 codegen-units = 16
 strip = true
 
-# yuncai-studio 主 crate 拆大函数后恢复 Release 优化；配合 codegen-units = 64 与串行构建压低单分片峰值内存。
+# yuncai-studio 主 crate 拆大函数后继承全局 opt-level = "s" 优化；保留 codegen-units = 64 配合串行构建压低单分片峰值内存。
 [profile.release.package.yuncai-studio]
-opt-level = 1
 codegen-units = 64
 
