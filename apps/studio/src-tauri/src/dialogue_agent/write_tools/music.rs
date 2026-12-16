@@ -98,12 +98,9 @@ pub(super) fn update_music_section(
     if reread.notes.len() != expected_len
         || reread.notes[..before_prefix.len()] != before_prefix[..]
         || reread.notes[before_prefix.len() + new_notes.len()..] != before_suffix[..]
-        || reread.notes[before_prefix.len()..before_prefix.len() + new_notes.len()]
-            != new_notes[..]
+        || reread.notes[before_prefix.len()..before_prefix.len() + new_notes.len()] != new_notes[..]
     {
-        return Err(
-            "写入后重读的目标段/段外音符与确认内容不一致，已停止并保留现场".to_owned(),
-        );
+        return Err("写入后重读的目标段/段外音符与确认内容不一致，已停止并保留现场".to_owned());
     }
     let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
     let beat_sec = (30.0 / reread.bpm.max(40) as f64).max(0.18);
@@ -373,8 +370,7 @@ pub(super) fn create_music_track_draft(
         track.arrangement = format!("{}\n[编排草稿] {}", track.arrangement, note);
     }
     music_save(root, track)?;
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
+    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,

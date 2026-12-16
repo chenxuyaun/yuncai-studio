@@ -79,9 +79,17 @@ pub(super) fn looks_like_video_autocut(text: &str) -> bool {
     {
         return false;
     }
-    ["自动剪辑", "去静音", "剪静音", "删静音", "自动粗剪", "粗剪", "缩短停顿"]
-        .iter()
-        .any(|k| t.contains(k))
+    [
+        "自动剪辑",
+        "去静音",
+        "剪静音",
+        "删静音",
+        "自动粗剪",
+        "粗剪",
+        "缩短停顿",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
 }
 
 /// 指定对象局部动效：像素锁底图，只让指定局部对象运动，保留其他画面完全不动。
@@ -188,10 +196,7 @@ pub(super) fn infer_local_motion_layers_from_instruction(
             enabled: true,
         });
     }
-    if ["树", "叶", "风", "摆", "晃"]
-        .iter()
-        .any(|k| t.contains(k))
-    {
+    if ["树", "叶", "风", "摆", "晃"].iter().any(|k| t.contains(k)) {
         layers.push(LocalMotionLayer {
             id: "lm-sway-1".to_owned(),
             name: "局部轻摆".to_owned(),
@@ -209,9 +214,7 @@ pub(super) fn infer_local_motion_layers_from_instruction(
             enabled: true,
         });
     }
-    if ["浮", "飘", "云", "悬"]
-        .iter()
-        .any(|k| t.contains(k))
+    if ["浮", "飘", "云", "悬"].iter().any(|k| t.contains(k))
         && !layers.iter().any(|l| l.effect == "steam_rise")
     {
         layers.push(LocalMotionLayer {
@@ -307,8 +310,8 @@ pub(super) fn looks_like_video_shot_edit(text: &str) -> bool {
             "换成",
             "换掉",
         ]
-            .iter()
-            .any(|k| t.contains(k))
+        .iter()
+        .any(|k| t.contains(k))
 }
 
 /// 段落级音乐编辑：小节/副歌 + 改/快/慢等动词，走曲目写入而不是整轨替换。
@@ -323,8 +326,8 @@ pub(super) fn looks_like_music_section_edit(text: &str) -> bool {
         && [
             "改", "快", "轻", "慢", "强", "弱", "音符", "旋律", "变奏", "调整",
         ]
-            .iter()
-            .any(|k| t.contains(k))
+        .iter()
+        .any(|k| t.contains(k))
 }
 
 pub(super) fn classify_intent(text: &str, has_project: bool) -> &'static str {
@@ -636,9 +639,8 @@ pub(super) fn plan_intent_with_llm(
         .into_iter()
         .filter(|tool| {
             tool.name != "handoff_to_bot"
-                && bot_profile.is_none_or(|bot| {
-                    saios_store::agent_bot_allows_dialogue_tool(bot, &tool.name)
-                })
+                && bot_profile
+                    .is_none_or(|bot| saios_store::agent_bot_allows_dialogue_tool(bot, &tool.name))
         })
         .map(|t| {
             json!({
@@ -661,8 +663,7 @@ pub(super) fn plan_intent_with_llm(
         .unwrap_or_default();
     let handoff_targets = bot_profile
         .filter(|bot| {
-            handoff_depth == 0
-                && saios_store::agent_bot_allows_dialogue_tool(bot, "handoff_to_bot")
+            handoff_depth == 0 && saios_store::agent_bot_allows_dialogue_tool(bot, "handoff_to_bot")
         })
         .map(|bot| saios_store::agent_bot_handoff_targets(root, &bot.id))
         .unwrap_or_default();
@@ -1013,7 +1014,10 @@ pub(super) static READONLY_HANDLERS: &[(&str, ReadonlyHandler)] = &[
     ("locate_work_object", ro_locate_work_object),
     ("search_project_materials", ro_search_project_materials),
     ("inspect_work_summary", ro_inspect_work_summary),
-    ("list_project_characters_assets", ro_list_project_characters_assets),
+    (
+        "list_project_characters_assets",
+        ro_list_project_characters_assets,
+    ),
     ("check_task_status", ro_check_task_status),
     ("verify_work_reopenable", ro_verify_work_reopenable),
     ("list_project_memory", ro_list_project_memory),
@@ -1049,7 +1053,10 @@ pub(super) fn execute_readonly_tool(
     }
     let effective_pid = bound_project_id.unwrap_or(req_pid);
 
-    match READONLY_HANDLERS.iter().find(|(name, _)| *name == tool_name) {
+    match READONLY_HANDLERS
+        .iter()
+        .find(|(name, _)| *name == tool_name)
+    {
         Some((_, handler)) => handler(root, args, effective_pid),
         None => Err(format!("未知工具: {tool_name}")),
     }
@@ -1093,9 +1100,7 @@ fn ro_search_project_materials(
     // 中文自然语言没有空格：额外取相邻二字片段，才能让「找三周前的手绘图」命中「手绘参考」。
     let mut bigrams: Vec<String> = Vec::new();
     for seg in q_lower.split(|c: char| {
-        c.is_whitespace()
-            || c.is_ascii_punctuation()
-            || "，。？！、；：（）《》".contains(c)
+        c.is_whitespace() || c.is_ascii_punctuation() || "，。？！、；：（）《》".contains(c)
     }) {
         let chars: Vec<char> = seg.chars().collect();
         if chars.len() >= 4 {
@@ -1117,9 +1122,7 @@ fn ro_search_project_materials(
         let mut matched_excerpt = String::new();
         match w.medium.as_str() {
             "novel" => {
-                if let Some(books) =
-                    novel_list(root).get("books").and_then(|v| v.as_array())
-                {
+                if let Some(books) = novel_list(root).get("books").and_then(|v| v.as_array()) {
                     if let Some(book) = books
                         .iter()
                         .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
@@ -1148,14 +1151,10 @@ fn ro_search_project_materials(
                 }
             }
             "comic" => {
-                if let Some(comics) =
-                    comic_list(root).get("projects").and_then(|v| v.as_array())
-                {
+                if let Some(comics) = comic_list(root).get("projects").and_then(|v| v.as_array()) {
                     if let Some(comic) = comics
                         .iter()
-                        .filter_map(|c| {
-                            serde_json::from_value::<ComicProject>(c.clone()).ok()
-                        })
+                        .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
                         .find(|c| c.id == w.id)
                     {
                         let unfinished = comic
@@ -1169,11 +1168,7 @@ fn ro_search_project_materials(
                             })
                             .count();
                         matched_excerpt = sanitize_untrusted_text(
-                            &format!(
-                                "共 {} 格，未完成出图 {} 格",
-                                comic.panels.len(),
-                                unfinished
-                            ),
+                            &format!("共 {} 格，未完成出图 {} 格", comic.panels.len(), unfinished),
                             160,
                         );
                     }
@@ -1192,8 +1187,7 @@ fn ro_search_project_materials(
                             .get("scriptText")
                             .and_then(|x| x.as_str())
                             .unwrap_or("");
-                        let idea =
-                            proj.get("ideaInput").and_then(|x| x.as_str()).unwrap_or("");
+                        let idea = proj.get("ideaInput").and_then(|x| x.as_str()).unwrap_or("");
                         let hay = format!("{} {} {}", w.title, idea, script);
                         if keywords.is_empty()
                             || keywords.iter().any(|k| hay.to_lowercase().contains(k))
@@ -1210,15 +1204,12 @@ fn ro_search_project_materials(
                 }
             }
             "knowledge" => {
-                if let Some(docs) =
-                    knowledge_list(root).get("docs").and_then(|v| v.as_array())
-                {
+                if let Some(docs) = knowledge_list(root).get("docs").and_then(|v| v.as_array()) {
                     if let Some(doc) = docs
                         .iter()
                         .find(|d| d.get("id").and_then(|x| x.as_str()) == Some(&w.id))
                     {
-                        let content =
-                            doc.get("content").and_then(|x| x.as_str()).unwrap_or("");
+                        let content = doc.get("content").and_then(|x| x.as_str()).unwrap_or("");
                         if keywords.is_empty()
                             || keywords.iter().any(|k| {
                                 content.to_lowercase().contains(k)
@@ -1233,8 +1224,7 @@ fn ro_search_project_materials(
             _ => {
                 if keywords.is_empty()
                     || keywords.iter().any(|k| {
-                        w.title.to_lowercase().contains(k)
-                            || w.subtitle.to_lowercase().contains(k)
+                        w.title.to_lowercase().contains(k) || w.subtitle.to_lowercase().contains(k)
                     })
                 {
                     matched_excerpt = sanitize_untrusted_text(&w.subtitle, 160);
@@ -1310,8 +1300,8 @@ fn ro_search_project_materials(
         "最近",
         "查看",
     ]
-        .iter()
-        .any(|k| q_lower.contains(k));
+    .iter()
+    .any(|k| q_lower.contains(k));
     if hits.is_empty() && wants_inventory && works.len() <= 8 && !works.is_empty() {
         for w in &works {
             let mut content = w.subtitle.clone();
@@ -1451,8 +1441,7 @@ fn ro_search_project_materials(
         });
     }
     let total = pairs.len();
-    let page: Vec<(Value, DialogueCitation)> =
-        pairs.into_iter().skip(cursor).take(limit).collect();
+    let page: Vec<(Value, DialogueCitation)> = pairs.into_iter().skip(cursor).take(limit).collect();
     let next_cursor = if cursor.saturating_add(page.len()) < total {
         Some(cursor.saturating_add(page.len()).to_string())
     } else {
@@ -1511,9 +1500,7 @@ fn ro_inspect_work_summary(
         let mut detail_text = format!("作品《{}》({})：{}", w.title, w.medium, w.subtitle);
         let mut metrics = json!({ "workKey": w.work_key, "versionToken": w.version_token });
         if w.medium == "comic" {
-            if let Some(comics) =
-                comic_list(root).get("projects").and_then(|v| v.as_array())
-            {
+            if let Some(comics) = comic_list(root).get("projects").and_then(|v| v.as_array()) {
                 if let Some(comic) = comics
                     .iter()
                     .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
@@ -1591,14 +1578,10 @@ fn ro_inspect_work_summary(
         for w in &works {
             let mut line = format!("- 《{}》[{}]：{}", w.title, w.medium, w.subtitle);
             if w.medium == "comic" {
-                if let Some(comics) =
-                    comic_list(root).get("projects").and_then(|v| v.as_array())
-                {
+                if let Some(comics) = comic_list(root).get("projects").and_then(|v| v.as_array()) {
                     if let Some(comic) = comics
                         .iter()
-                        .filter_map(|c| {
-                            serde_json::from_value::<ComicProject>(c.clone()).ok()
-                        })
+                        .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
                         .find(|c| c.id == w.id)
                     {
                         let unfinished = comic
@@ -1826,13 +1809,20 @@ fn ro_list_project_memory(
     } else {
         let mut s = format!("当前项目有 {} 条项目记忆：", items.len());
         for m in items.iter().take(12) {
-            let confirmed = m.get("confirmed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let confirmed = m
+                .get("confirmed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             s.push_str(&format!(
                 "\n- [{}] {}（{}，{}）",
                 field(m, "id"),
                 sanitize_untrusted_text(&field(m, "content"), 140),
                 field(m, "scope"),
-                if confirmed { "已确认" } else { "推断，待确认" },
+                if confirmed {
+                    "已确认"
+                } else {
+                    "推断，待确认"
+                },
             ));
         }
         s
@@ -1882,8 +1872,10 @@ mod list_project_memory_tests {
     #[test]
     fn lists_only_the_bound_project_with_citations() {
         let root = temp_root("scope");
-        dialogue_memory_confirm(&root, "proj-a", "project_fact", "canon", "主角瞳色为琥珀金").unwrap();
-        dialogue_memory_confirm(&root, "proj-b", "project_fact", "canon", "另一项目的设定").unwrap();
+        dialogue_memory_confirm(&root, "proj-a", "project_fact", "canon", "主角瞳色为琥珀金")
+            .unwrap();
+        dialogue_memory_confirm(&root, "proj-b", "project_fact", "canon", "另一项目的设定")
+            .unwrap();
 
         let (out, cits) = execute_readonly_tool(
             &root,
@@ -1907,7 +1899,8 @@ mod list_project_memory_tests {
     #[test]
     fn refuses_cross_project_read() {
         let root = temp_root("cross");
-        dialogue_memory_confirm(&root, "proj-b", "project_fact", "canon", "另一项目的设定").unwrap();
+        dialogue_memory_confirm(&root, "proj-b", "project_fact", "canon", "另一项目的设定")
+            .unwrap();
         let err = execute_readonly_tool(
             &root,
             "list_project_memory",

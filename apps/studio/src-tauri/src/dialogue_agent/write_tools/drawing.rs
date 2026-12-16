@@ -157,9 +157,7 @@ pub(super) fn render_drawing_animation(
                     .unwrap_or(0)
             )
         } else {
-            format!(
-                "已渲染绘制动画并保留文件 {out_path}，但记回工程版本失败；可重试导出补齐关联。"
-            )
+            format!("已渲染绘制动画并保留文件 {out_path}，但记回工程版本失败；可重试导出补齐关联。")
         },
         external_job_id: None,
         delivery_status: "artifact_verified".to_owned(),
@@ -191,13 +189,11 @@ pub(super) fn create_drawing_from_image(
     if !drawing_id.starts_with("draw-") {
         return Err("绘制工程 ID 不合法，已拦截写入".to_owned());
     }
-    let entry =
-        history_image(root, image_id).ok_or_else(|| "来源生图记录已不存在".to_owned())?;
+    let entry = history_image(root, image_id).ok_or_else(|| "来源生图记录已不存在".to_owned())?;
     if !entry.asset_path.exists() {
         return Err("来源生图文件已不存在，已拦截".to_owned());
     }
-    let expected =
-        short_content_hash(&[&entry.asset_path.to_string_lossy(), &entry.created_at]);
+    let expected = short_content_hash(&[&entry.asset_path.to_string_lossy(), &entry.created_at]);
     if expected != source_hash {
         return Err("版本冲突：来源生图在确认前变化，已拦截".to_owned());
     }
@@ -238,8 +234,7 @@ pub(super) fn create_drawing_from_image(
         .get("seed")
         .and_then(|v| v.as_u64())
         .unwrap_or(1) as u32;
-    let (width, height, mut strokes) =
-        analyze_image_to_drawing(&entry.asset_path, detail, seed)?;
+    let (width, height, mut strokes) = analyze_image_to_drawing(&entry.asset_path, detail, seed)?;
     if strokes.is_empty() {
         return Err("参考图没有生成任何笔触".to_owned());
     }

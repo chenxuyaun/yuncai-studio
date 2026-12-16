@@ -129,8 +129,8 @@ pub(super) fn generate_comic_panel_image(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state = app
-        .ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交分格出图任务".to_owned())?;
+    let app_state =
+        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交分格出图任务".to_owned())?;
     let get_str = |key: &str| -> Result<String, String> {
         ticket
             .args_payload
@@ -494,8 +494,7 @@ pub(super) fn create_comic_storyboard_draft(
         image_path: None,
     });
     comic_save(root, comic)?;
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
+    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,
@@ -525,8 +524,7 @@ pub(super) fn apply_comic_panel_result(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state =
-        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
+    let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
     let get_str = |key: &str| -> Result<String, String> {
         ticket
             .args_payload
@@ -715,11 +713,8 @@ pub(super) fn create_comic_from_character(
                 Some(&project_id),
                 "comic",
             );
-            let (reopened, _) = verify_work_reopenable_impl(
-                root,
-                &project_id,
-                &format!("comic:{comic_id}"),
-            )?;
+            let (reopened, _) =
+                verify_work_reopenable_impl(root, &project_id, &format!("comic:{comic_id}"))?;
             return Ok(WriteToolOutcome {
                 artifact: DialogueArtifactRef {
                     work_key: reopened.work_key,
@@ -737,8 +732,7 @@ pub(super) fn create_comic_from_character(
                 message: if link_res.is_ok() {
                     "这份角色漫画草稿此前已写入，本次确认未重复创建。".to_owned()
                 } else {
-                    "这份角色漫画草稿此前已写入，但项目关联失败；可重新确认补齐。"
-                        .to_owned()
+                    "这份角色漫画草稿此前已写入，但项目关联失败；可重新确认补齐。".to_owned()
                 },
                 external_job_id: None,
                 delivery_status: "artifact_verified".to_owned(),
@@ -880,11 +874,8 @@ pub(super) fn create_comic_from_novel(
                 Some(&project_id),
                 "comic",
             );
-            let (reopened, _) = verify_work_reopenable_impl(
-                root,
-                &project_id,
-                &format!("comic:{comic_id}"),
-            )?;
+            let (reopened, _) =
+                verify_work_reopenable_impl(root, &project_id, &format!("comic:{comic_id}"))?;
             return Ok(WriteToolOutcome {
                 artifact: DialogueArtifactRef {
                     work_key: reopened.work_key,

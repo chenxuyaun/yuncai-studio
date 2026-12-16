@@ -7,13 +7,23 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_novel_write(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, bound_pid, bound_wk, intent, .. } = cx;
+pub(super) fn on_novel_write(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        bound_pid,
+        bound_wk,
+        intent,
+        ..
+    } = cx;
     // 显式再借用：下面的绑定只在定位阶段使用，之后把 `st` 整个交给子函数。
-    let TurnState { delivery_status, reply_text, next_actions, .. } = &mut *st;
+    let TurnState {
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = &mut *st;
     'novel_arm: {
         let pid = bound_pid.clone().unwrap_or_default();
         let works = scoped_works_for_project(root, &pid);
@@ -98,9 +108,37 @@ pub(super) fn on_novel_write(
                     "已带上本书已确认正史。"
                 };
                 if intent == "novel_continue" {
-                    continue_chapter(cx, st, ChapterTarget { pid, w, book_id, book, chapter, canon_hash, base_hash, canon_ctx, canon_note })?;
+                    continue_chapter(
+                        cx,
+                        st,
+                        ChapterTarget {
+                            pid,
+                            w,
+                            book_id,
+                            book,
+                            chapter,
+                            canon_hash,
+                            base_hash,
+                            canon_ctx,
+                            canon_note,
+                        },
+                    )?;
                 } else if intent == "novel_rewrite" {
-                    rewrite_selection(cx, st, ChapterTarget { pid, w, book_id, book, chapter, canon_hash, base_hash, canon_ctx, canon_note })?;
+                    rewrite_selection(
+                        cx,
+                        st,
+                        ChapterTarget {
+                            pid,
+                            w,
+                            book_id,
+                            book,
+                            chapter,
+                            canon_hash,
+                            base_hash,
+                            canon_ctx,
+                            canon_note,
+                        },
+                    )?;
                 }
             } else {
                 draft_outline(cx, st, pid, w, book_id, book)?;
@@ -130,9 +168,36 @@ fn continue_chapter(
     st: &mut TurnState,
     target: ChapterTarget,
 ) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, provider_id, run_id, selected_model, intent, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
-    let ChapterTarget { pid, w, book_id, book, chapter, canon_hash, base_hash, canon_ctx, canon_note } = target;
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        provider_id,
+        run_id,
+        selected_model,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
+    let ChapterTarget {
+        pid,
+        w,
+        book_id,
+        book,
+        chapter,
+        canon_hash,
+        base_hash,
+        canon_ctx,
+        canon_note,
+    } = target;
     let system = "你是中文小说续写助手。只输出 JSON 对象 {\"addedText\":\"...\"}。要求：延续既有叙事视角、语气与人物状态；不要复述原文；不要写章节标题；不要输出解释。";
     let user = format!(
         "【已确认正史】\n{canon_ctx}\n\n【目标章节】{}\n【章节末尾正文】\n{}\n\n【作者要求】{}",
@@ -183,18 +248,9 @@ fn continue_chapter(
                     *delivery_status = "awaiting_approval".to_owned();
                     *plan = Some(DialoguePlan {
                         intent: intent.clone(),
-                        summary: format!(
-                            "等待确认续写《{}》{}",
-                            book.title, chapter.title
-                        ),
-                        context_refs: vec![
-                            w.work_key.clone(),
-                            chapter.id.clone(),
-                        ],
-                        estimated_impact: format!(
-                            "在章节末尾追加 {} 字",
-                            added.chars().count()
-                        ),
+                        summary: format!("等待确认续写《{}》{}", book.title, chapter.title),
+                        context_refs: vec![w.work_key.clone(), chapter.id.clone()],
+                        estimated_impact: format!("在章节末尾追加 {} 字", added.chars().count()),
                         steps: vec![DialoguePlanStep {
                             step_id: "step-1".to_owned(),
                             title: "人工确认续写位置与新增正文".to_owned(),
@@ -211,13 +267,13 @@ fn continue_chapter(
                         added.chars().count(),
                         novel_chapter_preview(&added, 600)
                     );
-                    *next_actions =
-                        vec!["确认执行".to_owned(), "拒绝".to_owned()];
+                    *next_actions = vec!["确认执行".to_owned(), "拒绝".to_owned()];
                     checkpoints.push("awaiting_approval".to_owned());
                 }
                 _ => {
                     *delivery_status = "reply_only".to_owned();
-                    *reply_text = "续写预览未通过校验：模型没有返回有效的新增正文，未创建审批。".to_owned();
+                    *reply_text =
+                        "续写预览未通过校验：模型没有返回有效的新增正文，未创建审批。".to_owned();
                     next_actions.push("重试续写".to_owned());
                 }
             }
@@ -238,17 +294,41 @@ fn rewrite_selection(
     st: &mut TurnState,
     target: ChapterTarget,
 ) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, provider_id, run_id, selected_model, intent, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
-    let ChapterTarget { pid, w, book_id, book, chapter, canon_hash, base_hash, canon_ctx, canon_note } = target;
-    let paragraphs: Vec<String> =
-        chapter.content.split("\n\n").map(str::to_owned).collect();
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        provider_id,
+        run_id,
+        selected_model,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
+    let ChapterTarget {
+        pid,
+        w,
+        book_id,
+        book,
+        chapter,
+        canon_hash,
+        base_hash,
+        canon_ctx,
+        canon_note,
+    } = target;
+    let paragraphs: Vec<String> = chapter.content.split("\n\n").map(str::to_owned).collect();
     let bound_selection = canvas_selection_for(root, thread_id).filter(|s| {
         s.get("kind").and_then(|v| v.as_str()) == Some("novel")
-            && s.get("bookId").and_then(|v| v.as_str())
-                == Some(book.id.as_str())
-            && s.get("chapterId").and_then(|v| v.as_str())
-                == Some(chapter.id.as_str())
+            && s.get("bookId").and_then(|v| v.as_str()) == Some(book.id.as_str())
+            && s.get("chapterId").and_then(|v| v.as_str()) == Some(chapter.id.as_str())
     });
     let bound_idx = bound_selection.as_ref().and_then(|s| {
         let i = s.get("paragraphIndex").and_then(|v| v.as_u64())? as usize;
@@ -347,12 +427,7 @@ fn rewrite_selection(
                         &w.work_key,
                         "rewrite_novel_selection",
                         args,
-                        format!(
-                            "《{}》{} 第 {} 段",
-                            book.title,
-                            chapter.title,
-                            idx + 1
-                        ),
+                        format!("《{}》{} 第 {} 段", book.title, chapter.title, idx + 1),
                         format!(
                             "{canon_note}\n原文：\n{}\n\n改后：\n{}",
                             novel_chapter_preview(&original, 500),
@@ -366,24 +441,14 @@ fn rewrite_selection(
                     *plan = Some(DialoguePlan {
                         intent: intent.clone(),
                         summary: format!("等待确认改写第 {} 段", idx + 1),
-                        context_refs: vec![
-                            w.work_key.clone(),
-                            chapter.id.clone(),
-                        ],
-                        estimated_impact: format!(
-                            "只替换第 {} 段，其他段落保持原样",
-                            idx + 1
-                        ),
+                        context_refs: vec![w.work_key.clone(), chapter.id.clone()],
+                        estimated_impact: format!("只替换第 {} 段，其他段落保持原样", idx + 1),
                         steps: vec![DialoguePlanStep {
                             step_id: "step-1".to_owned(),
                             title: "人工确认原文与改后片段".to_owned(),
                             tool_name: "rewrite_novel_selection".to_owned(),
                             status: "awaiting_approval".to_owned(),
-                            detail: format!(
-                                "章节 {} 第 {} 段",
-                                chapter.title,
-                                idx + 1
-                            ),
+                            detail: format!("章节 {} 第 {} 段", chapter.title, idx + 1),
                         }],
                     });
                     *reply_text = format!(
@@ -395,13 +460,13 @@ fn rewrite_selection(
                         novel_chapter_preview(&original, 500),
                         novel_chapter_preview(&rewritten, 500)
                     );
-                    *next_actions =
-                        vec!["确认执行".to_owned(), "拒绝".to_owned()];
+                    *next_actions = vec!["确认执行".to_owned(), "拒绝".to_owned()];
                     checkpoints.push("awaiting_approval".to_owned());
                 }
                 _ => {
                     *delivery_status = "reply_only".to_owned();
-                    *reply_text = "改写预览未通过校验：模型没有返回有效的改写段，未创建审批。".to_owned();
+                    *reply_text =
+                        "改写预览未通过校验：模型没有返回有效的改写段，未创建审批。".to_owned();
                     next_actions.push("重试改写".to_owned());
                 }
             }
@@ -425,128 +490,165 @@ fn draft_outline(
     book_id: String,
     book: NovelBook,
 ) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, provider_id, run_id, selected_model, intent, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
-// novel_outline：新增一章大纲草稿，不动已有章节正文。
-let titles = book
-    .chapters
-    .iter()
-    .map(|c| c.title.clone())
-    .collect::<Vec<_>>()
-    .join("、");
-let system = "你是小说大纲策划。只输出 JSON 对象 {\"title\":\"第 N 章 …\",\"outline\":\"...\",\"beats\":[\"...\"]}。outline 写本章冲突与转折，beats 写 2–6 条场景节拍；不要写正文，不要解释。";
-let user = format!(
-    "【书籍】{}（{}）\n【已有章节】{}\n【作者要求】{}",
-    book.title, book.summary, titles, user_text
-);
-match call_novel_json(root, provider_id, &selected_model, system, &user) {
-    Ok(v) => {
-        let title = v
-            .get("title")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_owned();
-        let outline = v
-            .get("outline")
-            .and_then(|x| x.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_owned();
-        let beats: Vec<String> = v
-            .get("beats")
-            .and_then(|x| x.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|b| b.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if title.is_empty() || outline.is_empty() {
-            *delivery_status = "reply_only".to_owned();
-            *reply_text =
-                "大纲预览未通过校验：模型没有返回标题或大纲，未创建审批。"
-                    .to_owned();
-            next_actions.push("重试大纲".to_owned());
-        } else {
-            let args = json!({
-                "projectId": pid,
-                "workKey": w.work_key,
-                "bookId": book_id,
-                "title": title,
-                "outline": outline,
-                "beats": beats,
-            });
-            let ticket = new_dialogue_ticket(
-                &run_id,
-                thread_id,
-                &pid,
-                &w.work_key,
-                "create_novel_outline_draft",
-                args,
-                format!("《{}》新增大纲「{}」", book.title, title),
-                format!(
-                    "新增章节大纲（不改已有正文）\n标题：{title}\n大纲：{}\n节拍：{}",
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        provider_id,
+        run_id,
+        selected_model,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
+    // novel_outline：新增一章大纲草稿，不动已有章节正文。
+    let titles = book
+        .chapters
+        .iter()
+        .map(|c| c.title.clone())
+        .collect::<Vec<_>>()
+        .join("、");
+    let system = "你是小说大纲策划。只输出 JSON 对象 {\"title\":\"第 N 章 …\",\"outline\":\"...\",\"beats\":[\"...\"]}。outline 写本章冲突与转折，beats 写 2–6 条场景节拍；不要写正文，不要解释。";
+    let user = format!(
+        "【书籍】{}（{}）\n【已有章节】{}\n【作者要求】{}",
+        book.title, book.summary, titles, user_text
+    );
+    match call_novel_json(root, provider_id, &selected_model, system, &user) {
+        Ok(v) => {
+            let title = v
+                .get("title")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            let outline = v
+                .get("outline")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_owned();
+            let beats: Vec<String> = v
+                .get("beats")
+                .and_then(|x| x.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|b| b.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            if title.is_empty() || outline.is_empty() {
+                *delivery_status = "reply_only".to_owned();
+                *reply_text = "大纲预览未通过校验：模型没有返回标题或大纲，未创建审批。".to_owned();
+                next_actions.push("重试大纲".to_owned());
+            } else {
+                let args = json!({
+                    "projectId": pid,
+                    "workKey": w.work_key,
+                    "bookId": book_id,
+                    "title": title,
+                    "outline": outline,
+                    "beats": beats,
+                });
+                let ticket = new_dialogue_ticket(
+                    &run_id,
+                    thread_id,
+                    &pid,
+                    &w.work_key,
+                    "create_novel_outline_draft",
+                    args,
+                    format!("《{}》新增大纲「{}」", book.title, title),
+                    format!(
+                        "新增章节大纲（不改已有正文）\n标题：{title}\n大纲：{}\n节拍：{}",
+                        novel_chapter_preview(&outline, 500),
+                        if beats.is_empty() {
+                            "（无）".to_owned()
+                        } else {
+                            beats.join("；")
+                        }
+                    ),
+                    &w.version_token,
+                    "免费 / 本地章节写入",
+                );
+                *pending_ticket = Some(ticket.clone());
+                *delivery_status = "awaiting_approval".to_owned();
+                *plan = Some(DialoguePlan {
+                    intent: intent.clone(),
+                    summary: format!("等待确认新增章节大纲「{title}」"),
+                    context_refs: vec![w.work_key.clone()],
+                    estimated_impact: "只新增一章大纲草稿，已有章节正文不改".to_owned(),
+                    steps: vec![DialoguePlanStep {
+                        step_id: "step-1".to_owned(),
+                        title: "人工确认新增大纲结构".to_owned(),
+                        tool_name: "create_novel_outline_draft".to_owned(),
+                        status: "awaiting_approval".to_owned(),
+                        detail: title.clone(),
+                    }],
+                });
+                *reply_text = format!(
+                    "已生成大纲预览（尚未写入）：\n- 书籍：{}\n- 新增章节：{}\n- 大纲：{}\n- 节拍：{}\n\n确认后保存为大纲草稿，已有章节正文不动。",
+                    book.title,
+                    title,
                     novel_chapter_preview(&outline, 500),
                     if beats.is_empty() {
                         "（无）".to_owned()
                     } else {
                         beats.join("；")
                     }
-                ),
-                &w.version_token,
-                "免费 / 本地章节写入",
-            );
-            *pending_ticket = Some(ticket.clone());
-            *delivery_status = "awaiting_approval".to_owned();
-            *plan = Some(DialoguePlan {
-                intent: intent.clone(),
-                summary: format!("等待确认新增章节大纲「{title}」"),
-                context_refs: vec![w.work_key.clone()],
-                estimated_impact: "只新增一章大纲草稿，已有章节正文不改"
-                    .to_owned(),
-                steps: vec![DialoguePlanStep {
-                    step_id: "step-1".to_owned(),
-                    title: "人工确认新增大纲结构".to_owned(),
-                    tool_name: "create_novel_outline_draft".to_owned(),
-                    status: "awaiting_approval".to_owned(),
-                    detail: title.clone(),
-                }],
-            });
-            *reply_text = format!(
-                "已生成大纲预览（尚未写入）：\n- 书籍：{}\n- 新增章节：{}\n- 大纲：{}\n- 节拍：{}\n\n确认后保存为大纲草稿，已有章节正文不动。",
-                book.title,
-                title,
-                novel_chapter_preview(&outline, 500),
-                if beats.is_empty() {
-                    "（无）".to_owned()
-                } else {
-                    beats.join("；")
-                }
-            );
-            *next_actions = vec!["确认执行".to_owned(), "拒绝".to_owned()];
-            checkpoints.push("awaiting_approval".to_owned());
+                );
+                *next_actions = vec!["确认执行".to_owned(), "拒绝".to_owned()];
+                checkpoints.push("awaiting_approval".to_owned());
+            }
+        }
+        Err(err) => {
+            *delivery_status = "reply_only".to_owned();
+            *reply_text = format!("大纲预览未能生成：{err}\n未写入任何内容。");
+            next_actions.push("重试大纲".to_owned());
         }
     }
-    Err(err) => {
-        *delivery_status = "reply_only".to_owned();
-        *reply_text = format!("大纲预览未能生成：{err}\n未写入任何内容。");
-        next_actions.push("重试大纲".to_owned());
-    }
-}
     Ok(())
 }
 
 #[inline(never)]
-pub(super) fn on_novel_review(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, provider_id, run_id, msg_id, stream_ctx, started, selected_model, selected_bot, handoff_parent_run_id, handoff_depth, bound_pid, bound_wk, .. } = cx;
-    let TurnState { checkpoints, task_opt, pending_ticket, used_streaming, delivery_status, reply_text, run_error, next_actions, .. } = st;
+pub(super) fn on_novel_review(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        provider_id,
+        run_id,
+        msg_id,
+        stream_ctx,
+        started,
+        selected_model,
+        selected_bot,
+        handoff_parent_run_id,
+        handoff_depth,
+        bound_pid,
+        bound_wk,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        task_opt,
+        pending_ticket,
+        used_streaming,
+        delivery_status,
+        reply_text,
+        run_error,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.clone().unwrap_or_default();
     let wk = bound_wk.clone().unwrap_or_default();
     let books = novel_list(root);
@@ -554,10 +656,10 @@ pub(super) fn on_novel_review(
         .get("books")
         .and_then(|v| v.as_array())
         .and_then(|arr| {
-        arr.iter()
-            .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
-            .find(|b| format!("novel:{}", b.id) == wk)
-    });
+            arr.iter()
+                .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
+                .find(|b| format!("novel:{}", b.id) == wk)
+        });
     let project_ok = !pid.is_empty()
         && load_projects_from_disk(root)
             .iter()
@@ -575,9 +677,7 @@ pub(super) fn on_novel_review(
             found = b
                 .chapters
                 .iter()
-                .filter(|c| {
-                    !c.title.trim().is_empty() && user_text.contains(c.title.trim())
-                })
+                .filter(|c| !c.title.trim().is_empty() && user_text.contains(c.title.trim()))
                 .max_by_key(|c| c.title.chars().count());
         }
         if found.is_none() && b.chapters.len() == 1 {
@@ -589,9 +689,7 @@ pub(super) fn on_novel_review(
         Err("请先选择一个项目，再发起单章审校任务。".to_owned())
     } else if book.is_none() {
         Err("目标作品不是可读取的小说，请重新选择小说作品。".to_owned())
-    } else if chapter_pick.is_none()
-        || chapter_pick.as_ref().map(|c| c.is_none()).unwrap_or(true)
-    {
+    } else if chapter_pick.is_none() || chapter_pick.as_ref().map(|c| c.is_none()).unwrap_or(true) {
         let names = book
             .as_ref()
             .map(|b| {

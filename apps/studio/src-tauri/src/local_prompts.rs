@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 static PROMPT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -62,7 +62,8 @@ fn save(root: &Path, store: &Store) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|error| format!("创建数据目录失败：{error}"))?;
     let text = serde_json::to_string_pretty(store)
         .map_err(|error| format!("序列化本地提示词失败：{error}"))?;
-    crate::write_text_atomic(&store_path(root), &text).map_err(|error| format!("写入本地提示词失败：{error}"))
+    crate::write_text_atomic(&store_path(root), &text)
+        .map_err(|error| format!("写入本地提示词失败：{error}"))
 }
 
 fn view(store: &Store) -> Value {
@@ -118,11 +119,27 @@ pub fn upsert_custom(root: &Path, entry: LocalPrompt) -> Result<Value, String> {
     }
     let record = LocalPrompt {
         id: id.clone(),
-        title: if title.is_empty() { "（无标题）".to_owned() } else { title },
-        category: if entry.category.trim().is_empty() { "我的".to_owned() } else { entry.category.trim().to_owned() },
+        title: if title.is_empty() {
+            "（无标题）".to_owned()
+        } else {
+            title
+        },
+        category: if entry.category.trim().is_empty() {
+            "我的".to_owned()
+        } else {
+            entry.category.trim().to_owned()
+        },
         prompt,
-        source: if entry.source.trim().is_empty() { "本地".to_owned() } else { entry.source.trim().to_owned() },
-        saved_at: if entry.saved_at == 0 { now_ms() } else { entry.saved_at },
+        source: if entry.source.trim().is_empty() {
+            "本地".to_owned()
+        } else {
+            entry.source.trim().to_owned()
+        },
+        saved_at: if entry.saved_at == 0 {
+            now_ms()
+        } else {
+            entry.saved_at
+        },
     };
     match store.custom.iter().position(|item| item.id == id) {
         Some(index) => store.custom[index] = record,
@@ -147,7 +164,8 @@ mod tests {
     use super::*;
 
     fn temp_root(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("yz-local-prompts-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("yz-local-prompts-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -169,7 +187,10 @@ mod tests {
         let state = toggle_favorite(&root, entry("p1", "画一只猫")).unwrap();
         assert_eq!(state["favorites"].as_array().unwrap().len(), 1);
         // 重新加载仍存在（真的落盘了）
-        assert_eq!(super::state(&root)["favorites"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            super::state(&root)["favorites"].as_array().unwrap().len(),
+            1
+        );
         // 再点一次取消
         let state = toggle_favorite(&root, entry("p1", "画一只猫")).unwrap();
         assert_eq!(state["favorites"].as_array().unwrap().len(), 0);
@@ -190,4 +211,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
-

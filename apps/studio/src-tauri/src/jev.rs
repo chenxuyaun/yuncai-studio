@@ -55,8 +55,11 @@ fn read_config(root: &Path) -> JevConfigFile {
 
 fn write_config(root: &Path, cfg: &JevConfigFile) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|e| format!("创建数据目录失败：{e}"))?;
-    crate::write_text_atomic(&config_path(root), &serde_json::to_string_pretty(cfg).unwrap_or_default())
-        .map_err(|e| format!("写入 Jev 配置失败：{e}"))
+    crate::write_text_atomic(
+        &config_path(root),
+        &serde_json::to_string_pretty(cfg).unwrap_or_default(),
+    )
+    .map_err(|e| format!("写入 Jev 配置失败：{e}"))
 }
 
 /// 解析 key 的优先级：环境变量（CI/脚本覆盖）> 凭据管理器 > 无。

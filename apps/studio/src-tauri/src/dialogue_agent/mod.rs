@@ -32,7 +32,6 @@ use crate::saios_store::{
     now_secs, store_mutex, video_project_list, video_project_save,
 };
 
-
 mod types;
 pub use types::*;
 mod registry;
@@ -286,10 +285,12 @@ fn prepare_dialogue_send(
         .ok_or_else(|| "THREAD_NOT_FOUND::对话线程不存在，请刷新或新建会话".to_owned())?;
 
     let agent_id = store.threads[idx].agent_id.clone();
-    let previous_bot_id = store.threads[idx]
-        .routed_bot_id
-        .clone()
-        .or_else(|| agent_id.as_deref().filter(|id| *id != "auto").map(str::to_owned));
+    let previous_bot_id = store.threads[idx].routed_bot_id.clone().or_else(|| {
+        agent_id
+            .as_deref()
+            .filter(|id| *id != "auto")
+            .map(str::to_owned)
+    });
     let handoff_parent_run_id = store.threads[idx].handoff_parent_run_id.clone();
     let handoff_depth = store.threads[idx].handoff_depth;
     let is_handoff_request = handoff_parent_run_id.as_ref().is_some_and(|parent| {
@@ -302,15 +303,19 @@ fn prepare_dialogue_send(
         agent_id.as_deref(),
         "text",
     )?;
-    let explicitly_mentioned_bot = !is_handoff_request && selected_bot
+    let explicitly_mentioned_bot = !is_handoff_request
+        && selected_bot
+            .as_ref()
+            .is_some_and(|bot| saios_store::agent_bot_prompt_mentions_bot(user_text, bot));
+    let handoff_from_bot_id = selected_bot
         .as_ref()
-        .is_some_and(|bot| saios_store::agent_bot_prompt_mentions_bot(user_text, bot));
-    let handoff_from_bot_id = selected_bot.as_ref().and_then(|bot| {
-        explicitly_mentioned_bot
-            .then(|| previous_bot_id.clone())
-            .flatten()
-            .filter(|previous| previous != &bot.id)
-    }).or(inherited_handoff_from_bot_id);
+        .and_then(|bot| {
+            explicitly_mentioned_bot
+                .then(|| previous_bot_id.clone())
+                .flatten()
+                .filter(|previous| previous != &bot.id)
+        })
+        .or(inherited_handoff_from_bot_id);
     let routed_bot_id = selected_bot.as_ref().map(|profile| profile.id.clone());
 
     let (vision_images, persisted_images) = if !attached_images.is_empty() {
@@ -393,7 +398,9 @@ fn prepare_dialogue_send(
         })
     };
 
-    let profile_skill = selected_bot.as_ref().and_then(|profile| profile.skill_id.as_deref());
+    let profile_skill = selected_bot
+        .as_ref()
+        .and_then(|profile| profile.skill_id.as_deref());
     let effective_skill = if explicitly_mentioned_bot && bot_turn_overrode_thread {
         // The previous Bot's UI-selected skill is stale during a direct handoff; use the
         // target Bot's configured default for this turn without changing the thread default.
@@ -599,9 +606,10 @@ fn start_stream_internal(
 
     let threads_snapshot = prep.threads_after_user.clone();
     let idem_key = prep.clean_idem.clone();
-    let is_handoff_request = prep.handoff_parent_run_id.as_ref().is_some_and(|parent| {
-        idem_key.as_deref() == Some(bot_handoff_request_id(parent).as_str())
-    });
+    let is_handoff_request = prep
+        .handoff_parent_run_id
+        .as_ref()
+        .is_some_and(|parent| idem_key.as_deref() == Some(bot_handoff_request_id(parent).as_str()));
     let root_buf = root.to_path_buf();
     let tid = thread_id.to_owned();
     let pid_opt = provider_id.map(str::to_owned);
@@ -681,11 +689,16 @@ fn start_stream_internal(
                 }
                 if is_handoff_request {
                     let _ = saios_store::update_dialogue_store(&root_buf, |store| {
-                        let user_message = store.threads.iter_mut()
+                        let user_message = store
+                            .threads
+                            .iter_mut()
                             .find(|thread| thread.id == tid)
-                            .and_then(|thread| thread.messages.iter_mut().find(|message| {
-                                message.role == "user" && message.run_id.as_deref() == Some(rid_clone.as_str())
-                            }));
+                            .and_then(|thread| {
+                                thread.messages.iter_mut().find(|message| {
+                                    message.role == "user"
+                                        && message.run_id.as_deref() == Some(rid_clone.as_str())
+                                })
+                            });
                         if let Some(message) = user_message {
                             message.delivery_status = Some("failed".to_owned());
                         }
@@ -940,15 +953,27 @@ pub fn dialogue_agent_bot_handoff_status(
     parent_run_id: &str,
 ) -> Result<Value, String> {
     let store = saios_store::read_dialogue_store(root);
-    let Some(thread) = store.threads.iter().find(|thread| {
-        thread.handoff_parent_run_id.as_deref() == Some(parent_run_id)
-    }) else {
+    let Some(thread) = store
+        .threads
+        .iter()
+        .find(|thread| thread.handoff_parent_run_id.as_deref() == Some(parent_run_id))
+    else {
         return Ok(json!({ "status": "missing" }));
     };
     let request_id = bot_handoff_request_id(parent_run_id);
-    let user = thread.messages.iter().find(|message| {
-        message.role == "user" && message.idempotency_key.as_deref() == Some(request_id.as_str())
-    }).or_else(|| thread.messages.iter().find(|message| message.role == "user"));
+    let user = thread
+        .messages
+        .iter()
+        .find(|message| {
+            message.role == "user"
+                && message.idempotency_key.as_deref() == Some(request_id.as_str())
+        })
+        .or_else(|| {
+            thread
+                .messages
+                .iter()
+                .find(|message| message.role == "user")
+        });
     let accepted = idem_lookup(root, &thread.id, &request_id);
     let active = dialogue_agent_streams_active(Some(&thread.id));
     let child = read_json_or::<DialogueRunStore>(&runs_path(root))
@@ -972,11 +997,15 @@ pub fn dialogue_agent_bot_handoff_status(
     let status = match child.as_ref().map(|run| run.status.as_str()) {
         Some("failed") => "failed",
         Some("cancelled" | "stopped") => "cancelled",
-        Some("reply_only" | "completed" | "artifact_saved" | "artifact_verified" | "adopted") => "completed",
+        Some("reply_only" | "completed" | "artifact_saved" | "artifact_verified" | "adopted") => {
+            "completed"
+        }
         Some("awaiting_approval" | "awaiting_confirmation") => "awaiting_approval",
         Some("task_created" | "reconcile_pending" | "cancel_requested") => "pending",
         _ if is_active => "running",
-        _ if user.and_then(|message| message.delivery_status.as_deref()) == Some("failed") => "failed",
+        _ if user.and_then(|message| message.delivery_status.as_deref()) == Some("failed") => {
+            "failed"
+        }
         _ if user.is_some() || child.is_some() => "interrupted",
         _ => "not_started",
     };
@@ -2181,8 +2210,8 @@ fn looks_like_batch_backfill(text: &str) -> bool {
         "把所有完成",
         "全部写回",
     ]
-        .iter()
-        .any(|k| t.contains(k))
+    .iter()
+    .any(|k| t.contains(k))
 }
 
 fn looks_like_image_result_apply(text: &str) -> bool {
@@ -3606,9 +3635,7 @@ pub fn dialogue_pending_image_jobs(
     if thread.project_id.as_deref() != Some(project_id) {
         return Err("当前对话未绑定该项目，已拒绝跨项目读取待回填任务".to_owned());
     }
-    let work_key = work_key
-        .map(str::trim)
-        .filter(|key| !key.is_empty());
+    let work_key = work_key.map(str::trim).filter(|key| !key.is_empty());
     if let Some(expected_work) = work_key {
         if thread.work_key.as_deref() != Some(expected_work) {
             return Err("当前对话未绑定该目标作品，已拒绝跨作品读取待回填任务".to_owned());
@@ -3617,7 +3644,8 @@ pub fn dialogue_pending_image_jobs(
 
     const MAX_ITEMS: usize = 256;
     let mut pending = pending_image_jobs(root, project_id);
-    pending.retain(|(_, binding)| binding.get("threadId").and_then(Value::as_str) == Some(thread_id));
+    pending
+        .retain(|(_, binding)| binding.get("threadId").and_then(Value::as_str) == Some(thread_id));
     if let Some(expected_work) = work_key {
         pending.retain(|(_, binding)| {
             binding.get("workKey").and_then(Value::as_str) == Some(expected_work)
@@ -3762,8 +3790,8 @@ fn looks_like_image_jobs_status(text: &str) -> bool {
         "跑到哪",
         "生成了吗",
     ]
-        .iter()
-        .any(|k| t.contains(k))
+    .iter()
+    .any(|k| t.contains(k))
         || (t.contains("生图任务") && ["状态", "进度", "查询"].iter().any(|k| t.contains(k)))
 }
 
@@ -4799,15 +4827,15 @@ fn memory_action(text: &str) -> Option<&'static str> {
     let t = text.trim();
     if t.contains("记忆")
         && ["查看", "列出", "有哪些", "记得什么", "列表", "看看"]
-        .iter()
-        .any(|k| t.contains(k))
+            .iter()
+            .any(|k| t.contains(k))
     {
         return Some("list");
     }
     if t.contains("记忆")
         && ["忘记", "删除", "删掉", "清掉", "清空"]
-        .iter()
-        .any(|k| t.contains(k))
+            .iter()
+            .any(|k| t.contains(k))
     {
         return Some("forget");
     }
@@ -4887,8 +4915,8 @@ fn looks_like_novel_review(text: &str) -> bool {
         "违背",
         "矛盾",
     ]
-        .iter()
-        .any(|k| t.contains(k));
+    .iter()
+    .any(|k| t.contains(k));
     action && scope
 }
 
@@ -4941,9 +4969,9 @@ fn looks_like_script_pipeline(text: &str) -> bool {
         "先看",
         "看看",
     ]
-        .iter()
-        .filter(|k| t.contains(*k))
-        .count();
+    .iter()
+    .filter(|k| t.contains(*k))
+    .count();
     has_shot && has_target && split && checks >= 1
 }
 
@@ -4951,8 +4979,6 @@ fn looks_like_script_pipeline(text: &str) -> bool {
 fn looks_like_six_shot_pipeline(text: &str) -> bool {
     looks_like_script_pipeline(text)
 }
-
-
 
 /// 漫画工作室复用后端现成的分页 PNG 渲染器，直接导出整话分页成图。
 pub fn export_comic_pages_direct(

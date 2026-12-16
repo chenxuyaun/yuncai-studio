@@ -118,7 +118,11 @@ pub fn quiet_button_with(
     } else {
         palette::FIELD_LINE
     };
-    let text_color = if enabled { palette::TEXT } else { palette::MUTED };
+    let text_color = if enabled {
+        palette::TEXT
+    } else {
+        palette::MUTED
+    };
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(5), fill);
     painter.rect_stroke(
@@ -134,7 +138,11 @@ pub fn quiet_button_with(
     const ICON_BOX: f32 = 16.0;
     const ICON_GAP: f32 = 7.0;
     let text_width = painter
-        .layout_no_wrap(label.to_owned(), egui::FontId::proportional(13.0), text_color)
+        .layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(13.0),
+            text_color,
+        )
         .size()
         .x;
     let has_icon = glyph.is_some();
@@ -197,7 +205,11 @@ pub fn accent_button(
     const ICON_BOX: f32 = 17.0;
     const ICON_GAP: f32 = 8.0;
     let text_width = painter
-        .layout_no_wrap(label.to_owned(), egui::FontId::proportional(14.0), text_color)
+        .layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(14.0),
+            text_color,
+        )
         .size()
         .x;
     let total = text_width + if icon { ICON_BOX + ICON_GAP } else { 0.0 };
@@ -222,7 +234,12 @@ pub fn accent_button(
 }
 
 /// 比例选择卡：方框示意 + 比例文字。选中时朱橙描边 + 浅橙底 + 橙色字。
-pub fn ratio_card(ui: &mut egui::Ui, ratio: AspectRatio, selected: bool, width: f32) -> egui::Response {
+pub fn ratio_card(
+    ui: &mut egui::Ui,
+    ratio: AspectRatio,
+    selected: bool,
+    width: f32,
+) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 88.0), egui::Sense::click());
     let hovered = response.hovered();
     let fill = if selected {
@@ -489,7 +506,11 @@ pub fn tag(ui: &mut egui::Ui, text: &str) {
 ///
 /// 与 [`crate::show_fitted_image`] 的区别：这里**允许放大**填满画布（大图预览要占满，
 /// 不能缩在中间一小块），也**一定占位**（`allocate_exact_size`），后面的控件不会叠上来。
-pub fn show_image_canvas(ui: &mut egui::Ui, texture: &egui::TextureHandle, size: egui::Vec2) -> egui::Rect {
+pub fn show_image_canvas(
+    ui: &mut egui::Ui,
+    texture: &egui::TextureHandle,
+    size: egui::Vec2,
+) -> egui::Rect {
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, egui::CornerRadius::same(7), palette::CANVAS);
@@ -500,7 +521,9 @@ pub fn show_image_canvas(ui: &mut egui::Ui, texture: &egui::TextureHandle, size:
         egui::StrokeKind::Inside,
     );
     let tex = texture.size_vec2();
-    let scale = (rect.width() / tex.x).min(rect.height() / tex.y).max(0.0001);
+    let scale = (rect.width() / tex.x)
+        .min(rect.height() / tex.y)
+        .max(0.0001);
     let draw_rect = egui::Rect::from_center_size(rect.center(), tex * scale);
     painter.image(
         texture.id(),
@@ -516,12 +539,7 @@ pub fn show_image_canvas(ui: &mut egui::Ui, texture: &egui::TextureHandle, size:
 /// 为什么不用位图插画打底：`assets/illustrations/` 里现存的还是程序化占位图，
 /// 放大到整块画布会显得像渲染坏了。矢量版本在任何 DPI 下都清楚，且和界面同一套线条语言。
 /// 美术终稿到位后改用 [`crate::show_empty_canvas_opt`] 传资源 ID 即可（代码路径已保留）。
-pub fn show_empty_zone(
-    ui: &mut egui::Ui,
-    glyph: Glyph,
-    headline: &str,
-    detail: &str,
-) {
+pub fn show_empty_zone(ui: &mut egui::Ui, glyph: Glyph, headline: &str, detail: &str) {
     let height = ui.available_height().max(200.0);
     show_empty_zone_h(ui, glyph, headline, detail, height);
 }
@@ -549,7 +567,10 @@ pub fn show_empty_zone_h(
     let mut x = zone.left();
     while x < zone.right() {
         let end = (x + dash).min(zone.right());
-        painter.line_segment([egui::pos2(x, zone.top()), egui::pos2(end, zone.top())], stroke);
+        painter.line_segment(
+            [egui::pos2(x, zone.top()), egui::pos2(end, zone.top())],
+            stroke,
+        );
         painter.line_segment(
             [egui::pos2(x, zone.bottom()), egui::pos2(end, zone.bottom())],
             stroke,
@@ -559,7 +580,10 @@ pub fn show_empty_zone_h(
     let mut y = zone.top();
     while y < zone.bottom() {
         let end = (y + dash).min(zone.bottom());
-        painter.line_segment([egui::pos2(zone.left(), y), egui::pos2(zone.left(), end)], stroke);
+        painter.line_segment(
+            [egui::pos2(zone.left(), y), egui::pos2(zone.left(), end)],
+            stroke,
+        );
         painter.line_segment(
             [egui::pos2(zone.right(), y), egui::pos2(zone.right(), end)],
             stroke,
@@ -656,16 +680,18 @@ pub enum Glyph {
     Gear,
 }
 
-pub fn paint_glyph(painter: &egui::Painter, glyph: Glyph, center: egui::Pos2, color: egui::Color32) {
+pub fn paint_glyph(
+    painter: &egui::Painter,
+    glyph: Glyph,
+    center: egui::Pos2,
+    color: egui::Color32,
+) {
     let stroke = egui::Stroke::new(1.4, color);
     match glyph {
         Glyph::Magnify => {
             painter.circle_stroke(center + egui::vec2(-1.0, -1.0), 5.0, stroke);
             painter.line_segment(
-                [
-                    center + egui::vec2(2.8, 2.8),
-                    center + egui::vec2(7.0, 7.0),
-                ],
+                [center + egui::vec2(2.8, 2.8), center + egui::vec2(7.0, 7.0)],
                 stroke,
             );
         }
@@ -695,10 +721,7 @@ pub fn paint_glyph(painter: &egui::Painter, glyph: Glyph, center: egui::Pos2, co
                 stroke,
             );
             painter.line_segment(
-                [
-                    center + egui::vec2(4.0, 0.0),
-                    center + egui::vec2(0.0, 4.0),
-                ],
+                [center + egui::vec2(4.0, 0.0), center + egui::vec2(0.0, 4.0)],
                 stroke,
             );
             painter.line_segment(
@@ -764,10 +787,7 @@ pub fn paint_glyph(painter: &egui::Painter, glyph: Glyph, center: egui::Pos2, co
                 stroke,
             );
             painter.line_segment(
-                [
-                    center + egui::vec2(3.0, 4.5),
-                    center + egui::vec2(8.0, 1.0),
-                ],
+                [center + egui::vec2(3.0, 4.5), center + egui::vec2(8.0, 1.0)],
                 stroke,
             );
         }

@@ -27,7 +27,11 @@ pub(crate) fn read_new_lines_bounded(
 ) -> std::io::Result<(Vec<String>, u64, bool)> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len() as usize;
-    let start = if len < offset as usize { 0 } else { offset as usize };
+    let start = if len < offset as usize {
+        0
+    } else {
+        offset as usize
+    };
     file.seek(SeekFrom::Start(start as u64))?;
     // 只读到「本次允许的最大字节」与 EOF 的较小者，绝不 read_to_end。
     let want = (len - start).min(MAX_EVENT_BATCH_BYTES);

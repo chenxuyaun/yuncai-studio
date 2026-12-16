@@ -7,12 +7,28 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_locate_object(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, user_text, selected_bot, bound_pid, bound_wk, llm_plan_opt, intent, .. } = cx;
-    let TurnState { tool_calls, citations, audit_log, checkpoints, plan, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_locate_object(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        user_text,
+        selected_bot,
+        bound_pid,
+        bound_wk,
+        llm_plan_opt,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        tool_calls,
+        citations,
+        audit_log,
+        checkpoints,
+        plan,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.as_deref().unwrap_or("");
     if pid.is_empty() {
         *delivery_status = "reply_only".to_owned();
@@ -57,8 +73,7 @@ pub(super) fn on_locate_object(
             "locate_work_object",
             &args,
             bound_pid.as_deref(),
-        )
-        {
+        ) {
             Ok((out, cits)) => {
                 citations.extend(cits);
                 tool_calls.push(DialogueToolCallRecord {
@@ -103,10 +118,8 @@ pub(super) fn on_locate_object(
                         .iter()
                         .take(10)
                         .map(|m| {
-                            let label =
-                                m.get("label").and_then(|v| v.as_str()).unwrap_or("");
-                            let kind =
-                                m.get("kind").and_then(|v| v.as_str()).unwrap_or("work");
+                            let label = m.get("label").and_then(|v| v.as_str()).unwrap_or("");
+                            let kind = m.get("kind").and_then(|v| v.as_str()).unwrap_or("work");
                             let id = m.get("id").and_then(|v| v.as_str()).unwrap_or("");
                             format!("- [{kind}] {label}（ID: {id}）")
                         })
@@ -154,12 +167,29 @@ pub(super) fn on_locate_object(
 }
 
 #[inline(never)]
-pub(super) fn on_project_query(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, user_text, selected_bot, bound_pid, bound_wk, llm_plan_opt, intent, .. } = cx;
-    let TurnState { tool_calls, citations, audit_log, checkpoints, plan, delivery_status, reply_text, run_error, next_actions, .. } = st;
+pub(super) fn on_project_query(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        user_text,
+        selected_bot,
+        bound_pid,
+        bound_wk,
+        llm_plan_opt,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        tool_calls,
+        citations,
+        audit_log,
+        checkpoints,
+        plan,
+        delivery_status,
+        reply_text,
+        run_error,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.as_deref().unwrap_or("");
     let is_summary_query = user_text.contains("几格")
         || user_text.contains("未完成")
@@ -181,8 +211,7 @@ pub(super) fn on_project_query(
             let sel_clean = sel.trim();
             if let Some(spec) = find_tool_spec(sel_clean) {
                 if spec.read_only {
-                    let mut candidate_args =
-                        lp.tool_args.clone().unwrap_or_else(|| json!({}));
+                    let mut candidate_args = lp.tool_args.clone().unwrap_or_else(|| json!({}));
                     if let Some(obj) = candidate_args.as_object_mut() {
                         obj.insert("projectId".to_owned(), json!(pid));
                         if (sel_clean == "inspect_work_summary"
@@ -202,7 +231,9 @@ pub(super) fn on_project_query(
                             timestamp: now_secs(),
                             action: "llm_tool_args_rejected".to_owned(),
                             allowed: false,
-                            reason: format!("模型提供的只读工具 {sel_clean} 参数校验未通过，已回退默认检索"),
+                            reason: format!(
+                                "模型提供的只读工具 {sel_clean} 参数校验未通过，已回退默认检索"
+                            ),
                             project_id: bound_pid.clone(),
                             work_key: bound_wk.clone(),
                         });
@@ -270,8 +301,7 @@ pub(super) fn on_project_query(
                     .take(6)
                     .map(|c| format!("- 《{}》({}): {}", c.title, c.location, c.excerpt))
                     .collect();
-                *reply_text =
-                    format!("在当前绑定项目内检索到以下资料：\n{}", lines.join("\n"));
+                *reply_text = format!("在当前绑定项目内检索到以下资料：\n{}", lines.join("\n"));
             }
             if let Some(total) = out.get("total").and_then(|v| v.as_u64()) {
                 if total > citations.len() as u64 {
@@ -328,12 +358,20 @@ pub(super) fn on_project_query(
 }
 
 #[inline(never)]
-pub(super) fn on_creative_plan(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, bound_pid, bound_wk, llm_plan_opt, .. } = cx;
-    let TurnState { checkpoints, plan, reply_text, .. } = st;
+pub(super) fn on_creative_plan(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        bound_pid,
+        bound_wk,
+        llm_plan_opt,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        reply_text,
+        ..
+    } = st;
     let pid = bound_pid.as_deref().unwrap_or("未绑定");
     let works = bound_pid
         .as_deref()
@@ -362,12 +400,23 @@ pub(super) fn on_creative_plan(
 }
 
 #[inline(never)]
-pub(super) fn on_result_check(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, selected_bot, bound_pid, bound_wk, .. } = cx;
-    let TurnState { tool_calls, citations, audit_log, delivery_status, reply_text, run_error, .. } = st;
+pub(super) fn on_result_check(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        selected_bot,
+        bound_pid,
+        bound_wk,
+        ..
+    } = cx;
+    let TurnState {
+        tool_calls,
+        citations,
+        audit_log,
+        delivery_status,
+        reply_text,
+        run_error,
+        ..
+    } = st;
     let t0 = std::time::Instant::now();
     if let (Some(pid), Some(wk)) = (bound_pid.as_deref(), bound_wk.as_deref()) {
         let args = json!({ "projectId": pid, "workKey": wk });
@@ -385,9 +434,8 @@ pub(super) fn on_result_check(
                     .get("versionToken")
                     .and_then(|v| v.as_str())
                     .unwrap_or("unknown");
-                *reply_text = format!(
-                    "结果核验通过：作品 {wk} 已持久化且可重新打开（当前版本 {vt}）。"
-                );
+                *reply_text =
+                    format!("结果核验通过：作品 {wk} 已持久化且可重新打开（当前版本 {vt}）。");
                 tool_calls.push(DialogueToolCallRecord {
                     call_id: new_id("call"),
                     tool_name: "verify_work_reopenable".to_owned(),
@@ -439,8 +487,7 @@ pub(super) fn on_result_check(
             "check_task_status",
             &args,
             bound_pid.as_deref(),
-        )
-        {
+        ) {
             Ok((out, _)) => {
                 let count = out.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
                 *reply_text = format!(

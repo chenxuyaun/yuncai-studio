@@ -481,12 +481,12 @@ pub fn dialogue_context_overview_checked(
     let all_works = list_all_works_internal(root);
     let scoped_works: Vec<ScopedWorkSummary> =
         match project_id.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(pid) => all_works
-            .into_iter()
-            .filter(|w| w.project_id.as_deref() == Some(pid))
-            .collect(),
-        None => Vec::new(),
-    };
+            Some(pid) => all_works
+                .into_iter()
+                .filter(|w| w.project_id.as_deref() == Some(pid))
+                .collect(),
+            None => Vec::new(),
+        };
     Ok(json!({
         "projects": projects,
         "scopedWorks": scoped_works,
@@ -548,4 +548,3 @@ pub fn dialogue_bind_context(
         "boundWorkKey": clean_wk,
     }))
 }
-

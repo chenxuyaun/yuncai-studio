@@ -83,8 +83,7 @@ pub fn snapshot_capped(
         "skippedTruncated": skipped.len() >= 50,
         "truncated": !skipped.is_empty(),
     });
-    std::fs::write(dest.join("manifest.json"), manifest.to_string())
-        .map_err(|e| e.to_string())?;
+    std::fs::write(dest.join("manifest.json"), manifest.to_string()).map_err(|e| e.to_string())?;
     Ok(manifest)
 }
 
@@ -141,13 +140,17 @@ mod tests {
         let manifest = snapshot_capped(&ws, &dest, 100, 1024 * 1024).unwrap();
         assert_eq!(manifest["files"], json!(2));
         assert_eq!(manifest["truncated"], json!(false));
-        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "hello");
+        assert_eq!(
+            std::fs::read_to_string(dest.join("a.txt")).unwrap(),
+            "hello"
+        );
         assert!(dest.join("manifest.json").exists());
     }
 
     #[test]
     fn restore_skips_manifest_and_brings_back_files() {
-        let base = std::env::temp_dir().join(format!("harness-ckpt-restore-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("harness-ckpt-restore-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let ws = base.join("ws");
         std::fs::create_dir_all(&ws).unwrap();
@@ -159,8 +162,14 @@ mod tests {
         let rec = restore_from_checkpoint(&ws, &dest, &base.join("discarded"));
         assert!(rec.complete, "{:?}", rec.errors);
         assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "v1");
-        assert!(!ws.join("manifest.json").exists(), "manifest leaked into workspace");
-        assert!(!ws.join("new.txt").exists(), "new file should be moved aside");
+        assert!(
+            !ws.join("manifest.json").exists(),
+            "manifest leaked into workspace"
+        );
+        assert!(
+            !ws.join("new.txt").exists(),
+            "new file should be moved aside"
+        );
     }
 
     #[test]
@@ -179,6 +188,3 @@ mod tests {
         assert!(manifest["skipped"].as_array().unwrap().len() >= 3);
     }
 }
-
-
-

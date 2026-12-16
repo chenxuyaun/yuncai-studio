@@ -337,7 +337,8 @@ pub fn narrate_tts(
         if let Ok(config) = resolve_config(root) {
             if let Ok((bytes, mime)) = speak_blocking(&config, clean_text, voice) {
                 let ext = if mime.contains("wav") { "wav" } else { "mp3" };
-                let audio_path = out_dir.join(format!("tts-{}.{ext}", uuid::Uuid::new_v4().simple()));
+                let audio_path =
+                    out_dir.join(format!("tts-{}.{ext}", uuid::Uuid::new_v4().simple()));
                 std::fs::write(&audio_path, &bytes)
                     .map_err(|e| format!("写入配音文件失败：{e}"))?;
                 let dur = probe_audio_duration(ffprobe.as_deref(), &audio_path).unwrap_or(2.0);
@@ -385,7 +386,9 @@ pub fn narrate_tts(
     }
 
     let edge_voice = requested.strip_prefix("edge:").unwrap_or(requested);
-    if let Ok((mp3_path, segs)) = speak_edge_tts_with_subtitles_blocking(clean_text, edge_voice, &out_dir) {
+    if let Ok((mp3_path, segs)) =
+        speak_edge_tts_with_subtitles_blocking(clean_text, edge_voice, &out_dir)
+    {
         let dur = probe_audio_duration(ffprobe.as_deref(), &mp3_path)
             .unwrap_or_else(|| segs.last().map(|s| s.end).unwrap_or(1.5));
         append_nle_log(
@@ -428,27 +431,22 @@ pub fn narrate_tts(
     let dur = probe_audio_duration(ffprobe.as_deref(), &audio_path).unwrap_or(2.0);
 
     // 若同一模型中心支持 STT，立刻反向校准出真实句/词时间轴，确保 0 错位
-    let (cues, estimated_timing) = match transcribe_segments_blocking(
-        &config,
-        &bytes,
-        &format!("tts.{ext}"),
-        &mime,
-        dur,
-    ) {
-        Ok(tr) if !tr.segments.is_empty() => (
-            tr.segments
-                .into_iter()
-                .map(|s| NleNarrateCue {
-                    start: s.start,
-                    end: s.end,
-                    text: s.text,
-                    words: s.words,
-                })
-                .collect(),
-            tr.estimated_timing,
-        ),
-        _ => (build_sentence_fallback_cues(clean_text, dur), true),
-    };
+    let (cues, estimated_timing) =
+        match transcribe_segments_blocking(&config, &bytes, &format!("tts.{ext}"), &mime, dur) {
+            Ok(tr) if !tr.segments.is_empty() => (
+                tr.segments
+                    .into_iter()
+                    .map(|s| NleNarrateCue {
+                        start: s.start,
+                        end: s.end,
+                        text: s.text,
+                        words: s.words,
+                    })
+                    .collect(),
+                tr.estimated_timing,
+            ),
+            _ => (build_sentence_fallback_cues(clean_text, dur), true),
+        };
 
     Ok(NleNarrateResult {
         audio_path: audio_path.to_string_lossy().to_string(),
@@ -629,7 +627,9 @@ pub fn vision_highlight_scan(root: &Path, req: &NleVisionScanRequest) -> NleVisi
             source: "fallback".to_owned(),
             model: None,
             highlights: fallback,
-            note: Some(format!("当前未启用多模态视觉模型（{err}），已改用本地画面采样分段")),
+            note: Some(format!(
+                "当前未启用多模态视觉模型（{err}），已改用本地画面采样分段"
+            )),
         },
     }
 }
@@ -646,8 +646,15 @@ pub(super) fn parse_vision_highlights(raw: &str) -> Option<Vec<NleHighlightCandi
     let mut out = Vec::new();
     for item in items {
         let sp = item.get("sourcePath").and_then(|v| v.as_str())?.trim();
-        let in_sec = item.get("inSec").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
-        let out_sec = item.get("outSec").and_then(|v| v.as_f64()).unwrap_or(in_sec + 3.0);
+        let in_sec = item
+            .get("inSec")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+            .max(0.0);
+        let out_sec = item
+            .get("outSec")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(in_sec + 3.0);
         if sp.is_empty() || out_sec <= in_sec + 0.1 {
             continue;
         }
@@ -710,10 +717,12 @@ pub(crate) fn normalize_natural_shots(raw: &[(f64, f64)], total_dur: f64) -> Vec
         let segs = ((total_dur / 4.2).round() as usize).clamp(2, 12);
         let step = total_dur / segs as f64;
         return (0..segs)
-            .map(|i| (
-                (i as f64 * step * 100.0).round() / 100.0,
-                (((i + 1) as f64 * step).min(total_dur) * 100.0).round() / 100.0,
-            ))
+            .map(|i| {
+                (
+                    (i as f64 * step * 100.0).round() / 100.0,
+                    (((i + 1) as f64 * step).min(total_dur) * 100.0).round() / 100.0,
+                )
+            })
             .collect();
     }
     if merged.is_empty() && total_dur > 0.4 {
@@ -729,7 +738,9 @@ pub(crate) fn normalize_natural_shots(raw: &[(f64, f64)], total_dur: f64) -> Vec
 /// 绝不猜测/伪造 shotScale 或 motionDirection。
 pub(crate) fn compute_thumb_visual_metrics(thumb_path: &Path) -> Option<(f64, NleFocalPoint)> {
     let img = image::open(thumb_path).ok()?;
-    let small = img.resize_exact(96, 54, image::imageops::FilterType::Triangle).to_luma8();
+    let small = img
+        .resize_exact(96, 54, image::imageops::FilterType::Triangle)
+        .to_luma8();
     let (w, h) = small.dimensions();
     if w < 4 || h < 4 {
         return None;
@@ -912,10 +923,20 @@ pub(crate) fn apply_vlm_shot_scores_batch(
             };
             shots[idx].energy = norm.to_owned();
         }
-        if let Some(lbl) = item.get("label").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(lbl) = item
+            .get("label")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             shots[idx].label = lbl.chars().take(18).collect();
         }
-        if let Some(sum) = item.get("summary").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(sum) = item
+            .get("summary")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             shots[idx].summary = sum.chars().take(48).collect();
         }
         if let Some(scale_raw) = item.get("shotScale").and_then(|v| v.as_str()) {
@@ -952,7 +973,10 @@ pub(crate) fn apply_vlm_shot_scores_batch(
 }
 
 /// 基于 FFmpeg 镜头自然边界检测 + 每镜关键帧抽取 + 可选 VLM 看图打分 + 可选 JEV 节奏复核。
-pub fn smart_cut_scan_blocking(root: &Path, req: &NleSmartCutScanRequest) -> Result<NleSmartCutScanResponse, String> {
+pub fn smart_cut_scan_blocking(
+    root: &Path,
+    req: &NleSmartCutScanRequest,
+) -> Result<NleSmartCutScanResponse, String> {
     let ffmpeg = ffmpeg_path()?;
     let thumbs_dir = root.join("thumbs");
     std::fs::create_dir_all(&thumbs_dir).map_err(|e| format!("创建镜头缩略图目录失败：{e}"))?;
@@ -980,10 +1004,7 @@ pub fn smart_cut_scan_blocking(root: &Path, req: &NleSmartCutScanRequest) -> Res
             .take(18)
             .collect::<String>();
 
-        let src_work = p
-            .file_name()
-            .and_then(|s| s.to_str())
-            .map(str::to_owned);
+        let src_work = p.file_name().and_then(|s| s.to_str()).map(str::to_owned);
         let probed_dims = probe_media(p).ok();
         let src_w = probed_dims.as_ref().and_then(|m| m.width);
         let src_h = probed_dims.as_ref().and_then(|m| m.height);
@@ -1034,7 +1055,12 @@ pub fn smart_cut_scan_blocking(root: &Path, req: &NleSmartCutScanRequest) -> Res
             1
         };
 
-        for (i, &(in_s, out_s)) in natural.iter().step_by(stride.max(1)).take(per_file_cap).enumerate() {
+        for (i, &(in_s, out_s)) in natural
+            .iter()
+            .step_by(stride.max(1))
+            .take(per_file_cap)
+            .enumerate()
+        {
             if shots.len() >= 24 {
                 break;
             }
@@ -1091,7 +1117,8 @@ pub fn smart_cut_scan_blocking(root: &Path, req: &NleSmartCutScanRequest) -> Res
                 in_sec: in_s,
                 out_sec: out_s,
                 duration_sec: (span * 100.0).round() / 100.0,
-                score: (base_score + if likely_black { 0.0 } else { detail_bonus }).clamp(0.1, 0.99),
+                score: (base_score + if likely_black { 0.0 } else { detail_bonus })
+                    .clamp(0.1, 0.99),
                 energy: energy.to_owned(),
                 label: format!("{stem} · 镜{}", i + 1),
                 summary: if likely_black {
@@ -1219,7 +1246,11 @@ pub fn smart_cut_scan_blocking(root: &Path, req: &NleSmartCutScanRequest) -> Res
                     ) {
                         Ok(resp) => {
                             vlm_model = Some(resp.model);
-                            if apply_vlm_shot_scores_batch(&resp.content, &mut shots, Some(idx_chunk)) {
+                            if apply_vlm_shot_scores_batch(
+                                &resp.content,
+                                &mut shots,
+                                Some(idx_chunk),
+                            ) {
                                 vlm_used = true;
                                 batch_ok = true;
                                 last_err = None;
@@ -1273,7 +1304,10 @@ pub fn smart_cut_scan_blocking(root: &Path, req: &NleSmartCutScanRequest) -> Res
         if jev_res.source == "jev" {
             jev_used = true;
             for d in jev_res.decisions {
-                if let Some(idx) = d.id.strip_prefix("shot-").and_then(|s| s.parse::<usize>().ok()) {
+                if let Some(idx) =
+                    d.id.strip_prefix("shot-")
+                        .and_then(|s| s.parse::<usize>().ok())
+                {
                     if let Some(sh) = shots.get_mut(idx) {
                         match d.decision.as_str() {
                             "keep" => sh.score = (sh.score + 0.08).clamp(0.1, 1.0),
@@ -1438,7 +1472,12 @@ pub fn review_rendered_video_blocking(
     let clip_ctx = if req.clip_summaries.is_empty() {
         "无附加分镜摘要".to_owned()
     } else {
-        req.clip_summaries.iter().take(12).cloned().collect::<Vec<_>>().join("；")
+        req.clip_summaries
+            .iter()
+            .take(12)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("；")
     };
     let goal_text = if req.goal.trim().is_empty() {
         "检查成片画风一致性、主体构图、字幕无重叠与画面流畅度"
@@ -1503,4 +1542,3 @@ pub fn review_rendered_video_blocking(
         }),
     }
 }
-

@@ -71,8 +71,8 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{FILETIME, GetLastError};
     use windows_sys::Win32::Security::Credentials::{
-        CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CredDeleteW, CredFree, CredReadW,
-        CredWriteW,
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
+        CredReadW, CredWriteW,
     };
 
     static CRED_LOCK: Mutex<()> = Mutex::new(());
@@ -177,4 +177,3 @@ mod tests {
         imp::delete(&target).expect("重复删除应当幂等");
     }
 }
-

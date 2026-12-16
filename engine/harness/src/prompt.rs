@@ -105,13 +105,19 @@ pub fn build_prompt(
         match item.get("kind").and_then(|v| v.as_str()).unwrap_or("") {
             "command" => {
                 let cmd = item.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-                let expect = item.get("expect_exit").and_then(|v| v.as_i64()).unwrap_or(0);
+                let expect = item
+                    .get("expect_exit")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
                 out.push_str(&format!("- {id}: 运行 `{cmd}`，期望退出码 {expect}\n"));
             }
             // 产物来源：harness 拿上游输入清单的 sha256 与磁盘上的字节比（模型改不了这个判定）
             "provenance" => {
                 let require = item.get("require").and_then(|v| v.as_str()).unwrap_or("");
-                let from = item.get("from").and_then(|v| v.as_str()).unwrap_or("（扫 pipeline/*.inputs.json）");
+                let from = item
+                    .get("from")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("（扫 pipeline/*.inputs.json）");
                 out.push_str(&format!(
                     "- {id}: 输出必须由这些上游输入拼成 `{require}`（比对上游清单 {from} 的 sha256）\n"
                 ));
@@ -140,8 +146,10 @@ pub fn build_prompt(
 
     if let Some(prev) = previous {
         let verdict = prev.get("verdict").and_then(|v| v.as_str()).unwrap_or("?");
-        out.push_str(&format!("\n## 上一轮（round {}）结论：{verdict}\n",
-                             prev.get("round").and_then(|v| v.as_u64()).unwrap_or(0)));
+        out.push_str(&format!(
+            "\n## 上一轮（round {}）结论：{verdict}\n",
+            prev.get("round").and_then(|v| v.as_u64()).unwrap_or(0)
+        ));
         let failed: Vec<String> = prev
             .get("evidence")
             .and_then(|e| e.as_array())
@@ -152,7 +160,9 @@ pub fn build_prompt(
                     .map(|e| {
                         format!(
                             "{}: {}",
-                            e.get("acceptance_id").and_then(|v| v.as_str()).unwrap_or("?"),
+                            e.get("acceptance_id")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("?"),
                             e.get("stdout_tail")
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("")
@@ -243,5 +253,3 @@ mod tests {
         assert!(!without.contains("历史经验"), "{without}");
     }
 }
-
-

@@ -483,7 +483,9 @@ impl<'a> TaskCtx<'a> {
         if let (Some(bot_id), Some(ticket)) = (self.bot_id, ticket) {
             let bot = saios_store::agent_bot_profile(self.root, bot_id)
                 .filter(|profile| profile.enabled)
-                .ok_or_else(|| format!("BOT_TOOL_DENIED::审批创建时 Bot「{bot_id}」不存在或已停用"))?;
+                .ok_or_else(|| {
+                    format!("BOT_TOOL_DENIED::审批创建时 Bot「{bot_id}」不存在或已停用")
+                })?;
             ensure_bot_dialogue_tool_allowed(Some(&bot), &ticket.tool_name)?;
         }
         let now = now_secs();
@@ -561,7 +563,10 @@ pub(super) fn upsert_run_record(root: &Path, mut record: DialogueRunRecord) -> R
     Ok(())
 }
 
-pub(super) fn upsert_dialogue_ticket(root: &Path, ticket: DialogueApprovalTicket) -> Result<(), String> {
+pub(super) fn upsert_dialogue_ticket(
+    root: &Path,
+    ticket: DialogueApprovalTicket,
+) -> Result<(), String> {
     let _guard = store_mutex().lock();
     let rpath = runs_path(root);
     let _file = crate::store_lock::FileLock::acquire(&rpath)?;
@@ -1600,7 +1605,10 @@ pub(super) fn validate_novel_conflicts(
 }
 
 /// 校验局部修订：每条 before 在本章唯一出现、after 非空、范围不重叠；返回改动与修订后全文。
-pub(super) fn validate_novel_revisions(value: &Value, chapter: &str) -> Result<(Vec<Value>, String), String> {
+pub(super) fn validate_novel_revisions(
+    value: &Value,
+    chapter: &str,
+) -> Result<(Vec<Value>, String), String> {
     let Some(arr) = value.get("changes").and_then(|v| v.as_array()) else {
         return Err("模型没有返回 changes 数组".to_owned());
     };
@@ -1935,10 +1943,10 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             .get("books")
             .and_then(|v| v.as_array())
             .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
-                .find(|b| b.id == task.book_id)
-        });
+                arr.iter()
+                    .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
+                    .find(|b| b.id == task.book_id)
+            });
         let Some(book) = book else {
             return fail(
                 task,
@@ -1990,10 +1998,10 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
         .get("books")
         .and_then(|v| v.as_array())
         .and_then(|arr| {
-        arr.iter()
-            .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
-            .find(|b| b.id == task.book_id)
-    });
+            arr.iter()
+                .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
+                .find(|b| b.id == task.book_id)
+        });
     let Some(book) = book else {
         return fail(
             task,
@@ -2040,12 +2048,12 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             match task_model_json(ctx.root, ctx.provider_id, ctx.model, sys, &user, 3200) {
                 Ok(value) => {
                     match validate_novel_conflicts(&value, &task.source_script, &canon_entries) {
-                    Ok((confirmed, notes)) => {
-                        parsed = Some((confirmed, notes));
-                        task.conflicts = Some(value);
-                        break;
-                    }
-                    Err(err) => last_err = err,
+                        Ok((confirmed, notes)) => {
+                            parsed = Some((confirmed, notes));
+                            task.conflicts = Some(value);
+                            break;
+                        }
+                        Err(err) => last_err = err,
                     }
                 }
                 Err(err) => last_err = err,
@@ -2318,14 +2326,14 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
             match task_model_json(ctx.root, ctx.provider_id, ctx.model, sys, &user, 3000) {
                 Ok(value) => {
                     match validate_novel_conflicts(&value, &revised_text, &canon_entries) {
-                    Ok((confirmed2, _notes)) => {
-                        list = Some(confirmed2);
+                        Ok((confirmed2, _notes)) => {
+                            list = Some(confirmed2);
                             task.conflicts = Some(
                                 json!({ "conflicts": value.get("conflicts").cloned().unwrap_or(Value::Array(vec![])), "recheck": true }),
                             );
-                        break;
-                    }
-                    Err(err) => last_err = err,
+                            break;
+                        }
+                        Err(err) => last_err = err,
                     }
                 }
                 Err(err) => last_err = err,
@@ -2513,4 +2521,3 @@ pub(super) fn execute_novel_pipeline(ctx: &TaskCtx, mut task: DialogueTask) -> P
         checkpoints,
     }
 }
-

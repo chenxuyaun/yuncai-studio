@@ -241,7 +241,10 @@ fn parse_page(value: &serde_json::Value) -> Result<PromptPage, String> {
                 .iter()
                 .filter_map(|item| {
                     let name = item.get("name")?.as_str()?.to_owned();
-                    let count = item.get("count").and_then(|value| value.as_u64()).unwrap_or(0);
+                    let count = item
+                        .get("count")
+                        .and_then(|value| value.as_u64())
+                        .unwrap_or(0);
                     Some((name, count as usize))
                 })
                 .collect::<Vec<_>>()
@@ -663,5 +666,3 @@ mod tests {
         );
     }
 }
-
-

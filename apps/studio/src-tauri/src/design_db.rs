@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -187,7 +187,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// 按文件内容识别图片格式，扩展名只作为 SVG 的辅助线索。
 /// 识别不了就返回 `None`，由调用方明确拒绝——不再把未知字节默认命名成 `.png`。
-pub(crate) fn detect_image_format(name: &str, bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+pub(crate) fn detect_image_format(
+    name: &str,
+    bytes: &[u8],
+) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some(("png", "image/png"));
     }
@@ -201,12 +204,7 @@ pub(crate) fn detect_image_format(name: &str, bytes: &[u8]) -> Option<(&'static 
         return Some(("webp", "image/webp"));
     }
     let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".svg")
-        && bytes
-            .windows(4)
-            .take(512)
-            .any(|window| window == b"<svg")
-    {
+    if lower.ends_with(".svg") && bytes.windows(4).take(512).any(|window| window == b"<svg") {
         return Some(("svg", "image/svg+xml"));
     }
     None
@@ -359,7 +357,9 @@ pub fn save_document(
     asset_ids: &[String],
 ) -> Result<DesignDocSummary, String> {
     let mut conn = open_db(root)?;
-    let tx = conn.transaction().map_err(|e| format!("开启事务失败：{e}"))?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启事务失败：{e}"))?;
     let ts = now_ms();
     tx.execute(
         "INSERT INTO design_documents (id, project_id, title, schema_version, doc_json, autosave_json, updated_at)
@@ -375,8 +375,11 @@ pub fn save_document(
     )
     .map_err(|e| format!("保存工程失败：{e}"))?;
 
-    tx.execute("DELETE FROM design_asset_refs WHERE doc_id = ?1", params![id])
-        .map_err(|e| format!("更新素材引用失败：{e}"))?;
+    tx.execute(
+        "DELETE FROM design_asset_refs WHERE doc_id = ?1",
+        params![id],
+    )
+    .map_err(|e| format!("更新素材引用失败：{e}"))?;
     for sha in asset_ids {
         let s = sha.trim();
         if !s.is_empty() && !s.starts_with("legacy:") {
@@ -462,7 +465,10 @@ pub fn load_document(root: &Path, id: &str) -> Result<Option<DesignDocRecord>, S
     Ok(rows.next().transpose().map_err(|e| e.to_string())?)
 }
 
-pub fn list_documents(root: &Path, project_id: Option<&str>) -> Result<Vec<DesignDocSummary>, String> {
+pub fn list_documents(
+    root: &Path,
+    project_id: Option<&str>,
+) -> Result<Vec<DesignDocSummary>, String> {
     let conn = open_db(root)?;
     let mut stmt = conn
         .prepare(
@@ -494,9 +500,14 @@ pub fn list_documents(root: &Path, project_id: Option<&str>) -> Result<Vec<Desig
 
 pub fn delete_document(root: &Path, id: &str) -> Result<(), String> {
     let mut conn = open_db(root)?;
-    let tx = conn.transaction().map_err(|e| format!("开启事务失败：{e}"))?;
-    tx.execute("DELETE FROM design_asset_refs WHERE doc_id = ?1", params![id])
-        .map_err(|e| format!("清理素材引用失败：{e}"))?;
+    let tx = conn
+        .transaction()
+        .map_err(|e| format!("开启事务失败：{e}"))?;
+    tx.execute(
+        "DELETE FROM design_asset_refs WHERE doc_id = ?1",
+        params![id],
+    )
+    .map_err(|e| format!("清理素材引用失败：{e}"))?;
     tx.execute("DELETE FROM design_versions WHERE doc_id = ?1", params![id])
         .map_err(|e| format!("清理版本快照失败：{e}"))?;
     tx.execute("DELETE FROM design_documents WHERE id = ?1", params![id])
@@ -580,7 +591,8 @@ pub fn list_snapshots(root: &Path, doc_id: &str) -> Result<Vec<DesignVersionReco
             })
         })
         .map_err(|e| format!("读取版本快照失败：{e}"))?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 pub fn save_collection(
@@ -616,7 +628,10 @@ pub fn save_collection(
     })
 }
 
-pub fn list_collections(root: &Path, kind: Option<&str>) -> Result<Vec<AssetCollectionRecord>, String> {
+pub fn list_collections(
+    root: &Path,
+    kind: Option<&str>,
+) -> Result<Vec<AssetCollectionRecord>, String> {
     let conn = open_db(root)?;
     let mut stmt = conn
         .prepare(
@@ -833,7 +848,8 @@ pub fn list_kernel_runs(root: &Path) -> Result<Vec<KernelRunRecord>, String> {
             })
         })
         .map_err(|e| format!("读取内核任务失败：{e}"))?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -863,7 +879,8 @@ pub fn list_work_links(root: &Path) -> Result<Vec<ProjectWorkLinkRecord>, String
             })
         })
         .map_err(|e| format!("读取作品归属失败：{e}"))?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())
 }
 
 pub fn set_work_link(
@@ -893,8 +910,11 @@ pub fn set_work_link(
             .map_err(|e| format!("保存作品归属失败：{e}"))?;
         }
         None => {
-            conn.execute("DELETE FROM project_work_links WHERE work_key = ?1", params![key])
-                .map_err(|e| format!("移除作品归属失败：{e}"))?;
+            conn.execute(
+                "DELETE FROM project_work_links WHERE work_key = ?1",
+                params![key],
+            )
+            .map_err(|e| format!("移除作品归属失败：{e}"))?;
         }
     }
     drop(conn);
@@ -912,11 +932,26 @@ mod tests {
         let gif = b"GIF89arest";
         let webp = b"RIFF\x00\x00\x00\x00WEBPrest";
         let svg = b"<?xml version=\"1.0\"?><svg></svg>";
-        assert_eq!(detect_image_format("x.png", png), Some(("png", "image/png")));
-        assert_eq!(detect_image_format("x.jpg", jpeg), Some(("jpg", "image/jpeg")));
-        assert_eq!(detect_image_format("x.gif", gif), Some(("gif", "image/gif")));
-        assert_eq!(detect_image_format("x.webp", webp), Some(("webp", "image/webp")));
-        assert_eq!(detect_image_format("x.svg", svg), Some(("svg", "image/svg+xml")));
+        assert_eq!(
+            detect_image_format("x.png", png),
+            Some(("png", "image/png"))
+        );
+        assert_eq!(
+            detect_image_format("x.jpg", jpeg),
+            Some(("jpg", "image/jpeg"))
+        );
+        assert_eq!(
+            detect_image_format("x.gif", gif),
+            Some(("gif", "image/gif"))
+        );
+        assert_eq!(
+            detect_image_format("x.webp", webp),
+            Some(("webp", "image/webp"))
+        );
+        assert_eq!(
+            detect_image_format("x.svg", svg),
+            Some(("svg", "image/svg+xml"))
+        );
         // 改扩展名/文本内容不能冒充图片；未知格式明确拒绝，不再默认 .png。
         assert_eq!(detect_image_format("fake.png", b"not an image"), None);
         assert_eq!(detect_image_format("fake.svg", b"<html></html>"), None);
@@ -924,7 +959,8 @@ mod tests {
 
     #[test]
     fn cas_dedups_identical_assets_and_respects_ref_counting() {
-        let root = std::env::temp_dir().join(format!("yuncai-designdb-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yuncai-designdb-{}", uuid::Uuid::new_v4().simple()));
         let bytes = b"\x89PNG\r\n\x1a\nfake-png-content";
         let a1 = import_asset_bytes(&root, bytes, "perfume.png").expect("import 1");
         let a2 = import_asset_bytes(&root, bytes, "perfume-copy.png").expect("import 2");
@@ -948,7 +984,8 @@ mod tests {
 
     #[test]
     fn autosave_and_snapshot_roundtrip() {
-        let root = std::env::temp_dir().join(format!("yuncai-designdb-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yuncai-designdb-{}", uuid::Uuid::new_v4().simple()));
         save_document(&root, "d1", "p1", "初版", 1, "{\"v\":1}", &[]).expect("save");
         autosave_document(&root, "d1", "{\"v\":2}").expect("autosave");
         let loaded = load_document(&root, "d1").expect("load").expect("exists");
@@ -964,10 +1001,15 @@ mod tests {
 
     #[test]
     fn autosave_creates_recoverable_anchor_for_new_unsaved_doc() {
-        let root = std::env::temp_dir().join(format!("yuncai-designdb-auto-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "yuncai-designdb-auto-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         let draft = r#"{"id":"d-new","projectId":"proj-x","title":"首改草稿","schemaVersion":1,"children":[]}"#;
         autosave_document(&root, "d-new", draft).expect("autosave new doc");
-        let loaded = load_document(&root, "d-new").expect("load").expect("anchor exists");
+        let loaded = load_document(&root, "d-new")
+            .expect("load")
+            .expect("anchor exists");
         assert_eq!(loaded.project_id, "proj-x");
         assert_eq!(loaded.title, "首改草稿");
         assert_eq!(loaded.autosave_json.as_deref(), Some(draft));
@@ -976,7 +1018,8 @@ mod tests {
 
     #[test]
     fn kernel_memory_respects_user_authority_and_expiration() {
-        let root = std::env::temp_dir().join(format!("yuncai-kmem-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yuncai-kmem-{}", uuid::Uuid::new_v4().simple()));
         upsert_kernel_memory(
             &root,
             "m1",
@@ -1006,16 +1049,30 @@ mod tests {
         assert_eq!(after.source, "user_confirmed");
 
         // 过期记忆可被清理
-        upsert_kernel_memory(&root, "m-exp", "global", "fact", "临时", "旧值", 0.5, "ai_inferred", Some(1))
-            .expect("exp");
+        upsert_kernel_memory(
+            &root,
+            "m-exp",
+            "global",
+            "fact",
+            "临时",
+            "旧值",
+            0.5,
+            "ai_inferred",
+            Some(1),
+        )
+        .expect("exp");
         assert_eq!(prune_expired_memories(&root).expect("prune"), 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn project_work_links_roundtrip() {
-        let root = std::env::temp_dir().join(format!("yuncai-worklinks-{}", uuid::Uuid::new_v4().simple()));
-        let after_set = set_work_link(&root, "novel:book-1", Some("proj-1"), "novel").expect("set link");
+        let root = std::env::temp_dir().join(format!(
+            "yuncai-worklinks-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let after_set =
+            set_work_link(&root, "novel:book-1", Some("proj-1"), "novel").expect("set link");
         assert_eq!(after_set.len(), 1);
         assert_eq!(after_set[0].work_key, "novel:book-1");
         assert_eq!(after_set[0].project_id, "proj-1");

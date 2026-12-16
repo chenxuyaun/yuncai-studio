@@ -2,18 +2,18 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use base64::Engine;
 use futures_util::StreamExt;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::config::{AppState, KbConfig, Provider};
-use crate::upstream::{error_from_response, post_json, UpstreamError};
+use crate::upstream::{UpstreamError, error_from_response, post_json};
 
 pub type SharedState = Arc<AppState>;
 
@@ -45,7 +45,10 @@ fn check_bearer(state: &AppState, headers: &HeaderMap) -> Result<(), Response> {
     }
 }
 
-fn resolve_chat_provider(state: &AppState, requested_model: Option<&str>) -> Result<(Provider, Option<String>), String> {
+fn resolve_chat_provider(
+    state: &AppState,
+    requested_model: Option<&str>,
+) -> Result<(Provider, Option<String>), String> {
     let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
     let provider = if let Some(model) = requested_model.filter(|m| !m.is_empty()) {
         store
@@ -63,7 +66,10 @@ fn resolve_chat_provider(state: &AppState, requested_model: Option<&str>) -> Res
     Ok((provider, key))
 }
 
-fn resolve_embedding_provider(state: &AppState, requested_model: Option<&str>) -> Result<(Provider, Option<String>), String> {
+fn resolve_embedding_provider(
+    state: &AppState,
+    requested_model: Option<&str>,
+) -> Result<(Provider, Option<String>), String> {
     let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
     let provider = if let Some(model) = requested_model.filter(|m| !m.is_empty()) {
         store
@@ -88,7 +94,12 @@ async fn load_kb_index(state: &AppState) -> Option<Arc<crate::kb::Index>> {
             return Some(index.clone());
         }
     }
-    let root = state.store.lock().unwrap_or_else(|e| e.into_inner()).root().to_path_buf();
+    let root = state
+        .store
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .root()
+        .to_path_buf();
     let loaded = tokio::task::spawn_blocking(move || crate::kb::load_index(&root))
         .await
         .ok()
@@ -116,11 +127,18 @@ fn reference_query(messages: &[Value]) -> String {
     parts.join("\n")
 }
 
-pub async fn chat_completions(State(state): State<SharedState>, headers: HeaderMap, Json(mut body): Json<Value>) -> Response {
+pub async fn chat_completions(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> Response {
     if let Err(resp) = check_bearer(&state, &headers) {
         return resp;
     }
-    let requested_model = body.get("model").and_then(|v| v.as_str()).map(|s| s.to_owned());
+    let requested_model = body
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_owned());
     let (provider, key) = match resolve_chat_provider(&state, requested_model.as_deref()) {
         Ok(pair) => pair,
         Err(message) => return error_response(StatusCode::BAD_REQUEST, message),
@@ -135,12 +153,18 @@ pub async fn chat_completions(State(state): State<SharedState>, headers: HeaderM
     let mut references_header: Option<String> = None;
     if reference_on {
         if let Some(index) = load_kb_index(&state).await {
-            let messages = body.get("messages").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            let messages = body
+                .get("messages")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
             let query = reference_query(&messages);
             if !query.trim().is_empty() {
                 let hits = index.search(&query, 5);
                 if !hits.is_empty() {
-                    let mut block = String::from("以下是从作者知识库检索到的参考材料，写作时参考其写法、氛围与设定，不要照抄原文：\n");
+                    let mut block = String::from(
+                        "以下是从作者知识库检索到的参考材料，写作时参考其写法、氛围与设定，不要照抄原文：\n",
+                    );
                     let mut refs_meta = Vec::new();
                     for (n, (idx, _score)) in hits.iter().enumerate() {
                         let chunk = &index.file.chunks[*idx];
@@ -158,10 +182,19 @@ pub async fn chat_completions(State(state): State<SharedState>, headers: HeaderM
                             "snippet": chunk.text.chars().take(160).collect::<String>(),
                         }));
                     }
-                    if let Some(messages) = body.get_mut("messages").and_then(|v| v.as_array_mut()) {
-                        let has_system = messages.first().and_then(|m| m.get("role")).and_then(|r| r.as_str()) == Some("system");
+                    if let Some(messages) = body.get_mut("messages").and_then(|v| v.as_array_mut())
+                    {
+                        let has_system = messages
+                            .first()
+                            .and_then(|m| m.get("role"))
+                            .and_then(|r| r.as_str())
+                            == Some("system");
                         if has_system {
-                            if let Some(content) = messages[0].get_mut("content").and_then(|v| v.as_str()).map(|s| s.to_owned()) {
+                            if let Some(content) = messages[0]
+                                .get_mut("content")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.to_owned())
+                            {
                                 messages[0]["content"] = json!(format!("{content}\n\n{block}"));
                             }
                         } else {
@@ -169,21 +202,36 @@ pub async fn chat_completions(State(state): State<SharedState>, headers: HeaderM
                         }
                     }
                     references_header = Some(
-                        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
-                            serde_json::to_vec(&refs_meta).unwrap_or_default(),
-                        ),
+                        base64::engine::general_purpose::URL_SAFE_NO_PAD
+                            .encode(serde_json::to_vec(&refs_meta).unwrap_or_default()),
                     );
                 }
             }
         }
     }
 
-    if body.get("model").and_then(|v| v.as_str()).map(|m| m.is_empty()).unwrap_or(true) {
+    if body
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(|m| m.is_empty())
+        .unwrap_or(true)
+    {
         body["model"] = json!(provider.model);
     }
-    let stream = body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let stream = body
+        .get("stream")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
-    let resp = match post_json(&state.client, &provider, key.as_deref(), "chat/completions", &body).await {
+    let resp = match post_json(
+        &state.client,
+        &provider,
+        key.as_deref(),
+        "chat/completions",
+        &body,
+    )
+    .await
+    {
         Ok(resp) => resp,
         Err(err) => return openai_error(err),
     };
@@ -205,13 +253,16 @@ pub async fn chat_completions(State(state): State<SharedState>, headers: HeaderM
     } else {
         match resp.bytes().await {
             Ok(bytes) => Response::new(Body::from(bytes)),
-            Err(e) => return error_response(StatusCode::BAD_GATEWAY, format!("读取上游响应失败：{e}")),
+            Err(e) => {
+                return error_response(StatusCode::BAD_GATEWAY, format!("读取上游响应失败：{e}"));
+            }
         }
     };
     *response.status_mut() = status;
     response.headers_mut().insert(
         header::CONTENT_TYPE,
-        header::HeaderValue::from_str(&content_type).unwrap_or(header::HeaderValue::from_static("application/json")),
+        header::HeaderValue::from_str(&content_type)
+            .unwrap_or(header::HeaderValue::from_static("application/json")),
     );
     if let Some(encoded) = references_header {
         if let Ok(value) = header::HeaderValue::from_str(&encoded) {
@@ -221,19 +272,39 @@ pub async fn chat_completions(State(state): State<SharedState>, headers: HeaderM
     response
 }
 
-pub async fn embeddings(State(state): State<SharedState>, headers: HeaderMap, Json(mut body): Json<Value>) -> Response {
+pub async fn embeddings(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> Response {
     if let Err(resp) = check_bearer(&state, &headers) {
         return resp;
     }
-    let requested_model = body.get("model").and_then(|v| v.as_str()).map(|s| s.to_owned());
+    let requested_model = body
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_owned());
     let (provider, key) = match resolve_embedding_provider(&state, requested_model.as_deref()) {
         Ok(pair) => pair,
         Err(message) => return error_response(StatusCode::BAD_REQUEST, message),
     };
-    if body.get("model").and_then(|v| v.as_str()).map(|m| m.is_empty()).unwrap_or(true) {
+    if body
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(|m| m.is_empty())
+        .unwrap_or(true)
+    {
         body["model"] = json!(provider.model);
     }
-    let resp = match post_json(&state.client, &provider, key.as_deref(), "embeddings", &body).await {
+    let resp = match post_json(
+        &state.client,
+        &provider,
+        key.as_deref(),
+        "embeddings",
+        &body,
+    )
+    .await
+    {
         Ok(resp) => resp,
         Err(err) => return openai_error(err),
     };
@@ -250,11 +321,18 @@ pub async fn embeddings(State(state): State<SharedState>, headers: HeaderMap, Js
     }
 }
 
-pub async fn responses_api(State(state): State<SharedState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+pub async fn responses_api(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
     if let Err(resp) = check_bearer(&state, &headers) {
         return resp;
     }
-    let requested_model = body.get("model").and_then(|v| v.as_str()).map(|s| s.to_owned());
+    let requested_model = body
+        .get("model")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_owned());
     let (provider, key) = match resolve_chat_provider(&state, requested_model.as_deref()) {
         Ok(pair) => pair,
         Err(message) => return error_response(StatusCode::BAD_REQUEST, message),
@@ -272,14 +350,25 @@ pub async fn responses_api(State(state): State<SharedState>, headers: HeaderMap,
         .filter(|m| !m.is_empty())
         .unwrap_or(&provider.model)
         .to_owned();
-    let stream = body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let stream = body
+        .get("stream")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let chat_body = json!({
         "model": model,
         "messages": messages,
         "stream": stream,
     });
 
-    let resp = match post_json(&state.client, &provider, key.as_deref(), "chat/completions", &chat_body).await {
+    let resp = match post_json(
+        &state.client,
+        &provider,
+        key.as_deref(),
+        "chat/completions",
+        &chat_body,
+    )
+    .await
+    {
         Ok(resp) => resp,
         Err(err) => return openai_error(err),
     };
@@ -290,7 +379,9 @@ pub async fn responses_api(State(state): State<SharedState>, headers: HeaderMap,
     if !stream {
         let value: Value = match resp.json().await {
             Ok(value) => value,
-            Err(e) => return error_response(StatusCode::BAD_GATEWAY, format!("上游响应解析失败：{e}")),
+            Err(e) => {
+                return error_response(StatusCode::BAD_GATEWAY, format!("上游响应解析失败：{e}"));
+            }
         };
         return Json(crate::responses::chat_to_response(&value, &model)).into_response();
     }
@@ -299,7 +390,11 @@ pub async fn responses_api(State(state): State<SharedState>, headers: HeaderMap,
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<String, std::convert::Infallible>>(32);
     let model_for_task = model.clone();
     tokio::spawn(async move {
-        let _ = tx.send(Ok(crate::responses::response_created_event(&model_for_task))).await;
+        let _ = tx
+            .send(Ok(crate::responses::response_created_event(
+                &model_for_task,
+            )))
+            .await;
         let mut upstream = resp.bytes_stream();
         let mut buffer = String::new();
         let mut full_text = String::new();
@@ -309,12 +404,16 @@ pub async fn responses_api(State(state): State<SharedState>, headers: HeaderMap,
             while let Some(pos) = buffer.find('\n') {
                 let line = buffer[..pos].trim_end_matches('\r').to_owned();
                 buffer.drain(..=pos);
-                let Some(data) = line.strip_prefix("data:") else { continue };
+                let Some(data) = line.strip_prefix("data:") else {
+                    continue;
+                };
                 let data = data.trim();
                 if data.is_empty() || data == "[DONE]" {
                     continue;
                 }
-                let Ok(value) = serde_json::from_str::<Value>(data) else { continue };
+                let Ok(value) = serde_json::from_str::<Value>(data) else {
+                    continue;
+                };
                 let delta = value
                     .pointer("/choices/0/delta/content")
                     .and_then(|v| v.as_str())
@@ -323,10 +422,17 @@ pub async fn responses_api(State(state): State<SharedState>, headers: HeaderMap,
                     continue;
                 }
                 full_text.push_str(delta);
-                let _ = tx.send(Ok(crate::responses::response_text_delta_event(delta))).await;
+                let _ = tx
+                    .send(Ok(crate::responses::response_text_delta_event(delta)))
+                    .await;
             }
         }
-        let _ = tx.send(Ok(crate::responses::response_completed_event(&full_text, &model_for_task))).await;
+        let _ = tx
+            .send(Ok(crate::responses::response_completed_event(
+                &full_text,
+                &model_for_task,
+            )))
+            .await;
     });
     Response::builder()
         .status(StatusCode::OK)
@@ -382,17 +488,39 @@ pub async fn admin_state(State(state): State<SharedState>) -> Response {
     Json(view).into_response()
 }
 
-pub async fn admin_save_provider(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
+pub async fn admin_save_provider(
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> Response {
     let result = {
         let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         store.save_provider(
-            body.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_owned()),
-            body.get("name").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
-            body.get("baseUrl").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
-            body.get("model").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
-            body.get("kind").and_then(|v| v.as_str()).unwrap_or("chat").to_owned(),
-            body.get("key").and_then(|v| v.as_str()).map(|s| s.to_owned()),
-            body.get("makeDefault").and_then(|v| v.as_bool()).unwrap_or(false),
+            body.get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_owned()),
+            body.get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned(),
+            body.get("baseUrl")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned(),
+            body.get("model")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned(),
+            body.get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("chat")
+                .to_owned(),
+            body.get("key")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_owned()),
+            body.get("makeDefault")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         )
     };
     match result {
@@ -401,7 +529,10 @@ pub async fn admin_save_provider(State(state): State<SharedState>, Json(body): J
     }
 }
 
-pub async fn admin_delete_provider(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
+pub async fn admin_delete_provider(
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> Response {
     let result = {
         let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         store.delete_provider(body.get("id").and_then(|v| v.as_str()).unwrap_or(""))
@@ -412,7 +543,10 @@ pub async fn admin_delete_provider(State(state): State<SharedState>, Json(body):
     }
 }
 
-pub async fn admin_set_default(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
+pub async fn admin_set_default(
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> Response {
     let result = {
         let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         store.set_default(body.get("id").and_then(|v| v.as_str()).unwrap_or(""))
@@ -423,8 +557,15 @@ pub async fn admin_set_default(State(state): State<SharedState>, Json(body): Jso
     }
 }
 
-pub async fn admin_test_provider(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
-    let id = body.get("id").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+pub async fn admin_test_provider(
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> Response {
+    let id = body
+        .get("id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
     let provider = {
         let store = state.store.lock().unwrap_or_else(|e| e.into_inner());
         store.providers().iter().find(|p| p.id == id).cloned()
@@ -448,14 +589,21 @@ pub async fn admin_test_provider(State(state): State<SharedState>, Json(body): J
                 .map(|items| {
                     items
                         .iter()
-                        .filter_map(|item| item.get("id").and_then(|v| v.as_str()).map(|s| s.to_owned()))
+                        .filter_map(|item| {
+                            item.get("id")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s.to_owned())
+                        })
                         .take(8)
                         .collect()
                 })
                 .unwrap_or_default();
-            Json(json!({ "ok": (200..300).contains(&status), "status": status, "models": models })).into_response()
+            Json(json!({ "ok": (200..300).contains(&status), "status": status, "models": models }))
+                .into_response()
         }
-        Err(e) => Json(json!({ "ok": false, "status": 0, "error": format!("{e}") })).into_response(),
+        Err(e) => {
+            Json(json!({ "ok": false, "status": 0, "error": format!("{e}") })).into_response()
+        }
     }
 }
 
@@ -464,10 +612,22 @@ pub async fn admin_save_kb(State(state): State<SharedState>, Json(body): Json<Va
         doc_dirs: body
             .get("docDirs")
             .and_then(|v| v.as_array())
-            .map(|items| items.iter().filter_map(|v| v.as_str().map(|s| s.to_owned())).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_owned()))
+                    .collect()
+            })
             .unwrap_or_default(),
-        corpus_jsonl: body.get("corpusJsonl").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
-        include_works: body.get("includeWorks").and_then(|v| v.as_bool()).unwrap_or(true),
+        corpus_jsonl: body
+            .get("corpusJsonl")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned(),
+        include_works: body
+            .get("includeWorks")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true),
     };
     let result = {
         let mut store = state.store.lock().unwrap_or_else(|e| e.into_inner());
@@ -501,15 +661,28 @@ pub async fn admin_rebuild_kb(State(state): State<SharedState>) -> Response {
             .into_response()
         }
         Ok(Err(message)) => error_response(StatusCode::INTERNAL_SERVER_ERROR, message),
-        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, format!("重建索引任务失败：{e}")),
+        Err(e) => error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("重建索引任务失败：{e}"),
+        ),
     }
 }
 
-pub async fn admin_search_kb(State(state): State<SharedState>, Json(body): Json<Value>) -> Response {
-    let query = body.get("query").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+pub async fn admin_search_kb(
+    State(state): State<SharedState>,
+    Json(body): Json<Value>,
+) -> Response {
+    let query = body
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
     let k = body.get("k").and_then(|v| v.as_u64()).unwrap_or(5) as usize;
     let Some(index) = load_kb_index(&state).await else {
-        return error_response(StatusCode::BAD_REQUEST, "知识库索引不存在：先点「重建索引」");
+        return error_response(
+            StatusCode::BAD_REQUEST,
+            "知识库索引不存在：先点「重建索引」",
+        );
     };
     let hits = index.search(&query, k);
     let items: Vec<Value> = hits

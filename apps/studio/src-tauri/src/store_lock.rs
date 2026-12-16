@@ -73,7 +73,8 @@ pub(crate) fn pid_alive(pid: u32) -> bool {
 #[cfg(windows)]
 pub(crate) fn pid_is_yuncai_process(pid: u32) -> bool {
     use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
     };
     const STILL_ACTIVE: u32 = 259;
     if pid == 0 {
@@ -99,9 +100,7 @@ pub(crate) fn pid_is_yuncai_process(pid: u32) -> bool {
         }
         let path_lower = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
         let file_name = path_lower.rsplit(['\\', '/']).next().unwrap_or(&path_lower);
-        file_name.contains("yuncai")
-            || file_name.contains("saios")
-            || file_name.contains("云章")
+        file_name.contains("yuncai") || file_name.contains("saios") || file_name.contains("云章")
     }
 }
 
@@ -239,7 +238,9 @@ mod tests {
         let _guard = PROCESS_LOCK_SANITY.lock();
         let holder = FileLock::acquire(&data).unwrap();
         let d2 = data.clone();
-        let handle = std::thread::spawn(move || FileLock::acquire_with_timeout(&d2, Duration::from_millis(120)));
+        let handle = std::thread::spawn(move || {
+            FileLock::acquire_with_timeout(&d2, Duration::from_millis(120))
+        });
         let result = handle.join().unwrap();
         assert!(result.is_err(), "另一线程持有期间必须拿不到锁");
         drop(holder);
@@ -255,7 +256,11 @@ mod tests {
         let data = root.join("store.json");
         let lock = lock_path_for(&data);
         // 伪造一个 31 秒前的陈旧锁
-        std::fs::write(&lock, format!("{}:{}\n", std::process::id(), now_secs() - STALE_SECS - 1)).unwrap();
+        std::fs::write(
+            &lock,
+            format!("{}:{}\n", std::process::id(), now_secs() - STALE_SECS - 1),
+        )
+        .unwrap();
         let acquired = FileLock::acquire_with_timeout(&data, Duration::from_millis(500));
         assert!(acquired.is_ok(), "陈旧锁必须能被抢夺");
         drop(acquired);

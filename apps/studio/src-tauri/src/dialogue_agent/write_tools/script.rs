@@ -62,9 +62,7 @@ pub(super) fn save_script_revision(
     let source = verify_work_reopenable_impl(root, &project_id, &work_key)?;
     let _ = source;
     if current_work_version(root, &project_id, &work_key)? != source_hash {
-        return Err(
-            "版本冲突：源视频工程在确认前被修改，已拦截写入。请重新生成预览。".to_owned(),
-        );
+        return Err("版本冲突：源视频工程在确认前被修改，已拦截写入。请重新生成预览。".to_owned());
     }
     // 幂等：同一结果 id 已存在且内容一致 → 视为已保存，不重复写。
     if let Some(existing) = video_project_list(root)
@@ -72,16 +70,12 @@ pub(super) fn save_script_revision(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|v| {
-                    serde_json::from_value::<VideoProjectRecord>(v.clone()).ok()
-                })
+                .filter_map(|v| serde_json::from_value::<VideoProjectRecord>(v.clone()).ok())
                 .find(|v| v.id == result_work_id)
         })
     {
         let existing_version = video_project_version(&existing);
-        if existing.title == title
-            && existing.script_text == script_text
-            && existing.shots == shots
+        if existing.title == title && existing.script_text == script_text && existing.shots == shots
         {
             let artifact = DialogueArtifactRef {
                 id: existing.id.clone(),
@@ -154,9 +148,7 @@ pub(super) fn save_script_revision(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|v| {
-                    serde_json::from_value::<VideoProjectRecord>(v.clone()).ok()
-                })
+                .filter_map(|v| serde_json::from_value::<VideoProjectRecord>(v.clone()).ok())
                 .find(|v| v.id == result_work_id)
         })
         .ok_or_else(|| "保存后无法从存储重新读到新工程".to_owned())?;
@@ -164,9 +156,7 @@ pub(super) fn save_script_revision(
     let content_matches =
         reopen.title == title && reopen.script_text == script_text && reopen.shots == shots;
     if !content_matches {
-        return Err(
-            "保存后重读内容与已确认预览不一致，已停止并保留现场以便对账。".to_owned(),
-        );
+        return Err("保存后重读内容与已确认预览不一致，已停止并保留现场以便对账。".to_owned());
     }
     let archived = link_res.is_ok();
     let artifact = DialogueArtifactRef {

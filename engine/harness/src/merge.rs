@@ -72,7 +72,11 @@ pub fn plan_merge(base: &Path, agents: &[(String, PathBuf)]) -> MergePlan {
             if same(b, a) {
                 continue;
             }
-            let touch = if a.is_some() { Touch::Upsert } else { Touch::Delete };
+            let touch = if a.is_some() {
+                Touch::Upsert
+            } else {
+                Touch::Delete
+            };
             by_path
                 .entry(path)
                 .or_default()
@@ -83,10 +87,7 @@ pub fn plan_merge(base: &Path, agents: &[(String, PathBuf)]) -> MergePlan {
     let mut decisions = Vec::new();
     for (path, hits) in &by_path {
         if hits.len() >= 2 {
-            conflicts.push((
-                path.clone(),
-                hits.iter().map(|(n, _)| n.clone()).collect(),
-            ));
+            conflicts.push((path.clone(), hits.iter().map(|(n, _)| n.clone()).collect()));
         } else {
             let (agent, touch) = &hits[0];
             decisions.push(FileDecision {
@@ -126,7 +127,8 @@ fn copy_file(src: &Path, dst: &Path) -> Result<(), String> {
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::copy(src, dst).map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
+    std::fs::copy(src, dst)
+        .map_err(|e| format!("copy {} -> {}: {e}", src.display(), dst.display()))?;
     Ok(())
 }
 
@@ -217,7 +219,11 @@ mod tests {
                 if deletes.contains(&p.as_str()) {
                     continue;
                 }
-                write(&dir, p, &std::fs::read_to_string(base.join(p)).unwrap_or_default());
+                write(
+                    &dir,
+                    p,
+                    &std::fs::read_to_string(base.join(p)).unwrap_or_default(),
+                );
             }
             for (rel, content) in *upserts {
                 write(&dir, rel, content);
@@ -234,7 +240,10 @@ mod tests {
         write(&base, "shared.txt", "s");
         let ag = agents(
             &base,
-            &[("exec1", &[("a.txt", "a1")], &[]), ("exec2", &[("b.txt", "b")], &[])],
+            &[
+                ("exec1", &[("a.txt", "a1")], &[]),
+                ("exec2", &[("b.txt", "b")], &[]),
+            ],
         );
         let plan = plan_merge(&base, &ag);
         assert!(plan.ok, "{:?}", plan.conflicts);
@@ -245,7 +254,10 @@ mod tests {
         assert_eq!(rep["applied"], json!(2));
         assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "a1");
         assert_eq!(std::fs::read_to_string(dest.join("b.txt")).unwrap(), "b");
-        assert_eq!(std::fs::read_to_string(dest.join("shared.txt")).unwrap(), "s");
+        assert_eq!(
+            std::fs::read_to_string(dest.join("shared.txt")).unwrap(),
+            "s"
+        );
     }
 
     #[test]
@@ -254,7 +266,10 @@ mod tests {
         write(&base, "x.txt", "0");
         let ag = agents(
             &base,
-            &[("exec1", &[("x.txt", "1")], &[]), ("exec2", &[("x.txt", "2")], &[])],
+            &[
+                ("exec1", &[("x.txt", "1")], &[]),
+                ("exec2", &[("x.txt", "2")], &[]),
+            ],
         );
         let plan = plan_merge(&base, &ag);
         assert!(!plan.ok);
@@ -274,7 +289,10 @@ mod tests {
         let ag = agents(&base, &[("exec1", &[("a.txt", "a1")], &["gone.txt"])]);
         let plan = plan_merge(&base, &ag);
         assert!(plan.ok);
-        assert!(plan.decisions.iter().any(|d| d.path == "gone.txt" && d.delete));
+        assert!(plan
+            .decisions
+            .iter()
+            .any(|d| d.path == "gone.txt" && d.delete));
         let dest = base.parent().unwrap().join("merged");
         apply_merge(&base, &ag, &dest, &plan).unwrap();
         assert!(!dest.join("gone.txt").exists());
@@ -287,7 +305,10 @@ mod tests {
         write(&base, "x.txt", "0");
         let ag = agents(
             &base,
-            &[("exec1", &[("y.txt", "1")], &[]), ("exec2", &[("z.txt", "2")], &[])],
+            &[
+                ("exec1", &[("y.txt", "1")], &[]),
+                ("exec2", &[("z.txt", "2")], &[]),
+            ],
         );
         let p1 = plan_merge(&base, &ag).to_json();
         let p2 = plan_merge(&base, &ag).to_json();

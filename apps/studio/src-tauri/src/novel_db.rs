@@ -1,13 +1,13 @@
 //! 小说工作室 SQLite 持久化层（`<data_root>/saios/novels.db`）。
 //! 支持事务级原子保存、WAL 并发读写，以及从旧版 `novels.json` 的无损自动迁移。
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 use crate::saios_store::{
-    NovelAiStats, NovelBook, NovelChapter, NovelCharacterState, NovelCollabMember,
-    NovelForeshadow, NovelModelRouting, NovelRevision, NovelTimelineEvent, NovelWorldRule,
+    NovelAiStats, NovelBook, NovelChapter, NovelCharacterState, NovelCollabMember, NovelForeshadow,
+    NovelModelRouting, NovelRevision, NovelTimelineEvent, NovelWorldRule,
 };
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -115,14 +115,17 @@ fn write_book_in_tx(tx: &rusqlite::Transaction<'_>, book: &NovelBook) -> Result<
     )
     .map_err(|e| format!("写入 novel_books 失败：{e}"))?;
 
-    tx.execute("DELETE FROM novel_chapters WHERE book_id = ?1", params![book.id])
-        .map_err(|e| format!("清理旧章节记录失败：{e}"))?;
+    tx.execute(
+        "DELETE FROM novel_chapters WHERE book_id = ?1",
+        params![book.id],
+    )
+    .map_err(|e| format!("清理旧章节记录失败：{e}"))?;
 
     for (idx, ch) in book.chapters.iter().enumerate() {
         let beats_json = serde_json::to_string(&ch.scene_beats)
             .map_err(|e| format!("序列化剧情节拍失败：{e}"))?;
-        let revs_json = serde_json::to_string(&ch.revisions)
-            .map_err(|e| format!("序列化版本快照失败：{e}"))?;
+        let revs_json =
+            serde_json::to_string(&ch.revisions).map_err(|e| format!("序列化版本快照失败：{e}"))?;
         tx.execute(
             "INSERT INTO novel_chapters
              (id, book_id, sort_order, title, outline, content, words, updated_at, volume, status, pov, summary, scene_beats_json, revisions_json)
@@ -173,7 +176,15 @@ fn read_all_books(conn: &Connection) -> Result<Vec<NovelBook>, String> {
             let target_words: i64 = row.get(4)?;
             let updated_at: i64 = row.get(5)?;
             let meta_json: String = row.get(6)?;
-            Ok((id, title, genre, summary, target_words, updated_at, meta_json))
+            Ok((
+                id,
+                title,
+                genre,
+                summary,
+                target_words,
+                updated_at,
+                meta_json,
+            ))
         })
         .map_err(|e| format!("读取 novel_books 失败：{e}"))?;
 
@@ -198,7 +209,8 @@ fn read_all_books(conn: &Connection) -> Result<Vec<NovelBook>, String> {
                     status: crow.get(7)?,
                     pov: crow.get(8)?,
                     summary: crow.get(9)?,
-                    scene_beats: serde_json::from_str::<Vec<String>>(&beats_raw).unwrap_or_default(),
+                    scene_beats: serde_json::from_str::<Vec<String>>(&beats_raw)
+                        .unwrap_or_default(),
                     revisions: serde_json::from_str::<Vec<NovelRevision>>(&revs_raw)
                         .unwrap_or_default(),
                 })
@@ -269,7 +281,8 @@ pub fn ensure_and_list(
             [],
         )
         .map_err(|e| format!("标记 initialized 失败：{e}"))?;
-        tx.commit().map_err(|e| format!("提交初始化事务失败：{e}"))?;
+        tx.commit()
+            .map_err(|e| format!("提交初始化事务失败：{e}"))?;
     }
 
     read_all_books(&conn)
@@ -348,8 +361,11 @@ pub fn add_user_word(root: &Path, word: &str) -> Result<Vec<String>, String> {
 /// 删除一个高频词；返回最新词表。
 pub fn remove_user_word(root: &Path, word: &str) -> Result<Vec<String>, String> {
     let mut conn = open_db(root)?;
-    conn.execute("DELETE FROM novel_user_words WHERE word = ?1", params![word.trim()])
-        .map_err(|e| format!("删除高频词失败：{e}"))?;
+    conn.execute(
+        "DELETE FROM novel_user_words WHERE word = ?1",
+        params![word.trim()],
+    )
+    .map_err(|e| format!("删除高频词失败：{e}"))?;
     drop(conn);
     list_user_words(root)
 }

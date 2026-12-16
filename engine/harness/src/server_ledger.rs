@@ -131,7 +131,11 @@ fn state_fingerprint(dir: &Path) -> Option<u64> {
         .unwrap_or_default()
         .as_nanos() as u64;
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in mtime.to_le_bytes().into_iter().chain(meta.len().to_le_bytes()) {
+    for b in mtime
+        .to_le_bytes()
+        .into_iter()
+        .chain(meta.len().to_le_bytes())
+    {
         hash ^= b as u64;
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -151,10 +155,8 @@ pub(crate) fn rebuild_ledger_index(root: &Path) -> (LedgerIndex, usize, usize) {
     let had_index = previous.is_some();
     let prev_runs = previous.unwrap_or_default().runs;
     let prev_len = prev_runs.len();
-    let by_dir: std::collections::HashMap<String, LedgerRunEntry> = prev_runs
-        .into_iter()
-        .map(|e| (e.dir.clone(), e))
-        .collect();
+    let by_dir: std::collections::HashMap<String, LedgerRunEntry> =
+        prev_runs.into_iter().map(|e| (e.dir.clone(), e)).collect();
     let mut changed = 0usize;
     let mut reused = 0usize;
     let mut current: Vec<LedgerRunEntry> = Vec::new();

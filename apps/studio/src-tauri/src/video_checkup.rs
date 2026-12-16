@@ -2105,7 +2105,8 @@ mod tests {
         assert_eq!(res["segmentCount"].as_u64(), Some(1));
         let job_path = PathBuf::from(res["jobPath"].as_str().unwrap());
         assert!(job_path.is_file());
-        let parsed: Value = serde_json::from_str(&std::fs::read_to_string(&job_path).unwrap()).unwrap();
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&job_path).unwrap()).unwrap();
         assert_eq!(parsed["format"], "yuncai-redraw-job/v1");
         assert_eq!(parsed["segments"].as_array().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&root);

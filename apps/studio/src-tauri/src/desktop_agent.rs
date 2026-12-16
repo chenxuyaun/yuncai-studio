@@ -69,8 +69,10 @@ pub fn capture_norm_to_virtual_norm(
 ) -> (f64, f64) {
     let vw = virtual_rect.width.max(1) as f64;
     let vh = virtual_rect.height.max(1) as f64;
-    let px = (capture_rect.left as f64) + (x_norm.clamp(0.0, 1000.0) / 1000.0) * (capture_rect.width.max(1) as f64);
-    let py = (capture_rect.top as f64) + (y_norm.clamp(0.0, 1000.0) / 1000.0) * (capture_rect.height.max(1) as f64);
+    let px = (capture_rect.left as f64)
+        + (x_norm.clamp(0.0, 1000.0) / 1000.0) * (capture_rect.width.max(1) as f64);
+    let py = (capture_rect.top as f64)
+        + (y_norm.clamp(0.0, 1000.0) / 1000.0) * (capture_rect.height.max(1) as f64);
     let gx = ((px - (virtual_rect.left as f64)) / vw * 1000.0).clamp(0.0, 1000.0);
     let gy = ((py - (virtual_rect.top as f64)) / vh * 1000.0).clamp(0.0, 1000.0);
     (gx, gy)
@@ -242,8 +244,8 @@ pub fn draw_uia_som_boxes(img: &mut image::RgbImage, elements: &[DesktopUiaEleme
 #[cfg(target_os = "windows")]
 mod win_impl {
     use super::{
-        draw_coord_grid, draw_uia_som_boxes, norm1000_to_abs_u16, DesktopRect,
-        DesktopScreenshotResult, DesktopUiaElement, DesktopWindowInfo,
+        DesktopRect, DesktopScreenshotResult, DesktopUiaElement, DesktopWindowInfo,
+        draw_coord_grid, draw_uia_som_boxes, norm1000_to_abs_u16,
     };
     use base64::Engine as _;
     use std::collections::VecDeque;
@@ -252,41 +254,42 @@ mod win_impl {
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::HWND as WinHwnd;
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
     };
     use windows::Win32::UI::Accessibility::{
         CUIAutomation, IUIAutomation, IUIAutomationElement, UIA_ButtonControlTypeId,
-        UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_CONTROLTYPE_ID,
+        UIA_CONTROLTYPE_ID, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
         UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_HyperlinkControlTypeId,
         UIA_ListItemControlTypeId, UIA_MenuItemControlTypeId, UIA_RadioButtonControlTypeId,
         UIA_TabItemControlTypeId, UIA_TreeItemControlTypeId,
     };
-    use windows_sys::core::BOOL;
     use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, POINT, RECT};
     use windows_sys::Win32::Graphics::Gdi::{
-        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
-        GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-        SRCCOPY,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
+        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SRCCOPY, SelectObject,
     };
     use windows_sys::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
-    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows_sys::Win32::System::Memory::{
+        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+    };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
+        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
         KEYEVENTF_UNICODE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
         MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK,
-        MOUSEEVENTF_WHEEL, MOUSEINPUT, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE,
-        VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT,
-        VK_SPACE, VK_TAB, VK_UP,
+        MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END,
+        VK_ESCAPE, VK_HOME, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT,
+        VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
         GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsIconic, IsWindowVisible,
-        SetForegroundWindow, SetWindowPos, ShowWindow, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
-        SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE,
-        SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, SW_SHOW,
+        SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN, SW_RESTORE, SW_SHOW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+        SetForegroundWindow, SetWindowPos, ShowWindow,
     };
+    use windows_sys::core::BOOL;
 
     const CAPTUREBLT: u32 = 0x4000_0000;
 
@@ -318,7 +321,8 @@ mod win_impl {
                 let hit_virtual_corner = pt.x <= vx + 4 && pt.y <= vy + 4;
                 if hit_primary_corner || hit_virtual_corner {
                     return Err(
-                        "EMERGENCY_STOP: 检测到鼠标移至屏幕左上角急停区，已立即中止桌面接管。".to_owned(),
+                        "EMERGENCY_STOP: 检测到鼠标移至屏幕左上角急停区，已立即中止桌面接管。"
+                            .to_owned(),
                     );
                 }
             }
@@ -418,7 +422,12 @@ mod win_impl {
                 let visible = IsWindowVisible(hwnd) != 0;
                 let iconic = IsIconic(hwnd) != 0;
                 if visible && !iconic {
-                    let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    let mut rect = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
                     if GetWindowRect(hwnd, &mut rect) != 0 {
                         let w = rect.right - rect.left;
                         let h = rect.bottom - rect.top;
@@ -474,8 +483,9 @@ mod win_impl {
     ) -> Result<String, String> {
         check_corner_failsafe()?;
         let (hwnd, title) = match title_query.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(q) => find_window_by_query(q)
-                .ok_or_else(|| format!("未找到标题包含「{q}」的窗口"))?,
+            Some(q) => {
+                find_window_by_query(q).ok_or_else(|| format!("未找到标题包含「{q}」的窗口"))?
+            }
             None => {
                 let fg = unsafe { GetForegroundWindow() };
                 if fg.is_null() {
@@ -544,11 +554,9 @@ mod win_impl {
         }
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-            let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(
-                &CUIAutomation,
-                None,
-                CLSCTX_INPROC_SERVER,
-            ) else {
+            let Ok(uia) =
+                CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            else {
                 return Vec::new();
             };
             let Ok(root) = uia.ElementFromHandle(WinHwnd(hwnd)) else {
@@ -576,8 +584,12 @@ mod win_impl {
                 if depth > 0 {
                     if let Ok(ct) = el.CurrentControlType() {
                         if let Some(label) = uia_control_type_label(ct) {
-                            let enabled = el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true);
-                            let offscreen = el.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(false);
+                            let enabled =
+                                el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true);
+                            let offscreen = el
+                                .CurrentIsOffscreen()
+                                .map(|b| b.as_bool())
+                                .unwrap_or(false);
                             if enabled && !offscreen {
                                 if let Ok(r) = el.CurrentBoundingRectangle() {
                                     let bw = r.right - r.left;
@@ -595,9 +607,9 @@ mod win_impl {
                                         && area < max_area
                                         && in_capture
                                     {
-                                        let dup = centers
-                                            .iter()
-                                            .any(|(px, py)| (px - cx).abs() <= 6 && (py - cy).abs() <= 6);
+                                        let dup = centers.iter().any(|(px, py)| {
+                                            (px - cx).abs() <= 6 && (py - cy).abs() <= 6
+                                        });
                                         if !dup {
                                             let raw_name = el
                                                 .CurrentName()
@@ -614,22 +626,26 @@ mod win_impl {
                                                 / (capture_rect.width as f64)
                                                 * 1000.0)
                                                 .round()
-                                                .clamp(0.0, 1000.0) as i32;
+                                                .clamp(0.0, 1000.0)
+                                                as i32;
                                             let y_norm = (((cy - capture_rect.top) as f64)
                                                 / (capture_rect.height as f64)
                                                 * 1000.0)
                                                 .round()
-                                                .clamp(0.0, 1000.0) as i32;
+                                                .clamp(0.0, 1000.0)
+                                                as i32;
                                             let width_norm = ((bw as f64)
                                                 / (capture_rect.width as f64)
                                                 * 1000.0)
                                                 .round()
-                                                .clamp(1.0, 1000.0) as i32;
+                                                .clamp(1.0, 1000.0)
+                                                as i32;
                                             let height_norm = ((bh as f64)
                                                 / (capture_rect.height as f64)
                                                 * 1000.0)
                                                 .round()
-                                                .clamp(1.0, 1000.0) as i32;
+                                                .clamp(1.0, 1000.0)
+                                                as i32;
                                             let global_x_norm = (((cx - virtual_rect.left) as f64)
                                                 / (virtual_rect.width.max(1) as f64)
                                                 * 1000.0)
@@ -809,17 +825,20 @@ mod win_impl {
             Vec::new()
         };
 
-        let mut rgb = Vec::with_capacity((capture_rect.width as usize) * (capture_rect.height as usize) * 3);
+        let mut rgb =
+            Vec::with_capacity((capture_rect.width as usize) * (capture_rect.height as usize) * 3);
         for chunk in bgra.chunks_exact(4) {
             rgb.push(chunk[2]);
             rgb.push(chunk[1]);
             rgb.push(chunk[0]);
         }
-        let img = image::RgbImage::from_raw(capture_rect.width as u32, capture_rect.height as u32, rgb)
-            .ok_or_else(|| "构造截屏 RGB 缓冲区失败".to_owned())?;
+        let img =
+            image::RgbImage::from_raw(capture_rect.width as u32, capture_rect.height as u32, rgb)
+                .ok_or_else(|| "构造截屏 RGB 缓冲区失败".to_owned())?;
         let dyn_img = image::DynamicImage::ImageRgb8(img);
         let resized = if (capture_rect.width as u32) > max_width {
-            let target_h = ((capture_rect.height as u64) * (max_width as u64) / (capture_rect.width as u64))
+            let target_h = ((capture_rect.height as u64) * (max_width as u64)
+                / (capture_rect.width as u64))
                 .max(1) as u32;
             dyn_img.resize(max_width, target_h, image::imageops::FilterType::Triangle)
         } else {
@@ -864,7 +883,9 @@ mod win_impl {
             )
         };
         if sent == 0 {
-            return Err("Win32 SendInput 发送失败（可能目标窗口为管理员权限或 UAC 隔离）".to_owned());
+            return Err(
+                "Win32 SendInput 发送失败（可能目标窗口为管理员权限或 UAC 隔离）".to_owned(),
+            );
         }
         Ok(())
     }
@@ -1028,10 +1049,7 @@ mod win_impl {
 
     pub fn press_hotkey(keys: &[String]) -> Result<(), String> {
         check_corner_failsafe()?;
-        let vks: Vec<u16> = keys
-            .iter()
-            .filter_map(|k| key_name_to_vk(k))
-            .collect();
+        let vks: Vec<u16> = keys.iter().filter_map(|k| key_name_to_vk(k)).collect();
         if vks.is_empty() {
             return Err("未识别到有效的快捷键名称".to_owned());
         }
@@ -1067,12 +1085,7 @@ mod win_impl {
         send_inputs(&inputs)
     }
 
-    pub fn drag_norm(
-        from_x: f64,
-        from_y: f64,
-        to_x: f64,
-        to_y: f64,
-    ) -> Result<(), String> {
+    pub fn drag_norm(from_x: f64, from_y: f64, to_x: f64, to_y: f64) -> Result<(), String> {
         check_corner_failsafe()?;
         let abs_flags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
         let sx = norm1000_to_abs_u16(from_x);
@@ -1209,9 +1222,11 @@ pub async fn desktop_click(
     {
         let btn = button.unwrap_or_else(|| "left".to_owned());
         let dbl = double_click.unwrap_or(false);
-        tauri::async_runtime::spawn_blocking(move || win_impl::click_norm(x_norm, y_norm, &btn, dbl))
-            .await
-            .map_err(|e| format!("桌面点击线程失败：{e}"))??;
+        tauri::async_runtime::spawn_blocking(move || {
+            win_impl::click_norm(x_norm, y_norm, &btn, dbl)
+        })
+        .await
+        .map_err(|e| format!("桌面点击线程失败：{e}"))??;
         Ok(serde_json::json!({ "ok": true, "xNorm": x_norm, "yNorm": y_norm }))
     }
     #[cfg(not(target_os = "windows"))]
@@ -1229,9 +1244,10 @@ pub async fn desktop_type(
     #[cfg(target_os = "windows")]
     {
         let enter = press_enter.unwrap_or(false);
-        let chars = tauri::async_runtime::spawn_blocking(move || win_impl::type_unicode(&text, enter))
-            .await
-            .map_err(|e| format!("桌面输入线程失败：{e}"))??;
+        let chars =
+            tauri::async_runtime::spawn_blocking(move || win_impl::type_unicode(&text, enter))
+                .await
+                .map_err(|e| format!("桌面输入线程失败：{e}"))??;
         Ok(serde_json::json!({ "ok": true, "chars": chars }))
     }
     #[cfg(not(target_os = "windows"))]
@@ -1265,9 +1281,11 @@ pub async fn desktop_scroll(
 ) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
-        tauri::async_runtime::spawn_blocking(move || win_impl::scroll_norm(x_norm, y_norm, delta_y))
-            .await
-            .map_err(|e| format!("桌面滚动线程失败：{e}"))??;
+        tauri::async_runtime::spawn_blocking(move || {
+            win_impl::scroll_norm(x_norm, y_norm, delta_y)
+        })
+        .await
+        .map_err(|e| format!("桌面滚动线程失败：{e}"))??;
         Ok(serde_json::json!({ "ok": true }))
     }
     #[cfg(not(target_os = "windows"))]
@@ -1286,9 +1304,11 @@ pub async fn desktop_drag(
 ) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
-        tauri::async_runtime::spawn_blocking(move || win_impl::drag_norm(from_x, from_y, to_x, to_y))
-            .await
-            .map_err(|e| format!("桌面拖拽线程失败：{e}"))??;
+        tauri::async_runtime::spawn_blocking(move || {
+            win_impl::drag_norm(from_x, from_y, to_x, to_y)
+        })
+        .await
+        .map_err(|e| format!("桌面拖拽线程失败：{e}"))??;
         Ok(serde_json::json!({ "ok": true }))
     }
     #[cfg(not(target_os = "windows"))]
@@ -1306,9 +1326,10 @@ pub async fn desktop_paste(
     #[cfg(target_os = "windows")]
     {
         let enter = press_enter.unwrap_or(false);
-        let chars = tauri::async_runtime::spawn_blocking(move || win_impl::paste_unicode(&text, enter))
-            .await
-            .map_err(|e| format!("剪贴板粘贴线程失败：{e}"))??;
+        let chars =
+            tauri::async_runtime::spawn_blocking(move || win_impl::paste_unicode(&text, enter))
+                .await
+                .map_err(|e| format!("剪贴板粘贴线程失败：{e}"))??;
         Ok(serde_json::json!({ "ok": true, "chars": chars }))
     }
     #[cfg(not(target_os = "windows"))]

@@ -13,17 +13,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::dialogue_media::{
     looks_like_direct_image_draw, looks_like_pure_question_or_discussion, looks_like_video_domain,
     new_msg_id,
 };
-use crate::dsh_bridge::{chat_complete_v2_blocking, saios_dir, ChatMessageInput};
+use crate::dsh_bridge::{ChatMessageInput, chat_complete_v2_blocking, saios_dir};
 use crate::saios_store::{
-    load_novels_books, new_id, novel_ai_assist, novel_save, now_secs, update_dialogue_store,
     DialogueMessage, DialogueNovelTarget, NovelBook, NovelChapter, NovelCharacterState,
-    NovelRevision, NovelWorldRule,
+    NovelRevision, NovelWorldRule, load_novels_books, new_id, novel_ai_assist, novel_save,
+    now_secs, update_dialogue_store,
 };
 
 // ── 模板库持久化（saios/novel-templates.json） ─────────────────────────────
@@ -82,8 +82,8 @@ fn save_template_store(path: &Path, store: &NovelTemplateStore) -> Result<(), St
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建拆书模板目录失败：{e}"))?;
     }
-    let text = serde_json::to_string_pretty(store)
-        .map_err(|e| format!("序列化拆书模板库失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(store).map_err(|e| format!("序列化拆书模板库失败：{e}"))?;
     crate::write_text_atomic(path, &text).map_err(|e| format!("写入拆书模板库失败：{e}"))
 }
 
@@ -305,13 +305,49 @@ pub enum NovelChatIntent {
 
 fn looks_like_visual_only_edit(text: &str) -> bool {
     let visual_cues = [
-        "背景", "招牌", "灯光", "字体", "文字小", "文字大", "暖一点", "冷一点", "亮一点",
-        "暗一点", "暗些", "色调", "滤镜", "水印", "构图", "海报", "图片", "这张图", "第二张",
-        "第2张", "第一张", "第1张",
+        "背景",
+        "招牌",
+        "灯光",
+        "字体",
+        "文字小",
+        "文字大",
+        "暖一点",
+        "冷一点",
+        "亮一点",
+        "暗一点",
+        "暗些",
+        "色调",
+        "滤镜",
+        "水印",
+        "构图",
+        "海报",
+        "图片",
+        "这张图",
+        "第二张",
+        "第2张",
+        "第一张",
+        "第1张",
     ];
     let novel_cues = [
-        "小说", "这一章", "本章", "下一章", "章节", "主角", "对白", "台词", "剧情", "大纲",
-        "细纲", "描写", "伏笔", "去ai味", "去 ai 味", "漫剧", "剧本", "拆书", "走向",
+        "小说",
+        "这一章",
+        "本章",
+        "下一章",
+        "章节",
+        "主角",
+        "对白",
+        "台词",
+        "剧情",
+        "大纲",
+        "细纲",
+        "描写",
+        "伏笔",
+        "去ai味",
+        "去 ai 味",
+        "漫剧",
+        "剧本",
+        "拆书",
+        "走向",
     ];
     let lower = text.to_lowercase();
     visual_cues.iter().any(|k| lower.contains(k)) && !novel_cues.iter().any(|k| lower.contains(k))
@@ -331,7 +367,14 @@ pub fn classify_novel_intent(
 
     // 1. 严格不抢视频/生图命令（漫剧剧本除外，它不属于图生视频）
     let mentions_comic_script = [
-        "漫剧剧本", "漫剧分镜", "转成剧本", "改成剧本", "改编成剧本", "拆成漫剧", "转剧本", "分镜剧本",
+        "漫剧剧本",
+        "漫剧分镜",
+        "转成剧本",
+        "改成剧本",
+        "改编成剧本",
+        "拆成漫剧",
+        "转剧本",
+        "分镜剧本",
     ]
     .iter()
     .any(|k| lower.contains(k));
@@ -341,7 +384,14 @@ pub fn classify_novel_intent(
     }
 
     // 2. 拆书 / 拆剧本（显式传 raw_text，或用户在对话框里粘贴了一段待拆文本）
-    let deconstruct_cues = ["拆书", "拆剧本", "拆解小说", "拆解剧本", "提取爆款骨架", "拆一下这篇"];
+    let deconstruct_cues = [
+        "拆书",
+        "拆剧本",
+        "拆解小说",
+        "拆解剧本",
+        "提取爆款骨架",
+        "拆一下这篇",
+    ];
     if deconstruct_cues.iter().any(|k| lower.contains(k)) {
         if has_raw_text || t.chars().count() >= 140 {
             return Some(NovelChatIntent::DeconstructText);
@@ -350,12 +400,29 @@ pub fn classify_novel_intent(
 
     // 3. 显式开新书意图（无需提前建项目/建书）
     let open_book_cues = [
-        "开一本", "写一本", "新建一本", "开新书", "开部小说", "写部小说", "写个小说",
-        "帮我开书", "开书：", "开书:", "创作一本", "构思一本",
+        "开一本",
+        "写一本",
+        "新建一本",
+        "开新书",
+        "开部小说",
+        "写部小说",
+        "写个小说",
+        "帮我开书",
+        "开书：",
+        "开书:",
+        "创作一本",
+        "构思一本",
     ];
-    let asking_how = ["怎么写", "如何写", "是什么", "有什么区别", "推荐几本", "有哪些"]
-        .iter()
-        .any(|k| lower.contains(k));
+    let asking_how = [
+        "怎么写",
+        "如何写",
+        "是什么",
+        "有什么区别",
+        "推荐几本",
+        "有哪些",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
     if !asking_how && open_book_cues.iter().any(|k| lower.contains(k)) {
         return Some(NovelChatIntent::OpenBook);
     }
@@ -372,8 +439,18 @@ pub fn classify_novel_intent(
 
     // 6. 三走向多分支续写
     let branch_cues = [
-        "三个走向", "3个走向", "三个后续", "3个后续", "三个剧情", "3个剧情", "三条走向",
-        "3条走向", "多分支", "给几个走向", "三个方向", "3个方向",
+        "三个走向",
+        "3个走向",
+        "三个后续",
+        "3个后续",
+        "三个剧情",
+        "3个剧情",
+        "三条走向",
+        "3条走向",
+        "多分支",
+        "给几个走向",
+        "三个方向",
+        "3个方向",
     ];
     if branch_cues.iter().any(|k| lower.contains(k)) {
         return Some(NovelChatIntent::ContinueBranches);
@@ -381,15 +458,30 @@ pub fn classify_novel_intent(
 
     // 7. 去 AI 味 / 精修润色
     let deslop_cues = [
-        "去ai味", "去 ai 味", "去掉ai味", "去掉 ai 味", "去一下ai味", "去味道",
-        "润色这一章", "润色本章", "这一章润色", "本章润色", "文风自然一点",
+        "去ai味",
+        "去 ai 味",
+        "去掉ai味",
+        "去掉 ai 味",
+        "去一下ai味",
+        "去味道",
+        "润色这一章",
+        "润色本章",
+        "这一章润色",
+        "本章润色",
+        "文风自然一点",
     ];
     if deslop_cues.iter().any(|k| lower.contains(k)) {
         return Some(NovelChatIntent::DeslopChapter);
     }
 
     // 8. 写下一章 / 写第 N 章
-    let next_chapter_cues = ["写下一章", "续写下一章", "开下一章", "进入下一章", "生成下一章"];
+    let next_chapter_cues = [
+        "写下一章",
+        "续写下一章",
+        "开下一章",
+        "进入下一章",
+        "生成下一章",
+    ];
     if next_chapter_cues.iter().any(|k| lower.contains(k))
         || ((t.contains("写第") || t.contains("生成第")) && t.contains('章'))
     {
@@ -403,11 +495,49 @@ pub fn classify_novel_intent(
 
     // 10. 激活书籍下的自然追改与续写指令
     let active_edit_cues = [
-        "这一章", "本章", "这章", "主角", "反派", "女主", "男主", "配角", "对白", "对话",
-        "台词", "描写", "紧张感", "冲突", "节奏", "文风", "续写", "接着写", "继续写", "改写",
-        "重写", "扩写", "精修", "伏笔", "悬念", "收尾", "开头", "动作戏", "心理描写",
-        "写狠", "写燃", "写冷", "写细腻", "写短", "再狠", "再燃", "更狠", "更紧凑", "更有张力",
-        "加一段", "删掉一段", "把结尾", "把开头",
+        "这一章",
+        "本章",
+        "这章",
+        "主角",
+        "反派",
+        "女主",
+        "男主",
+        "配角",
+        "对白",
+        "对话",
+        "台词",
+        "描写",
+        "紧张感",
+        "冲突",
+        "节奏",
+        "文风",
+        "续写",
+        "接着写",
+        "继续写",
+        "改写",
+        "重写",
+        "扩写",
+        "精修",
+        "伏笔",
+        "悬念",
+        "收尾",
+        "开头",
+        "动作戏",
+        "心理描写",
+        "写狠",
+        "写燃",
+        "写冷",
+        "写细腻",
+        "写短",
+        "再狠",
+        "再燃",
+        "更狠",
+        "更紧凑",
+        "更有张力",
+        "加一段",
+        "删掉一段",
+        "把结尾",
+        "把开头",
     ];
     if force_novel || active_edit_cues.iter().any(|k| lower.contains(k)) {
         return Some(NovelChatIntent::EditActiveChapter);
@@ -517,7 +647,11 @@ pub fn parse_storyboard_json(
         .and_then(|v| v.as_u64())
         .map(|n| n as u32)
         .filter(|&n| n > 0)
-        .unwrap_or(if total_secs > 0 { total_secs } else { default_target_secs });
+        .unwrap_or(if total_secs > 0 {
+            total_secs
+        } else {
+            default_target_secs
+        });
 
     NovelScriptStoryboard {
         book_id: book_id.to_owned(),
@@ -572,7 +706,11 @@ pub fn deconstruct_novel_text(
     let label = title
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(if kind == "script" { "未命名剧本拆解" } else { "未命名小说拆解" });
+        .unwrap_or(if kind == "script" {
+            "未命名剧本拆解"
+        } else {
+            "未命名小说拆解"
+        });
 
     let sys = "你是资深网文与漫剧结构拆解师。请只从『叙事结构、钩子机制、节奏曲线、人物原型关系、世界规则模式、章节节拍公式、文风指纹』维度对给定样本做抽象拆解，生成可复用的原创写作骨架模板。\n\
         【绝对合规红线】严禁照抄原文句子、严禁保留原文具体人名地名或特定桥段细节，所有输出必须是高度抽象的结构方法论与风格特征。\n\
@@ -581,14 +719,24 @@ pub fn deconstruct_novel_text(
 
     let user = format!(
         "样本名称：{label}\n样本类型：{}\n总字数约：{char_count}\n\n待拆解文本样本：\n{sampled}",
-        if kind == "script" { "剧本 / 短剧" } else { "小说" }
+        if kind == "script" {
+            "剧本 / 短剧"
+        } else {
+            "小说"
+        }
     );
 
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
-            ChatMessageInput { role: "user".to_owned(), content: user },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: user,
+            },
         ],
         None,
         model,
@@ -616,9 +764,25 @@ pub fn deconstruct_novel_text(
         id: new_id("ntpl"),
         name: str_field(&parsed, "name", &format!("{label} · 结构骨架")),
         source_kind: kind.to_owned(),
-        genre: str_field(&parsed, "genre", if kind == "script" { "短剧 / 漫剧" } else { "网文" }),
-        core_hook: str_field(&parsed, "coreHook", "开篇即抛出高危异常事件与主角反差底牌，三章内完成首次立威或局势翻转。"),
-        pacing_curve: str_field(&parsed, "pacingCurve", "开篇强悬念入场 → 中段压迫升级 → 尾声反转留钩子。"),
+        genre: str_field(
+            &parsed,
+            "genre",
+            if kind == "script" {
+                "短剧 / 漫剧"
+            } else {
+                "网文"
+            },
+        ),
+        core_hook: str_field(
+            &parsed,
+            "coreHook",
+            "开篇即抛出高危异常事件与主角反差底牌，三章内完成首次立威或局势翻转。",
+        ),
+        pacing_curve: str_field(
+            &parsed,
+            "pacingCurve",
+            "开篇强悬念入场 → 中段压迫升级 → 尾声反转留钩子。",
+        ),
         character_archetypes: str_vec_field(&parsed, "characterArchetypes"),
         world_rules_pattern: str_vec_field(&parsed, "worldRulesPattern"),
         chapter_beat_template: str_vec_field(&parsed, "chapterBeatTemplate"),
@@ -696,15 +860,29 @@ pub fn quick_opening(
 
     let user = format!(
         "用户选择的书名：{}\n灵感卡/核心创意：{}",
-        if clean_title.is_empty() { "（由你起一个有网文吸引力的原创书名）" } else { clean_title },
-        if inspire.is_empty() { clean_title } else { inspire },
+        if clean_title.is_empty() {
+            "（由你起一个有网文吸引力的原创书名）"
+        } else {
+            clean_title
+        },
+        if inspire.is_empty() {
+            clean_title
+        } else {
+            inspire
+        },
     );
 
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys },
-            ChatMessageInput { role: "user".to_owned(), content: user },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys,
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: user,
+            },
         ],
         None,
         model,
@@ -723,7 +901,8 @@ pub fn quick_opening(
         .and_then(|v| v.as_str())
         .unwrap_or("都市幻想")
         .to_owned();
-    let mut book = build_book_from_proposal_json(&parsed, &fallback_title, &fallback_genre, inspire);
+    let mut book =
+        build_book_from_proposal_json(&parsed, &fallback_title, &fallback_genre, inspire);
     // 把开篇正文塞进第一章：模板开书只给细纲，一键开篇直接给可读正文
     let opening = parsed
         .get("chapters")
@@ -785,15 +964,29 @@ pub fn create_book_from_template(
         {\"title\": \"原创书名\", \"genre\": \"题材\", \"summary\": \"120字全书核心梗概\", \"worldRules\": [{\"category\": \"规则\", \"title\": \"规则名\", \"content\": \"规则详情\"}], \"characters\": [{\"name\": \"角色名\", \"role\": \"身份\", \"desire\": \"核心欲望\", \"fear\": \"最大恐惧\", \"belief\": \"信念\", \"secret\": \"秘密\", \"currentState\": \"开局状态\", \"knowledgeBoundary\": \"开局不知道的真相\"}], \"styleRules\": [\"文风要求1\", \"文风要求2\"], \"chapters\": [{\"title\": \"第 1 章 标题\", \"pov\": \"主角名\", \"outline\": \"因果细纲\", \"sceneBeats\": [\"节拍1\", \"节拍2\", \"节拍3\"]}]}（至少规划 3 章）。";
     let user = format!(
         "参考结构骨架模板：\n{tpl_json}\n\n用户新书书名：{}\n用户新书核心创意：{}",
-        if clean_title.is_empty() { "（由你起一个有网文吸引力的原创书名）" } else { clean_title },
-        if clean_premise.is_empty() { clean_title } else { clean_premise }
+        if clean_title.is_empty() {
+            "（由你起一个有网文吸引力的原创书名）"
+        } else {
+            clean_title
+        },
+        if clean_premise.is_empty() {
+            clean_title
+        } else {
+            clean_premise
+        }
     );
 
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
-            ChatMessageInput { role: "user".to_owned(), content: user },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: user,
+            },
         ],
         None,
         model,
@@ -807,7 +1000,8 @@ pub fn create_book_from_template(
     } else {
         clean_title.to_owned()
     };
-    let mut book = build_book_from_proposal_json(&parsed, &fallback_title, &tpl.genre, clean_premise);
+    let mut book =
+        build_book_from_proposal_json(&parsed, &fallback_title, &tpl.genre, clean_premise);
     // 继承模板的文风指纹作为隐性文风记忆
     for s in &tpl.style_fingerprint {
         if !book.style_memory.iter().any(|m| m == s) {
@@ -871,7 +1065,9 @@ pub fn novel_chapter_to_script(
         .ok_or_else(|| "该小说还没有章节".to_owned())?;
 
     let target_secs = target_duration_secs.unwrap_or(30).clamp(10, 120);
-    let mut extra = format!("目标总时长约 {target_secs} 秒，单镜时长严格控制在 5 秒以内（最大不超过 10 秒），每个镜头必须输出高质量中文 imagePrompt 与 videoPrompt。");
+    let mut extra = format!(
+        "目标总时长约 {target_secs} 秒，单镜时长严格控制在 5 秒以内（最大不超过 10 秒），每个镜头必须输出高质量中文 imagePrompt 与 videoPrompt。"
+    );
     if let Some(hint) = style_hint.map(str::trim).filter(|s| !s.is_empty()) {
         extra.push_str(&format!(" 画面风格偏好：{hint}。"));
     }
@@ -1114,7 +1310,14 @@ pub fn set_active_novel_target(
 /// 若未命中，返回 `{ handled: false }` 交回普通对话/智能体流处理，绝不误抢。
 pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, String> {
     let user_text = args.content.trim();
-    if user_text.is_empty() && args.raw_text.as_deref().map(str::trim).unwrap_or("").is_empty() {
+    if user_text.is_empty()
+        && args
+            .raw_text
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or("")
+            .is_empty()
+    {
         return Ok(json!({ "handled": false }));
     }
 
@@ -1165,10 +1368,16 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
                 Some(&chosen_model),
             )?;
             let tpl = res.get("template").cloned().unwrap_or(Value::Null);
-            let tpl_name = tpl.get("name").and_then(|v| v.as_str()).unwrap_or("拆书骨架");
+            let tpl_name = tpl
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("拆书骨架");
             let user_display = if has_raw {
                 if user_text.is_empty() {
-                    format!("请帮我拆解参考文本「{}」的爆款结构骨架", args.source_title.as_deref().unwrap_or("上传文稿"))
+                    format!(
+                        "请帮我拆解参考文本「{}」的爆款结构骨架",
+                        args.source_title.as_deref().unwrap_or("上传文稿")
+                    )
                 } else {
                     user_text.to_owned()
                 }
@@ -1201,8 +1410,14 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
             let res = chat_complete_v2_blocking(
                 root,
                 &[
-                    ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
-                    ChatMessageInput { role: "user".to_owned(), content: user_text.to_owned() },
+                    ChatMessageInput {
+                        role: "system".to_owned(),
+                        content: sys.to_owned(),
+                    },
+                    ChatMessageInput {
+                        role: "user".to_owned(),
+                        content: user_text.to_owned(),
+                    },
                 ],
                 None,
                 Some(&chosen_model),
@@ -1226,11 +1441,23 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
                 })
             });
             // 补齐兜底标题/章节
-            if proposal.get("title").and_then(|v| v.as_str()).map(str::trim).unwrap_or("").is_empty() {
+            if proposal
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+            {
                 proposal["title"] = json!("未命名新书");
             }
-            let title = proposal["title"].as_str().unwrap_or("未命名新书").to_owned();
-            let genre = proposal.get("genre").and_then(|v| v.as_str()).unwrap_or("原创小说");
+            let title = proposal["title"]
+                .as_str()
+                .unwrap_or("未命名新书")
+                .to_owned();
+            let genre = proposal
+                .get("genre")
+                .and_then(|v| v.as_str())
+                .unwrap_or("原创小说");
             let card = json!({
                 "kind": "book_proposal",
                 "status": "pending",
@@ -1253,8 +1480,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
         }
 
         NovelChatIntent::ToScript => {
-            let target = active_target
-                .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+            let target = active_target.ok_or_else(|| {
+                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
+            })?;
             let res = novel_chapter_to_script(
                 root,
                 &target.book_id,
@@ -1290,8 +1518,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
         }
 
         NovelChatIntent::ContinueBranches => {
-            let target = active_target
-                .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+            let target = active_target.ok_or_else(|| {
+                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
+            })?;
             let (book, chapter) = resolve_active_book_chapter(root, &target)?;
             let res = novel_ai_assist(
                 root,
@@ -1325,7 +1554,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
                 &args.thread_id,
                 user_text,
                 &assistant_text,
-                res.get("model").and_then(|v| v.as_str()).unwrap_or(&chosen_model),
+                res.get("model")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&chosen_model),
                 "chat_novel",
                 card,
                 None,
@@ -1333,8 +1564,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
         }
 
         NovelChatIntent::WriteNextChapter => {
-            let target = active_target
-                .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+            let target = active_target.ok_or_else(|| {
+                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
+            })?;
             let books = load_novels_books(root);
             let mut book = books
                 .into_iter()
@@ -1424,7 +1656,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
                 &args.thread_id,
                 user_text,
                 &assistant_text,
-                res.get("model").and_then(|v| v.as_str()).unwrap_or(&chosen_model),
+                res.get("model")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&chosen_model),
                 "chat_novel",
                 card,
                 Some(new_target),
@@ -1432,8 +1666,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
         }
 
         NovelChatIntent::DeslopChapter | NovelChatIntent::EditActiveChapter => {
-            let target = active_target
-                .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+            let target = active_target.ok_or_else(|| {
+                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
+            })?;
             let (book, chapter) = resolve_active_book_chapter(root, &target)?;
             let is_deslop = intent == NovelChatIntent::DeslopChapter;
             let wants_append = !is_deslop
@@ -1500,7 +1735,9 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
                 &args.thread_id,
                 user_text,
                 &assistant_text,
-                res.get("model").and_then(|v| v.as_str()).unwrap_or(&chosen_model),
+                res.get("model")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&chosen_model),
                 "chat_novel",
                 card,
                 None,
@@ -1517,7 +1754,12 @@ fn resolve_active_book_chapter(
     let book = books
         .into_iter()
         .find(|b| b.id == target.book_id)
-        .ok_or_else(|| format!("当前对话关联的小说《{}》不存在或已被删除", target.book_title))?;
+        .ok_or_else(|| {
+            format!(
+                "当前对话关联的小说《{}》不存在或已被删除",
+                target.book_title
+            )
+        })?;
     let chapter = book
         .chapters
         .iter()
@@ -1552,15 +1794,13 @@ fn parse_branches_json(raw: &str) -> Vec<Value> {
         }
     }
     let clean = raw.trim();
-    vec![
-        json!({
-            "id": "b1",
-            "tag": "爽点推进",
-            "hook": "正面破局",
-            "summary": "顺接当前冲突直接推进高潮",
-            "prose": if clean.is_empty() { "（模型未返回正文，请重试）" } else { clean },
-        }),
-    ]
+    vec![json!({
+        "id": "b1",
+        "tag": "爽点推进",
+        "hook": "正面破局",
+        "summary": "顺接当前冲突直接推进高潮",
+        "prose": if clean.is_empty() { "（模型未返回正文，请重试）" } else { clean },
+    })]
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1662,12 +1902,7 @@ pub fn commit_dialogue_novel_action(
             let proposal = card_val
                 .get("proposal")
                 .ok_or_else(|| "开书方案缺少 proposal 数据".to_owned())?;
-            let mut book = build_book_from_proposal_json(
-                proposal,
-                "未命名新书",
-                "原创小说",
-                "",
-            );
+            let mut book = build_book_from_proposal_json(proposal, "未命名新书", "原创小说", "");
             let mut drafted_msg: Option<DialogueMessage> = None;
 
             if args.action == "create_book_and_draft_ch1" {
@@ -1806,7 +2041,10 @@ pub fn commit_dialogue_novel_action(
 
             // 强制建修订快照备份，保证作者随时可一键回滚
             if !chapter.content.trim().is_empty() {
-                let mode_tag = card_val.get("mode").and_then(|v| v.as_str()).unwrap_or("edit");
+                let mode_tag = card_val
+                    .get("mode")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("edit");
                 chapter.revisions.push(NovelRevision {
                     id: new_id("rev"),
                     label: format!("对话采纳前自动快照（{mode_tag}）"),
@@ -1882,7 +2120,10 @@ pub fn commit_dialogue_novel_action(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| "分支正文为空".to_owned())?;
-            let tag = branch.get("tag").and_then(|v| v.as_str()).unwrap_or(branch_id);
+            let tag = branch
+                .get("tag")
+                .and_then(|v| v.as_str())
+                .unwrap_or(branch_id);
 
             let books = load_novels_books(root);
             let mut book = books
@@ -1980,7 +2221,12 @@ mod tests {
     #[test]
     fn intent_classifier_routes_open_book_and_active_followups() {
         assert_eq!(
-            classify_novel_intent("帮我开一本赛博玄幻小说，主角是失忆修仙黑客", false, false, false),
+            classify_novel_intent(
+                "帮我开一本赛博玄幻小说，主角是失忆修仙黑客",
+                false,
+                false,
+                false
+            ),
             Some(NovelChatIntent::OpenBook)
         );
         assert_eq!(
@@ -2021,7 +2267,10 @@ mod tests {
         let raw = r#"{"title":"雨夜对峙","scenes":[{"sceneNo":1,"location":"天枢城小巷","timeOfDay":"暴雨夜","characters":["林澈"],"action":"拔刀对峙","dialogue":[{"speaker":"林澈","line":"把日志交出来","emotion":"冷峻"}],"cameraShot":"特写推进","durationSecs":25,"imagePrompt":"雨夜霓虹小巷","videoPrompt":"镜头推进"}]}"#;
         let sb = parse_storyboard_json(raw, "b1", "苍穹回响", "c1", "第 1 章", 30, vec![]);
         assert_eq!(sb.scenes.len(), 1);
-        assert_eq!(sb.scenes[0].duration_secs, 10, "单镜时长必须限制在 10 秒以内");
+        assert_eq!(
+            sb.scenes[0].duration_secs, 10,
+            "单镜时长必须限制在 10 秒以内"
+        );
         assert_eq!(sb.scenes[0].dialogue.len(), 1);
         assert_eq!(sb.scenes[0].image_prompt, "雨夜霓虹小巷");
     }

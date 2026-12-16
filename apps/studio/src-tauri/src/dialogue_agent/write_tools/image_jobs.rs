@@ -11,8 +11,7 @@ pub(super) fn apply_completed_image_results(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state =
-        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
+    let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
     let project_id = ticket
         .args_payload
         .get("projectId")
@@ -30,9 +29,7 @@ pub(super) fn apply_completed_image_results(
         .map(str::to_owned);
     let mut pending = pending_image_jobs(root, &project_id);
     if let Some(ref wk) = only_work {
-        pending.retain(|(_, b)| {
-            b.get("workKey").and_then(|v| v.as_str()) == Some(wk.as_str())
-        });
+        pending.retain(|(_, b)| b.get("workKey").and_then(|v| v.as_str()) == Some(wk.as_str()));
     }
     let completed: Vec<(String, Value)> = pending
         .into_iter()
@@ -44,9 +41,7 @@ pub(super) fn apply_completed_image_results(
         })
         .collect();
     if completed.is_empty() {
-        return Err(
-            "没有「已完成且待回填」的生图任务；可先说「生图任务好了吗」查状态".to_owned(),
-        );
+        return Err("没有「已完成且待回填」的生图任务；可先说「生图任务好了吗」查状态".to_owned());
     }
     let mut applied = 0usize;
     let mut failures: Vec<String> = Vec::new();
@@ -148,9 +143,8 @@ pub(super) fn submit_image_generation_task(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state = app.ok_or_else(|| {
-        "生图任务队列（AppState）未就绪，无法提交给后台 Worker".to_owned()
-    })?;
+    let app_state =
+        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交给后台 Worker".to_owned())?;
     // 幂等双保险：若当前 run_id 已绑定 external_job_id，严禁重复向付费队列下单
     {
         let rstore: DialogueRunStore = read_json_or(&runs_path(root));

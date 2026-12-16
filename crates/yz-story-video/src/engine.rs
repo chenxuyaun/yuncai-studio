@@ -80,8 +80,8 @@ pub fn load_shot(conn: &Connection, shot_id: &str) -> Result<ShotRecord, String>
         .map(serde_json::from_str)
         .transpose()
         .map_err(|e| format!("解析 compiled_prompts 失败：{e}"))?;
-    let lifecycle_state = ShotLifecycleState::parse(&row.12)
-        .ok_or_else(|| format!("非法 Shot 状态：{}", row.12))?;
+    let lifecycle_state =
+        ShotLifecycleState::parse(&row.12).ok_or_else(|| format!("非法 Shot 状态：{}", row.12))?;
 
     Ok(ShotRecord {
         shot_id: row.0,
@@ -148,8 +148,8 @@ pub fn load_take(conn: &Connection, take_id: &str) -> Result<TakeRecord, String>
         .map(serde_json::from_str)
         .transpose()
         .map_err(|e| format!("解析 observation_json 失败：{e}"))?;
-    let lifecycle_state = TakeLifecycleState::parse(&row.14)
-        .ok_or_else(|| format!("非法 Take 状态：{}", row.14))?;
+    let lifecycle_state =
+        TakeLifecycleState::parse(&row.14).ok_or_else(|| format!("非法 Take 状态：{}", row.14))?;
 
     Ok(TakeRecord {
         take_id: row.0,
@@ -249,7 +249,10 @@ pub struct NewTakeInput {
 }
 
 /// 阶段 1：`generated` —— 落盘新 Take 并在同事务发出 `take.generated.v1`。
-pub fn record_take_generated(db: &mut StoryVideoDb, input: NewTakeInput) -> Result<TakeRecord, String> {
+pub fn record_take_generated(
+    db: &mut StoryVideoDb,
+    input: NewTakeInput,
+) -> Result<TakeRecord, String> {
     let shot = load_shot(db.conn(), &input.shot_id)?;
     let tx = db
         .conn_mut()
@@ -329,7 +332,10 @@ pub fn record_take_observed(
     observation: MediaObservation,
 ) -> Result<TakeRecord, String> {
     let take = load_take(db.conn(), take_id)?;
-    if !take.lifecycle_state.can_transition_to(TakeLifecycleState::Observed) {
+    if !take
+        .lifecycle_state
+        .can_transition_to(TakeLifecycleState::Observed)
+    {
         return Err(format!(
             "非法状态跳转：Take {} 当前为 {}，无法进入 observed",
             take.take_id,
@@ -485,7 +491,10 @@ pub fn commit_shot_take(
     }
 
     // 状态机门禁：必须先走完 generated -> observed -> reviewed
-    if !take.lifecycle_state.can_transition_to(TakeLifecycleState::Committed) {
+    if !take
+        .lifecycle_state
+        .can_transition_to(TakeLifecycleState::Committed)
+    {
         return Err(CommitBarrierError {
             code: "PRD_COMMIT_BARRIER_BLOCKED".to_owned(),
             message: format!(
@@ -589,7 +598,9 @@ pub fn commit_shot_take(
     }
 
     // 屏障 3：证据屏障（Evidence Barrier）
-    if take.observation.is_none() || (take.jev_report_id.is_none() && human_override_reason.is_none()) {
+    if take.observation.is_none()
+        || (take.jev_report_id.is_none() && human_override_reason.is_none())
+    {
         return Err(CommitBarrierError {
             code: "PRD_COMMIT_BARRIER_BLOCKED".to_owned(),
             message: format!(
@@ -763,7 +774,8 @@ pub fn activate_asset_version(
         }),
     )?;
 
-    tx.commit().map_err(|e| format!("提交资产版本切换事务失败：{e}"))?;
+    tx.commit()
+        .map_err(|e| format!("提交资产版本切换事务失败：{e}"))?;
     Ok(event_id)
 }
 
@@ -849,7 +861,8 @@ pub fn upsert_asset_story_state(
     )
     .map_err(|e| format!("写入资产时间态失败：{e}"))?;
 
-    tx.commit().map_err(|e| format!("提交资产时间态事务失败：{e}"))?;
+    tx.commit()
+        .map_err(|e| format!("提交资产时间态事务失败：{e}"))?;
     Ok((state_id, event_id))
 }
 
@@ -908,7 +921,11 @@ pub fn rollback_shot_commit(db: &mut StoryVideoDb, shot_id: &str) -> Result<Stri
         "UPDATE asset_story_states SET valid_to_day = NULL, valid_to_order = NULL
          WHERE story_id = ?1 AND commit_status = 'committed'
            AND valid_to_day = ?2 AND valid_to_order = ?3",
-        params![shot.story_id, shot.story_clock.day_index, shot.story_clock.order_index],
+        params![
+            shot.story_id,
+            shot.story_clock.day_index,
+            shot.story_clock.order_index
+        ],
     )
     .map_err(|e| e.to_string())?;
 
@@ -951,7 +968,8 @@ pub fn rollback_shot_commit(db: &mut StoryVideoDb, shot_id: &str) -> Result<Stri
         }),
     )?;
 
-    tx.commit().map_err(|e| format!("提交镜头回滚事务失败：{e}"))?;
+    tx.commit()
+        .map_err(|e| format!("提交镜头回滚事务失败：{e}"))?;
     Ok(event_id)
 }
 
@@ -1037,7 +1055,8 @@ pub fn dispatch_outbox(db: &mut StoryVideoDb) -> Result<OutboxDispatchSummary, S
                         ],
                     )
                     .map_err(|e| format!("写入 hook_executions 成功记录失败：{e}"))?;
-                    tx.commit().map_err(|e| format!("提交 Hook 事务失败：{e}"))?;
+                    tx.commit()
+                        .map_err(|e| format!("提交 Hook 事务失败：{e}"))?;
                     summary.hooks_executed += 1;
                 }
                 Err(err_msg) => {
@@ -1137,7 +1156,10 @@ fn run_builtin_hook(
                 .get("shotId")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let day_index = payload.get("dayIndex").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
+            let day_index = payload
+                .get("dayIndex")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1) as i32;
             let clock_order = payload
                 .get("clockOrder")
                 .and_then(|v| v.as_i64())
@@ -1162,10 +1184,7 @@ fn run_builtin_hook(
                     .get("predicate")
                     .and_then(|v| v.as_str())
                     .unwrap_or("state");
-                let to_value = delta
-                    .get("toValue")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
+                let to_value = delta.get("toValue").and_then(|v| v.as_str()).unwrap_or("");
 
                 // 拉取当前资产活跃版本及上一个状态 JSON 做字段级合并
                 let active_ver: Option<String> = tx
@@ -1244,7 +1263,10 @@ fn run_builtin_hook(
                 .get("shotId")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
-            let day_index = payload.get("dayIndex").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
+            let day_index = payload
+                .get("dayIndex")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(1) as i32;
             let clock_order = payload
                 .get("clockOrder")
                 .and_then(|v| v.as_i64())
@@ -1333,8 +1355,10 @@ fn run_builtin_hook(
             let mut affected_shots: Vec<String> = Vec::new();
             let mut min_clock_filter: Option<(i32, i32)> = None;
 
-            let reason = if let Some(rolled_shot_id) =
-                payload.get("shotId").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+            let reason = if let Some(rolled_shot_id) = payload
+                .get("shotId")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
             {
                 let ord = payload
                     .get("episodeShotOrder")
@@ -1350,13 +1374,27 @@ fn run_builtin_hook(
                     }
                 }
                 format!("前序镜头 #{ord}（{rolled_shot_id}）已撤回提交")
-            } else if let Some(state_id) =
-                payload.get("stateId").and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+            } else if let Some(state_id) = payload
+                .get("stateId")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
             {
-                let asset_id = payload.get("assetId").and_then(|v| v.as_str()).unwrap_or_default();
-                let asset_name = payload.get("assetName").and_then(|v| v.as_str()).unwrap_or(asset_id);
-                let day = payload.get("dayIndex").and_then(|v| v.as_i64()).unwrap_or(1) as i32;
-                let order = payload.get("clockOrder").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+                let asset_id = payload
+                    .get("assetId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let asset_name = payload
+                    .get("assetName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(asset_id);
+                let day = payload
+                    .get("dayIndex")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(1) as i32;
+                let order = payload
+                    .get("clockOrder")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0) as i32;
                 min_clock_filter = Some((day, order));
                 queue.push_back(("asset".to_owned(), asset_id.to_owned()));
                 visited.insert(("asset".to_owned(), asset_id.to_owned()));
@@ -1364,9 +1402,18 @@ fn run_builtin_hook(
                 visited.insert(("asset_state".to_owned(), state_id.to_owned()));
                 format!("资产「{asset_name}」在 D{day}·#{order} 的剧情时间态已变更")
             } else {
-                let asset_id = payload.get("assetId").and_then(|v| v.as_str()).unwrap_or_default();
-                let asset_name = payload.get("assetName").and_then(|v| v.as_str()).unwrap_or(asset_id);
-                let version_no = payload.get("versionNo").and_then(|v| v.as_i64()).unwrap_or(0);
+                let asset_id = payload
+                    .get("assetId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let asset_name = payload
+                    .get("assetName")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(asset_id);
+                let version_no = payload
+                    .get("versionNo")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
                 queue.push_back(("asset".to_owned(), asset_id.to_owned()));
                 visited.insert(("asset".to_owned(), asset_id.to_owned()));
                 format!("资产「{asset_name}」已更新至 v{version_no}")
@@ -1516,7 +1563,10 @@ pub fn reconcile_on_startup(db: &mut StoryVideoDb) -> Result<(usize, Vec<String>
 }
 
 /// 读取最新已冻结的 `ReferencePackRecord`。
-pub fn load_reference_pack(conn: &Connection, pack_id: &str) -> Result<ReferencePackRecord, String> {
+pub fn load_reference_pack(
+    conn: &Connection,
+    pack_id: &str,
+) -> Result<ReferencePackRecord, String> {
     let row = conn
         .query_row(
             "SELECT pack_id, shot_id, stage, target_provider_id, target_model_id,

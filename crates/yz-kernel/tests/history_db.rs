@@ -3,10 +3,8 @@ use std::path::PathBuf;
 use yz_kernel::{HistoryDb, HistoryEntry, ImageOperation};
 
 fn temp_db_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "yz-kernel-test-{}",
-        uuid::Uuid::new_v4().simple()
-    ));
+    let dir =
+        std::env::temp_dir().join(format!("yz-kernel-test-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

@@ -52,7 +52,9 @@ fn stream_events(stream: &mut TcpStream, dir: &Path) {
             "seq": 0, "time": "", "type": "harness/log-window",
             "data": {"omitted": omitted}
         });
-        if stream.write_all(sse_data_frame(&control.to_string()).as_bytes()).is_err()
+        if stream
+            .write_all(sse_data_frame(&control.to_string()).as_bytes())
+            .is_err()
             || stream.flush().is_err()
         {
             return;
@@ -223,9 +225,11 @@ fn serve_max_conns() -> usize {
 /// 默认不设 —— 监听器只绑回环，本机的其他用户进程仍可能连上，这是它唯一暴露面。
 fn serve_token_ok(headers: &str) -> bool {
     match std::env::var("YC_HARNESS_TOKEN") {
-        Ok(expected) if !expected.trim().is_empty() => headers
-            .lines()
-            .any(|l| l.to_ascii_lowercase().strip_prefix("x-harness-token:").is_some_and(|v| v.trim() == expected.trim())),
+        Ok(expected) if !expected.trim().is_empty() => headers.lines().any(|l| {
+            l.to_ascii_lowercase()
+                .strip_prefix("x-harness-token:")
+                .is_some_and(|v| v.trim() == expected.trim())
+        }),
         _ => true,
     }
 }
@@ -384,7 +388,8 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
 
     match (method, path) {
         ("GET", "/api/health") => {
-            let body = json!({"ok": true, "service": "harness-rs", "version": env!("CARGO_PKG_VERSION")});
+            let body =
+                json!({"ok": true, "service": "harness-rs", "version": env!("CARGO_PKG_VERSION")});
             respond(&mut stream, 200, &body.to_string());
         }
         ("GET", "/api/runs") => {
@@ -407,7 +412,11 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
         ("POST", "/api/benchmarks/import-arc") => {
             let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
             let Some(path) = req.get("path").and_then(|v| v.as_str()) else {
-                respond(&mut stream, 400, &json!({"error": "missing path"}).to_string());
+                respond(
+                    &mut stream,
+                    400,
+                    &json!({"error": "missing path"}).to_string(),
+                );
                 return;
             };
             let suite = req.get("suite").and_then(|v| v.as_str());
@@ -427,7 +436,11 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
         ("POST", "/api/benchmarks/import-arc-dir") => {
             let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
             let Some(dir) = req.get("dir").and_then(|v| v.as_str()) else {
-                respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string());
+                respond(
+                    &mut stream,
+                    400,
+                    &json!({"error": "missing dir"}).to_string(),
+                );
                 return;
             };
             let prefix = req
@@ -447,12 +460,10 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
                 ),
             }
         }
-        ("POST", "/api/scorecard/snapshot") => {
-            match snapshot_scorecard(&cfg.runs_root, &body) {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-            }
-        }
+        ("POST", "/api/scorecard/snapshot") => match snapshot_scorecard(&cfg.runs_root, &body) {
+            Ok(v) => respond(&mut stream, 200, &v.to_string()),
+            Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
+        },
         ("GET", "/api/scorecard/history") => {
             let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
             let limit = query_param(query, "limit")
@@ -469,8 +480,11 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
             let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
             let format = query_param(query, "format").unwrap_or_default();
             if format == "json" {
-                let body =
-                    evaluation_report_json(&cfg.runs_root, label.as_deref(), cfg.benchmarks_dir.as_deref());
+                let body = evaluation_report_json(
+                    &cfg.runs_root,
+                    label.as_deref(),
+                    cfg.benchmarks_dir.as_deref(),
+                );
                 respond(&mut stream, 200, &body.to_string());
             } else if format == "csv" {
                 let body = evaluation_report_csv(&cfg.runs_root, label.as_deref());
@@ -497,18 +511,30 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
         }
         ("GET", "/api/events") => match query_param(query, "dir") {
             Some(dir) => stream_events(&mut stream, Path::new(&dir)),
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
+            None => respond(
+                &mut stream,
+                400,
+                &json!({"error": "missing dir"}).to_string(),
+            ),
         },
         ("GET", "/api/run") => match query_param(query, "dir") {
             Some(dir) => match run_detail(Path::new(&dir)) {
                 Ok(v) => respond(&mut stream, 200, &v.to_string()),
                 Err(e) => respond(&mut stream, 404, &json!({"error": e}).to_string()),
             },
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
+            None => respond(
+                &mut stream,
+                400,
+                &json!({"error": "missing dir"}).to_string(),
+            ),
         },
         ("GET", "/api/memory") => match memory_path() {
             Some(path) => respond(&mut stream, 200, &memory_info(&path).to_string()),
-            None => respond(&mut stream, 400, &json!({"error": "no memory path"}).to_string()),
+            None => respond(
+                &mut stream,
+                400,
+                &json!({"error": "no memory path"}).to_string(),
+            ),
         },
         ("POST", "/api/memory") => {
             let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
@@ -518,19 +544,35 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
                     Ok(info) => respond(&mut stream, 200, &info.to_string()),
                     Err(e) => respond(&mut stream, 500, &json!({"error": e}).to_string()),
                 },
-                None => respond(&mut stream, 400, &json!({"error": "no memory path"}).to_string()),
+                None => respond(
+                    &mut stream,
+                    400,
+                    &json!({"error": "no memory path"}).to_string(),
+                ),
             }
         }
         ("DELETE", "/api/memory") => match memory_path() {
             Some(path) => {
                 let _ = std::fs::remove_file(&path);
-                respond(&mut stream, 200, &json!({"exists": false, "path": path.display().to_string()}).to_string());
+                respond(
+                    &mut stream,
+                    200,
+                    &json!({"exists": false, "path": path.display().to_string()}).to_string(),
+                );
             }
-            None => respond(&mut stream, 400, &json!({"error": "no memory path"}).to_string()),
+            None => respond(
+                &mut stream,
+                400,
+                &json!({"error": "no memory path"}).to_string(),
+            ),
         },
         ("GET", "/api/checkpoints") => match query_param(query, "dir") {
             Some(dir) => respond(&mut stream, 200, &checkpoints(Path::new(&dir)).to_string()),
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
+            None => respond(
+                &mut stream,
+                400,
+                &json!({"error": "missing dir"}).to_string(),
+            ),
         },
         ("GET", "/api/tools") => {
             let limit = query_param(query, "limit")
@@ -538,10 +580,18 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
                 .unwrap_or(200)
                 .clamp(1, 1000);
             if let Some(dir) = query_param(query, "dir") {
-                respond(&mut stream, 200, &tools_audit(&cfg.runs_root, Some(Path::new(&dir)), None, limit).to_string());
+                respond(
+                    &mut stream,
+                    200,
+                    &tools_audit(&cfg.runs_root, Some(Path::new(&dir)), None, limit).to_string(),
+                );
             } else {
                 let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-                respond(&mut stream, 200, &tools_audit(&cfg.runs_root, None, label.as_deref(), limit).to_string());
+                respond(
+                    &mut stream,
+                    200,
+                    &tools_audit(&cfg.runs_root, None, label.as_deref(), limit).to_string(),
+                );
             }
         }
         ("POST", "/api/pipeline") => {
@@ -568,8 +618,13 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
         ("POST", "/api/pipeline/rerun") => match pipeline_rerun(&body, cfg, queue) {
             Ok(value) => respond(&mut stream, 200, &value.to_string()),
             Err(error) => respond(&mut stream, 400, &json!({"error": error}).to_string()),
-        },        ("GET", "/api/pipelines") => {
-            respond(&mut stream, 200, &pipelines_list(&cfg.runs_root).to_string());
+        },
+        ("GET", "/api/pipelines") => {
+            respond(
+                &mut stream,
+                200,
+                &pipelines_list(&cfg.runs_root).to_string(),
+            );
         }
         ("POST", "/api/pipeline/run") => match pipeline_start(&body, cfg, queue) {
             Ok(value) => respond(&mut stream, 200, &value.to_string()),
@@ -597,14 +652,22 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
                 since: since.as_deref(),
                 engine: engine.as_deref(),
             };
-            respond(&mut stream, 200, &acceptance_audit(&cfg.runs_root, &filter).to_string());
+            respond(
+                &mut stream,
+                200,
+                &acceptance_audit(&cfg.runs_root, &filter).to_string(),
+            );
         }
         ("GET", "/api/insights") => {
             let limit = query_param(query, "limit")
                 .and_then(|v| v.trim().parse::<usize>().ok())
                 .unwrap_or(30)
                 .clamp(1, 200);
-            respond(&mut stream, 200, &insights(&cfg.runs_root, limit).to_string());
+            respond(
+                &mut stream,
+                200,
+                &insights(&cfg.runs_root, limit).to_string(),
+            );
         }
         ("GET", "/api/trace") => match query_param(query, "dir") {
             Some(dir) => match run_trace(Path::new(&dir)) {
@@ -636,7 +699,11 @@ fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueStat
                 Ok(v) => respond(&mut stream, 200, &v.to_string()),
                 Err(e) => respond(&mut stream, 404, &json!({"error": e}).to_string()),
             },
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
+            None => respond(
+                &mut stream,
+                400,
+                &json!({"error": "missing dir"}).to_string(),
+            ),
         },
         ("POST", "/api/start") => {
             let started = start_run(&body, cfg, queue);

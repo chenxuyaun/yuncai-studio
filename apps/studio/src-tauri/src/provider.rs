@@ -18,8 +18,8 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::Manager;
 use yz_kernel::{
-    BridgeConfig, BridgeProvider, DEFAULT_BRIDGE_URL, ImageProvider, MockImageProvider, TokenOrigin,
-    delete_bridge_config, resolve_bridge_config, save_bridge_config,
+    BridgeConfig, BridgeProvider, DEFAULT_BRIDGE_URL, ImageProvider, MockImageProvider,
+    TokenOrigin, delete_bridge_config, resolve_bridge_config, save_bridge_config,
 };
 
 /// 探测媒体桥是否在监听：只做 TCP 连接，不依赖 `/health` 之类可能不存在的端点。
@@ -406,7 +406,8 @@ fn bridge_reachable(url: &str) -> bool {
     let Some((host, port)) = host_port(url) else {
         return false;
     };
-    let is_literal = host.parse::<std::net::IpAddr>().is_ok() || host.eq_ignore_ascii_case("localhost");
+    let is_literal =
+        host.parse::<std::net::IpAddr>().is_ok() || host.eq_ignore_ascii_case("localhost");
     if !is_literal {
         return true;
     }
@@ -468,10 +469,7 @@ pub async fn harness_order(
     let target = crate::models::default_target(state.data_root());
     let body = order_body(&goal, &workspace, max_rounds, target)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let engine = app
-            .state::<crate::engine::EmbeddedEngine>()
-            .engine
-            .clone();
+        let engine = app.state::<crate::engine::EmbeddedEngine>().engine.clone();
         engine.start(body)
     })
     .await
@@ -486,10 +484,7 @@ pub async fn harness_live(app: tauri::AppHandle, dir: String) -> Result<serde_js
         return Err("缺少任务目录".to_owned());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let engine = app
-            .state::<crate::engine::EmbeddedEngine>()
-            .engine
-            .clone();
+        let engine = app.state::<crate::engine::EmbeddedEngine>().engine.clone();
         engine.live(&dir)
     })
     .await
@@ -617,7 +612,11 @@ mod tests {
 
     #[test]
     fn probe_bridge_rejects_non_loopback_plaintext_http() {
-        let diag = probe_bridge_with(&config("tok", "http://remote-bridge.example.com:8792", TokenOrigin::CredentialStore));
+        let diag = probe_bridge_with(&config(
+            "tok",
+            "http://remote-bridge.example.com:8792",
+            TokenOrigin::CredentialStore,
+        ));
         assert!(!diag.reachable);
         assert!(!diag.health);
         assert!(diag.message.contains("HTTPS"), "{}", diag.message);
@@ -641,7 +640,10 @@ mod tests {
     #[test]
     fn order_body_validates_and_uses_snake_case_field() {
         assert!(order_body("", "C:/ws", 3, None).is_err(), "空目标应当拒绝");
-        assert!(order_body("   ", "C:/ws", 3, None).is_err(), "空白目标应当拒绝");
+        assert!(
+            order_body("   ", "C:/ws", 3, None).is_err(),
+            "空白目标应当拒绝"
+        );
         assert!(order_body("目标", "", 3, None).is_err(), "空工作区应当拒绝");
 
         let body = order_body("  写个测试  ", " C:/ws ", 3, None).expect("应当通过");
@@ -651,7 +653,10 @@ mod tests {
         assert!(body.get("maxRounds").is_none(), "字段名必须是 max_rounds");
 
         // 0 轮没有意义：用 harness 默认预算 6
-        assert_eq!(order_body("目标", "C:/ws", 0, None).unwrap()["max_rounds"], 6);
+        assert_eq!(
+            order_body("目标", "C:/ws", 0, None).unwrap()["max_rounds"],
+            6
+        );
     }
 
     /// 密钥不再进请求体（老版本把 apiKey 塞 body，服务端从来没读它）。
@@ -809,10 +814,7 @@ mod tests {
         assert_eq!(items.len(), 3, "云章出图分类应有 3 条模板");
         for item in items {
             let id = item["id"].as_str().unwrap_or("?");
-            assert_clean_order_body(
-                item["body"].as_str().unwrap_or(""),
-                &format!("engine {id}"),
-            );
+            assert_clean_order_body(item["body"].as_str().unwrap_or(""), &format!("engine {id}"));
             let summary = item["summary"].as_str().unwrap_or("");
             assert!(
                 !summary.to_lowercase().contains("token") && !summary.contains("pc-token"),
@@ -839,6 +841,3 @@ mod tests {
         }
     }
 }
-
-
-

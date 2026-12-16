@@ -57,9 +57,7 @@ pub(super) fn create_video_from_character(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
     {
@@ -94,8 +92,7 @@ pub(super) fn create_video_from_character(
                 message: if link_res.is_ok() {
                     "这份角色视频工程此前已写入，本次确认未重复创建。".to_owned()
                 } else {
-                    "这份角色视频工程此前已写入，但项目关联失败；可重新确认补齐。"
-                        .to_owned()
+                    "这份角色视频工程此前已写入，但项目关联失败；可重新确认补齐。".to_owned()
                 },
                 external_job_id: None,
                 delivery_status: "artifact_verified".to_owned(),
@@ -135,11 +132,8 @@ pub(super) fn create_video_from_character(
         Some(&project_id),
         "video-project",
     );
-    let (reopened, _) = verify_work_reopenable_impl(
-        root,
-        &project_id,
-        &format!("video-project:{video_id}"),
-    )?;
+    let (reopened, _) =
+        verify_work_reopenable_impl(root, &project_id, &format!("video-project:{video_id}"))?;
     return Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,
@@ -195,13 +189,11 @@ pub(super) fn create_video_from_image(
     if !video_id.starts_with("vidp-") {
         return Err("视频工程 ID 不合法，已拦截写入".to_owned());
     }
-    let entry =
-        history_image(root, image_id).ok_or_else(|| "来源生图记录已不存在".to_owned())?;
+    let entry = history_image(root, image_id).ok_or_else(|| "来源生图记录已不存在".to_owned())?;
     if !entry.asset_path.exists() {
         return Err("来源生图文件已不存在，已拦截".to_owned());
     }
-    let expected =
-        short_content_hash(&[&entry.asset_path.to_string_lossy(), &entry.created_at]);
+    let expected = short_content_hash(&[&entry.asset_path.to_string_lossy(), &entry.created_at]);
     if expected != source_hash {
         return Err("版本冲突：来源生图在确认前变化，已拦截".to_owned());
     }
@@ -210,9 +202,7 @@ pub(super) fn create_video_from_image(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
     {
@@ -287,11 +277,8 @@ pub(super) fn create_video_from_image(
         Some(&project_id),
         "video-project",
     );
-    let (reopened, _) = verify_work_reopenable_impl(
-        root,
-        &project_id,
-        &format!("video-project:{video_id}"),
-    )?;
+    let (reopened, _) =
+        verify_work_reopenable_impl(root, &project_id, &format!("video-project:{video_id}"))?;
     return Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,
@@ -352,9 +339,7 @@ pub(super) fn render_video_project(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
         .ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
@@ -369,18 +354,17 @@ pub(super) fn render_video_project(
         30
     };
     let duration = project.clip_duration.clamp(1.0, 15.0);
-    let motion =
-        if ["none", "in", "out", "left", "right"].contains(&project.motion.as_str()) {
+    let motion = if ["none", "in", "out", "left", "right"].contains(&project.motion.as_str()) {
         project.motion.clone()
     } else {
         "none".to_owned()
     };
     let transition =
         if ["none", "fade", "slide", "up", "zoom"].contains(&project.transition.as_str()) {
-        project.transition.clone()
-    } else {
-        "fade".to_owned()
-    };
+            project.transition.clone()
+        } else {
+            "fade".to_owned()
+        };
     let fit = if ["cover", "contain"].contains(&project.fit.as_str()) {
         project.fit.clone()
     } else {
@@ -444,8 +428,7 @@ pub(super) fn render_video_project(
     }
     if plan_clips.is_empty() {
         return Err(
-            "视频工程还没有可渲染的图片片段或镜头关键帧，请先在视频工作室添加素材"
-                .to_owned(),
+            "视频工程还没有可渲染的图片片段或镜头关键帧，请先在视频工作室添加素材".to_owned(),
         );
     }
     let valid_music = project
@@ -484,9 +467,7 @@ pub(super) fn render_video_project(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         });
     let linked = save_res.is_ok()
@@ -558,9 +539,7 @@ pub(super) fn update_video_shots(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
         .ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
@@ -642,8 +621,7 @@ pub(super) fn update_video_shots(
                 if let Some(expected) = op.get("sourceVersion").and_then(|v| v.as_str()) {
                     if !expected.is_empty() && source.version_token != expected {
                         return Err(
-                            "版本冲突：所选素材在确认前发生变化，已拦截。请重新预览。"
-                                .to_owned(),
+                            "版本冲突：所选素材在确认前发生变化，已拦截。请重新预览。".to_owned()
                         );
                     }
                 }
@@ -652,10 +630,7 @@ pub(super) fn update_video_shots(
                         let entry = history_image(root, &source.id)
                             .ok_or_else(|| format!("找不到素材 {source_key} 的图片记录"))?;
                         if !entry.asset_path.is_file() {
-                            return Err(format!(
-                                "素材文件不存在：{}",
-                                entry.asset_path.display()
-                            ));
+                            return Err(format!("素材文件不存在：{}", entry.asset_path.display()));
                         }
                         entry.asset_path.to_string_lossy().to_string()
                     }
@@ -666,18 +641,13 @@ pub(super) fn update_video_shots(
                             .and_then(|arr| {
                                 arr.iter()
                                     .filter_map(|p| {
-                                        serde_json::from_value::<VideoProjectRecord>(
-                                            p.clone(),
-                                        )
-                                        .ok()
+                                        serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
                                     })
                                     .find(|p| p.id == source.id)
                             })
                             .and_then(|p| p.rendered_video_path)
                             .filter(|p| Path::new(p).is_file())
-                            .ok_or_else(|| {
-                                "视频素材还没有渲染成片，请先渲染视频工程".to_owned()
-                            })?;
+                            .ok_or_else(|| "视频素材还没有渲染成片，请先渲染视频工程".to_owned())?;
                         rendered
                     }
                     other => {
@@ -708,9 +678,7 @@ pub(super) fn update_video_shots(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
         .ok_or_else(|| "写入后无法从存储重新读到视频工程".to_owned())?;
@@ -814,9 +782,7 @@ pub(super) fn update_video_project_settings(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
         .ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
@@ -894,9 +860,7 @@ pub(super) fn update_video_project_settings(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == video_id)
         })
         .ok_or_else(|| "写入后无法从视频工程重新读到工程".to_owned())?;
@@ -965,15 +929,12 @@ pub(super) fn create_autocut_project(
     let is_video_file = |p: &str| {
         let path = Path::new(p);
         path.is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| {
-                    matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "mp4" | "mov" | "m4v" | "mkv" | "webm"
-                    )
-                })
+            && path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "mp4" | "mov" | "m4v" | "mkv" | "webm"
+                )
+            })
     };
     let source_video = source_proj
         .rendered_video_path
@@ -999,10 +960,7 @@ pub(super) fn create_autocut_project(
         })?
         .to_owned();
 
-    let noise_db = ticket
-        .args_payload
-        .get("noiseDb")
-        .and_then(|v| v.as_f64());
+    let noise_db = ticket.args_payload.get("noiseDb").and_then(|v| v.as_f64());
     let min_silence_sec = ticket
         .args_payload
         .get("minSilenceSec")
@@ -1021,7 +979,10 @@ pub(super) fn create_autocut_project(
         },
     )?;
 
-    let new_id = format!("vidp-ac-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+    let new_id = format!(
+        "vidp-ac-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    );
     let new_title = format!("{} · 自动粗剪", source_proj.title);
     let default_accepted: Vec<String> = analysis
         .suggestions
@@ -1082,14 +1043,9 @@ pub(super) fn create_autocut_project(
     };
     video_project_save(root, record)?;
     let new_work_key = format!("video-project:{new_id}");
-    let _ = crate::design_db::set_work_link(
-        root,
-        &new_work_key,
-        Some(&project_id),
-        "video-project",
-    );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &new_work_key)?;
+    let _ =
+        crate::design_db::set_work_link(root, &new_work_key, Some(&project_id), "video-project");
+    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &new_work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,
@@ -1150,15 +1106,12 @@ pub(super) fn create_local_motion_project(
     let is_image_file = |p: &str| {
         let path = Path::new(p);
         path.is_file()
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| {
-                    matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "png" | "jpg" | "jpeg" | "webp" | "bmp"
-                    )
-                })
+            && path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp" | "bmp"
+                )
+            })
     };
 
     let (source_image, base_title) = if let Some(explicit_src) = ticket
@@ -1192,9 +1145,7 @@ pub(super) fn create_local_motion_project(
             .and_then(|v| v.as_array())
             .and_then(|arr| {
                 arr.iter()
-                    .filter_map(|p| {
-                        serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                    })
+                    .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                     .find(|p| p.id == vid_id)
             })
             .ok_or_else(|| format!("找不到来源视频工程 {vid_id}"))?;
@@ -1226,8 +1177,8 @@ pub(super) fn create_local_motion_project(
         .get("layers")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .filter(|v: &Vec<crate::local_motion::LocalMotionLayer>| !v.is_empty());
-    let layers = explicit_layers
-        .unwrap_or_else(|| infer_local_motion_layers_from_instruction(&instruction));
+    let layers =
+        explicit_layers.unwrap_or_else(|| infer_local_motion_layers_from_instruction(&instruction));
     let duration_sec = ticket
         .args_payload
         .get("durationSec")
@@ -1242,7 +1193,10 @@ pub(super) fn create_local_motion_project(
         .unwrap_or(24)
         .clamp(12, 60);
 
-    let new_id = format!("vidp-lm-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+    let new_id = format!(
+        "vidp-lm-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    );
     let new_title = format!("{base_title} · 局部动效");
     let data = yz_kernel::UserData::at(root.to_path_buf());
     let render_res = crate::local_motion::render_local_motion(
@@ -1294,14 +1248,9 @@ pub(super) fn create_local_motion_project(
     };
     video_project_save(root, record)?;
     let new_work_key = format!("video-project:{new_id}");
-    let _ = crate::design_db::set_work_link(
-        root,
-        &new_work_key,
-        Some(&project_id),
-        "video-project",
-    );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &new_work_key)?;
+    let _ =
+        crate::design_db::set_work_link(root, &new_work_key, Some(&project_id), "video-project");
+    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &new_work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,
@@ -1345,9 +1294,7 @@ pub(super) fn create_video_project_draft(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .filter_map(|p| {
-                    serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                })
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
                 .find(|p| p.id == vid_id)
         })
         .ok_or_else(|| format!("找不到视频工程 {vid_id}"))?;
@@ -1363,8 +1310,7 @@ pub(super) fn create_video_project_draft(
         proj.script_text = format!("{}\n[分镜草稿] {}", proj.script_text, note);
     }
     video_project_save(root, proj)?;
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
+    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,

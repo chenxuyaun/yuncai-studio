@@ -7,18 +7,33 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_execute_task(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, run_id, selected_bot, bound_pid, bound_wk, llm_plan_opt, intent, .. } = cx;
-    let TurnState { audit_log, checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_execute_task(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        run_id,
+        selected_bot,
+        bound_pid,
+        bound_wk,
+        llm_plan_opt,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        audit_log,
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.as_deref().unwrap_or("");
     let works = scoped_works_for_project(root, pid);
 
-    if user_text.contains("删除")
-        || user_text.contains("清空")
-        || user_text.contains("覆盖")
+    if user_text.contains("删除") || user_text.contains("清空") || user_text.contains("覆盖")
     {
         *delivery_status = "reply_only".to_owned();
         *reply_text = "对话助手默认禁止执行删除、清空或直接覆盖已有作品的高风险操作；请前往对应创作模块手动操作，或改用「新增草稿/版本快照」指令。".to_owned();
@@ -84,18 +99,14 @@ pub(super) fn on_execute_task(
                                     timestamp: now_secs(),
                                     action: "llm_execute_tool_mismatch".to_owned(),
                                     allowed: false,
-                                    reason: format!(
-                                        "工具 {sel_clean} 与媒介 {} 不兼容",
-                                        w.medium
-                                    ),
+                                    reason: format!("工具 {sel_clean} 与媒介 {} 不兼容", w.medium),
                                     project_id: bound_pid.clone(),
                                     work_key: Some(w.work_key.clone()),
                                 });
                             }
                             None => {
-                                llm_tool_mismatch = Some(format!(
-                                    "规划选择了未注册工具「{sel_clean}」，已拦截。"
-                                ));
+                                llm_tool_mismatch =
+                                    Some(format!("规划选择了未注册工具「{sel_clean}」，已拦截。"));
                             }
                         }
                     }
@@ -107,75 +118,88 @@ pub(super) fn on_execute_task(
                 None
             } else {
                 match w.medium.as_str() {
-                "drawing" => Some((
-                    "render_drawing_animation",
-                    json!({
-                        "projectId": pid,
-                        "workKey": w.work_key,
-                    }),
-                    format!("绘制动画《{}》({})", w.title, w.work_key),
-                    "+ 按现有笔触与参数渲染 mp4，并把成片记回工程版本".to_owned(),
-                    "免费 / 本地 ffmpeg 渲染",
-                )),
-                "image" =>
-                    map_image(user_text, pid, w)?,
-                "comic" =>
-                    map_comic(root, user_text, llm_plan_opt, pid, w, &mut param_clarify_err)?,
-                "image-studio"
+                    "drawing" => Some((
+                        "render_drawing_animation",
+                        json!({
+                            "projectId": pid,
+                            "workKey": w.work_key,
+                        }),
+                        format!("绘制动画《{}》({})", w.title, w.work_key),
+                        "+ 按现有笔触与参数渲染 mp4，并把成片记回工程版本".to_owned(),
+                        "免费 / 本地 ffmpeg 渲染",
+                    )),
+                    "image" => map_image(user_text, pid, w)?,
+                    "comic" => map_comic(
+                        root,
+                        user_text,
+                        llm_plan_opt,
+                        pid,
+                        w,
+                        &mut param_clarify_err,
+                    )?,
+                    "image-studio"
                         if ["形状", "矩形", "圆形", "椭圆", "线条"]
                             .iter()
                             .any(|k| user_text.contains(k))
-                        && !is_image_gen =>
-                    map_image_studio_shape(root, user_text, llm_plan_opt, pid, w)?,
-                "image-studio"
+                            && !is_image_gen =>
+                    {
+                        map_image_studio_shape(root, user_text, llm_plan_opt, pid, w)?
+                    }
+                    "image-studio"
                         if ["文字", "标题", "文案"]
                             .iter()
                             .any(|k| user_text.contains(k))
-                        && !is_image_gen =>
-                    map_image_studio_text(root, user_text, llm_plan_opt, pid, w)?,
-                    "image-studio" if is_image_gen =>
-                        map_image_studio_generate(user_text, pid, w, &mut param_clarify_err)?,
-                "image-studio"
-                    if ["导出", "PNG", "png", "图片", "海报"]
-                        .iter()
-                        .any(|k| user_text.contains(k))
-                        && user_text.contains("导出") =>
-                    map_image_studio_export(root, pid, w, &mut param_clarify_err)?,
-                "image-studio" => Some((
-                    "create_design_snapshot",
-                    json!({
-                        "projectId": pid,
-                        "workKey": w.work_key,
-                        "label": format!("对话快照: {}", user_text.chars().take(24).collect::<String>()),
-                    }),
-                    format!("设计工程《{}》({})", w.title, w.work_key),
-                    format!("+ 创建版本快照（基线 {}）", w.version_token),
-                    "免费 / 本地持久化写入",
-                )),
-                "character" =>
-                    map_character(root, user_text, pid, w, &mut param_clarify_err)?,
-                "video-project" =>
-                    map_video_project(root, user_text, llm_plan_opt, pid, w, &mut param_clarify_err)?,
-                "music" =>
-                    map_music(root, user_text, llm_plan_opt, pid, w, &mut param_clarify_err)?,
-                "novel" =>
-                    map_novel(user_text, llm_plan_opt, pid, w)?,
-                _ => None,
+                            && !is_image_gen =>
+                    {
+                        map_image_studio_text(root, user_text, llm_plan_opt, pid, w)?
+                    }
+                    "image-studio" if is_image_gen => {
+                        map_image_studio_generate(user_text, pid, w, &mut param_clarify_err)?
+                    }
+                    "image-studio"
+                        if ["导出", "PNG", "png", "图片", "海报"]
+                            .iter()
+                            .any(|k| user_text.contains(k))
+                            && user_text.contains("导出") =>
+                    {
+                        map_image_studio_export(root, pid, w, &mut param_clarify_err)?
+                    }
+                    "image-studio" => Some((
+                        "create_design_snapshot",
+                        json!({
+                            "projectId": pid,
+                            "workKey": w.work_key,
+                            "label": format!("对话快照: {}", user_text.chars().take(24).collect::<String>()),
+                        }),
+                        format!("设计工程《{}》({})", w.title, w.work_key),
+                        format!("+ 创建版本快照（基线 {}）", w.version_token),
+                        "免费 / 本地持久化写入",
+                    )),
+                    "character" => map_character(root, user_text, pid, w, &mut param_clarify_err)?,
+                    "video-project" => map_video_project(
+                        root,
+                        user_text,
+                        llm_plan_opt,
+                        pid,
+                        w,
+                        &mut param_clarify_err,
+                    )?,
+                    "music" => map_music(
+                        root,
+                        user_text,
+                        llm_plan_opt,
+                        pid,
+                        w,
+                        &mut param_clarify_err,
+                    )?,
+                    "novel" => map_novel(user_text, llm_plan_opt, pid, w)?,
+                    _ => None,
                 }
             };
 
-            if let Some((
-                tool_name,
-                args_payload,
-                target_summary,
-                diff_preview,
-                cost_hint,
-            )) = mapped
+            if let Some((tool_name, args_payload, target_summary, diff_preview, cost_hint)) = mapped
             {
-                ensure_bot_dialogue_tool_allowed(
-                    selected_bot.as_ref(),
-                    tool_name,
-                )?;
+                ensure_bot_dialogue_tool_allowed(selected_bot.as_ref(), tool_name)?;
                 let now = now_secs();
                 let ticket = DialogueApprovalTicket {
                     ticket_id: new_id("apr"),
@@ -257,7 +281,7 @@ fn map_image<'a>(
     w: &'a ScopedWorkSummary,
 ) -> Result<Option<MappedTool<'a>>, String> {
     Ok({
-            if looks_like_local_motion(user_text) {
+        if looks_like_local_motion(user_text) {
             Some((
                 "create_local_motion_project",
                 json!({
@@ -269,10 +293,10 @@ fn map_image<'a>(
                 "+ 锁定原图像素作为静态底图，仅在指定局部对象叠加运动，生成可重开编辑的局部动效工程与 MP4".to_owned(),
                 "免费 / 本地 FFmpeg 锁底图渲染",
             ))
-            } else if ["绘制动画", "笔触", "动画"]
-                .iter()
-                .any(|k| user_text.contains(k))
-            {
+        } else if ["绘制动画", "笔触", "动画"]
+            .iter()
+            .any(|k| user_text.contains(k))
+        {
             Some((
                 "create_drawing_from_image",
                 json!({
@@ -286,10 +310,10 @@ fn map_image<'a>(
                 "+ 按参考图生成笔触，新建可编辑绘制动画工程".to_owned(),
                 "免费 / 本地工程写入",
             ))
-            } else if ["设计", "画布", "图层", "海报"]
-                .iter()
-                .any(|k| user_text.contains(k))
-            {
+        } else if ["设计", "画布", "图层", "海报"]
+            .iter()
+            .any(|k| user_text.contains(k))
+        {
             let source_hash = w.version_token.clone();
             Some((
                 "create_design_from_image",
@@ -301,14 +325,13 @@ fn map_image<'a>(
                     "sourceHash": source_hash,
                 }),
                 format!("生图《{}》({})", w.title, w.work_key),
-                    "+ 新建设计工程，把这张生图作为图片图层并记录来源"
-                        .to_owned(),
+                "+ 新建设计工程，把这张生图作为图片图层并记录来源".to_owned(),
                 "免费 / 本地工程写入",
             ))
-            } else if ["视频", "短片", "成片"]
-                .iter()
-                .any(|k| user_text.contains(k))
-            {
+        } else if ["视频", "短片", "成片"]
+            .iter()
+            .any(|k| user_text.contains(k))
+        {
             let source_hash = w.version_token.clone();
             Some((
                 "create_video_from_image",
@@ -320,8 +343,7 @@ fn map_image<'a>(
                     "sourceHash": source_hash,
                 }),
                 format!("生图《{}》({})", w.title, w.work_key),
-                    "+ 新建视频工程，把这张生图作为首个片段并记录来源"
-                        .to_owned(),
+                "+ 新建视频工程，把这张生图作为首个片段并记录来源".to_owned(),
                 "免费 / 本地工程写入",
             ))
         } else {
@@ -345,10 +367,7 @@ fn map_comic<'a>(
             .and_then(|v| v.as_array())
             .and_then(|arr| {
                 arr.iter()
-                        .filter_map(|c| {
-                            serde_json::from_value::<ComicProject>(c.clone())
-                                .ok()
-                        })
+                    .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
                     .find(|c| c.id == w.id)
             });
         let comic_hash = comic_now.as_ref().map(comic_panels_hash);
@@ -370,14 +389,14 @@ fn map_comic<'a>(
                         "panelsPerPage": 4,
                     }),
                     format!("漫画《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 按分页与格序渲染 PNG：第 {} 页（每页 4 格，含对白）",
-                            pages
-                                .iter()
-                                .map(|p| p.to_string())
-                                .collect::<Vec<_>>()
-                                .join("、")
-                        ),
+                    format!(
+                        "+ 按分页与格序渲染 PNG：第 {} 页（每页 4 格，含对白）",
+                        pages
+                            .iter()
+                            .map(|p| p.to_string())
+                            .collect::<Vec<_>>()
+                            .join("、")
+                    ),
                     "免费 / 本地图片合成",
                 ))
             }
@@ -385,16 +404,13 @@ fn map_comic<'a>(
             let page = ordinal_after_di(user_text, &['页']);
             let panel_no = ordinal_after_di(user_text, &['格']);
             let target_index = match (page, panel_no) {
-                    (Some(p), Some(n)) => {
-                        Some((p.saturating_sub(1) as usize) * 4 + n as usize)
-                    }
+                (Some(p), Some(n)) => Some((p.saturating_sub(1) as usize) * 4 + n as usize),
                 (None, Some(n)) => Some(n as usize),
                 _ => None,
             };
             match comic_now.as_ref().and_then(|comic| {
-                    let panel = target_index.and_then(|i| {
-                        comic.panels.iter().find(|p| p.index == i)
-                    })?;
+                let panel =
+                    target_index.and_then(|i| comic.panels.iter().find(|p| p.index == i))?;
                 let (ratio, long_edge) = panel
                     .image_path
                     .as_deref()
@@ -402,10 +418,7 @@ fn map_comic<'a>(
                     .and_then(|p| image::open(p).ok())
                     .map(|img| {
                         let (iw, ih) = img.dimensions();
-                            (
-                                ratio_label_for_dims(iw, ih),
-                                iw.max(ih).clamp(256, 2048),
-                            )
+                        (ratio_label_for_dims(iw, ih), iw.max(ih).clamp(256, 2048))
                     })
                     .unwrap_or(("1:1", 1024));
                 Some((panel, ratio, long_edge))
@@ -422,17 +435,15 @@ fn map_comic<'a>(
                         "longEdge": long_edge,
                     }),
                     format!("漫画《{}》第 {} 格", w.title, panel.index),
-                        format!(
-                            "+ 按该格描述与工程画风提交生图任务（其他格不动）：{}",
-                            user_text.chars().take(80).collect::<String>()
-                        ),
+                    format!(
+                        "+ 按该格描述与工程画风提交生图任务（其他格不动）：{}",
+                        user_text.chars().take(80).collect::<String>()
+                    ),
                     "按生图模型配额计费 / 异步 Worker 任务",
                 )),
                 None => {
-                    *param_clarify_err = Some(
-                            "请说明要重画哪一格（例如「重画第 2 页第 3 格」）"
-                                .to_owned(),
-                    );
+                    *param_clarify_err =
+                        Some("请说明要重画哪一格（例如「重画第 2 页第 3 格」）".to_owned());
                     None
                 }
             }
@@ -444,97 +455,83 @@ fn map_comic<'a>(
                 "export_comic_storyboard",
                 json!({ "projectId": pid, "workKey": w.work_key }),
                 format!("漫画《{}》({})", w.title, w.work_key),
-                    "+ 导出 Markdown 分镜（标题 + 每格镜头/描述/对白）"
-                        .to_owned(),
+                "+ 导出 Markdown 分镜（标题 + 每格镜头/描述/对白）".to_owned(),
                 "免费 / 本地文本导出",
             ))
         } else {
-        let edit_panel = ["对白", "台词", "描述", "镜头", "第"]
-            .iter()
-            .any(|k| user_text.contains(k))
-            && user_text.contains("格");
-        if edit_panel {
-                    let comic_id =
-                        w.work_key.strip_prefix("comic:").unwrap_or("");
-            let page_ord = ordinal_after_di(user_text, &['页']);
-            let panel_ord = ordinal_after_di(user_text, &['格']);
-            let index = llm_plan_opt
-                .as_ref()
-                .and_then(|p| p.tool_args.as_ref())
-                .and_then(|a| a.get("panelIndex"))
-                .and_then(|v| v.as_u64())
-                .map(|v| v as usize)
-                .or_else(|| match (page_ord, panel_ord) {
-                            (Some(page), Some(panel)) => Some(
-                                (page.saturating_sub(1) as usize) * 4
-                                    + panel as usize,
-                            ),
-                    (_, Some(panel)) => Some(panel as usize),
-                    _ => first_number(user_text),
-                });
-            comic_list(root)
-                .get("projects")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                                .filter_map(|c| {
-                                    serde_json::from_value::<ComicProject>(
-                                        c.clone(),
-                                    )
-                                    .ok()
-                                })
-                        .find(|c| c.id == comic_id)
-                })
-                .and_then(|comic| {
-                            let panel = index.and_then(|i| {
-                                comic.panels.iter().find(|p| p.index == i)
-                            })?;
-                    let dialogue = llm_plan_opt
-                        .as_ref()
-                        .and_then(|p| p.tool_args.as_ref())
-                        .and_then(|a| a.get("dialogue"))
-                        .and_then(|v| v.as_str())
-                        .map(str::to_owned)
-                                .unwrap_or_else(|| {
-                                    quoted_segment(user_text)
-                                        .unwrap_or_else(|| user_text.to_owned())
-                                });
-                            let dialogue_preview =
-                                dialogue.chars().take(80).collect::<String>();
-                    Some((
-                        "update_comic_panel",
-                        json!({
-                            "projectId": pid,
-                            "workKey": w.work_key,
-                            "panelId": panel.id,
-                            "comicHash": comic_panels_hash(&comic),
-                            "dialogue": dialogue,
-                        }),
-                                format!(
-                                    "漫画《{}》第 {} 格",
-                                    w.title, panel.index
-                                ),
-                        format!("+ 修改对白：{dialogue_preview}"),
-                        "免费 / 本地持久化写入",
-                    ))
-                })
-        } else {
-            Some((
-                "create_comic_storyboard_draft",
-                json!({
-                    "projectId": pid,
-                    "workKey": w.work_key,
-                    "shot": "对话新增分格草稿",
-                    "description": user_text,
-                }),
-                format!("漫画《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 新增分格草稿：{}",
-                            user_text.chars().take(100).collect::<String>()
-                        ),
-                "免费 / 本地持久化写入",
-            ))
-        }
+            let edit_panel = ["对白", "台词", "描述", "镜头", "第"]
+                .iter()
+                .any(|k| user_text.contains(k))
+                && user_text.contains("格");
+            if edit_panel {
+                let comic_id = w.work_key.strip_prefix("comic:").unwrap_or("");
+                let page_ord = ordinal_after_di(user_text, &['页']);
+                let panel_ord = ordinal_after_di(user_text, &['格']);
+                let index = llm_plan_opt
+                    .as_ref()
+                    .and_then(|p| p.tool_args.as_ref())
+                    .and_then(|a| a.get("panelIndex"))
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v as usize)
+                    .or_else(|| match (page_ord, panel_ord) {
+                        (Some(page), Some(panel)) => {
+                            Some((page.saturating_sub(1) as usize) * 4 + panel as usize)
+                        }
+                        (_, Some(panel)) => Some(panel as usize),
+                        _ => first_number(user_text),
+                    });
+                comic_list(root)
+                    .get("projects")
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| {
+                        arr.iter()
+                            .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
+                            .find(|c| c.id == comic_id)
+                    })
+                    .and_then(|comic| {
+                        let panel =
+                            index.and_then(|i| comic.panels.iter().find(|p| p.index == i))?;
+                        let dialogue = llm_plan_opt
+                            .as_ref()
+                            .and_then(|p| p.tool_args.as_ref())
+                            .and_then(|a| a.get("dialogue"))
+                            .and_then(|v| v.as_str())
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| {
+                                quoted_segment(user_text).unwrap_or_else(|| user_text.to_owned())
+                            });
+                        let dialogue_preview = dialogue.chars().take(80).collect::<String>();
+                        Some((
+                            "update_comic_panel",
+                            json!({
+                                "projectId": pid,
+                                "workKey": w.work_key,
+                                "panelId": panel.id,
+                                "comicHash": comic_panels_hash(&comic),
+                                "dialogue": dialogue,
+                            }),
+                            format!("漫画《{}》第 {} 格", w.title, panel.index),
+                            format!("+ 修改对白：{dialogue_preview}"),
+                            "免费 / 本地持久化写入",
+                        ))
+                    })
+            } else {
+                Some((
+                    "create_comic_storyboard_draft",
+                    json!({
+                        "projectId": pid,
+                        "workKey": w.work_key,
+                        "shot": "对话新增分格草稿",
+                        "description": user_text,
+                    }),
+                    format!("漫画《{}》({})", w.title, w.work_key),
+                    format!(
+                        "+ 新增分格草稿：{}",
+                        user_text.chars().take(100).collect::<String>()
+                    ),
+                    "免费 / 本地持久化写入",
+                ))
+            }
         }
     })
 }
@@ -549,46 +546,46 @@ fn map_image_studio_shape<'a>(
 ) -> Result<Option<MappedTool<'a>>, String> {
     Ok({
         let doc_id = w.work_key.strip_prefix("image-studio:").unwrap_or("");
-            design_db::load_document(root, doc_id)
-                .ok()
-                .flatten()
-                .map(|doc| {
-            let mut args = json!({
-                "projectId": pid,
-                "workKey": w.work_key,
-                "docHash": short_content_hash(&[&doc.doc_json]),
-            });
-                    for key in [
-                        "shapeKind",
-                        "fill",
-                        "x",
-                        "y",
-                        "width",
-                        "height",
-                        "cornerRadius",
-                        "stroke",
-                        "strokeWidth",
-                    ] {
-                if let Some(v) = llm_plan_opt
-                    .as_ref()
-                    .and_then(|p| p.tool_args.as_ref())
-                    .and_then(|a| a.get(key))
-                    .cloned()
-                {
-                    args[key] = v;
+        design_db::load_document(root, doc_id)
+            .ok()
+            .flatten()
+            .map(|doc| {
+                let mut args = json!({
+                    "projectId": pid,
+                    "workKey": w.work_key,
+                    "docHash": short_content_hash(&[&doc.doc_json]),
+                });
+                for key in [
+                    "shapeKind",
+                    "fill",
+                    "x",
+                    "y",
+                    "width",
+                    "height",
+                    "cornerRadius",
+                    "stroke",
+                    "strokeWidth",
+                ] {
+                    if let Some(v) = llm_plan_opt
+                        .as_ref()
+                        .and_then(|p| p.tool_args.as_ref())
+                        .and_then(|a| a.get(key))
+                        .cloned()
+                    {
+                        args[key] = v;
+                    }
                 }
-            }
-            (
-                "add_design_shape_node",
-                args,
-                format!("设计工程《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 追加形状图层：{}",
-                            user_text.chars().take(80).collect::<String>()
-                        ),
-                "免费 / 本地图层写入",
-            )
-        })
+                (
+                    "add_design_shape_node",
+                    args,
+                    format!("设计工程《{}》({})", w.title, w.work_key),
+                    format!(
+                        "+ 追加形状图层：{}",
+                        user_text.chars().take(80).collect::<String>()
+                    ),
+                    "免费 / 本地图层写入",
+                )
+            })
     })
 }
 
@@ -602,36 +599,36 @@ fn map_image_studio_text<'a>(
 ) -> Result<Option<MappedTool<'a>>, String> {
     Ok({
         let doc_id = w.work_key.strip_prefix("image-studio:").unwrap_or("");
-            design_db::load_document(root, doc_id)
-                .ok()
-                .flatten()
-                .map(|doc| {
-            let text = llm_plan_opt
-                .as_ref()
-                .and_then(|p| p.tool_args.as_ref())
-                .and_then(|a| a.get("text"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| user_text.to_owned());
-            let doc_hash = short_content_hash(&[&doc.doc_json]);
-            (
-                "add_design_text_node",
-                json!({
-                    "projectId": pid,
-                    "workKey": w.work_key,
-                    "text": text,
-                    "docHash": doc_hash,
-                }),
-                format!("设计工程《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 追加文字图层：{}",
-                            text.chars().take(80).collect::<String>()
-                        ),
-                "免费 / 本地图层写入",
-            )
-        })
+        design_db::load_document(root, doc_id)
+            .ok()
+            .flatten()
+            .map(|doc| {
+                let text = llm_plan_opt
+                    .as_ref()
+                    .and_then(|p| p.tool_args.as_ref())
+                    .and_then(|a| a.get("text"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| user_text.to_owned());
+                let doc_hash = short_content_hash(&[&doc.doc_json]);
+                (
+                    "add_design_text_node",
+                    json!({
+                        "projectId": pid,
+                        "workKey": w.work_key,
+                        "text": text,
+                        "docHash": doc_hash,
+                    }),
+                    format!("设计工程《{}》({})", w.title, w.work_key),
+                    format!(
+                        "+ 追加文字图层：{}",
+                        text.chars().take(80).collect::<String>()
+                    ),
+                    "免费 / 本地图层写入",
+                )
+            })
     })
 }
 
@@ -643,32 +640,32 @@ fn map_image_studio_generate<'a>(
     param_clarify_err: &mut Option<String>,
 ) -> Result<Option<MappedTool<'a>>, String> {
     Ok({
-            match parse_image_gen_params(user_text) {
-        Ok(img_params) => Some((
-            "submit_image_generation_task",
-            json!({
-                "projectId": pid,
-                "workKey": w.work_key,
-                "prompt": user_text,
-                "ratio": img_params.ratio,
-                "count": img_params.count,
-                "longEdge": img_params.long_edge,
-            }),
-            format!("设计工程《{}》({})", w.title, w.work_key),
-            format!(
-                "+ 提交异步生图任务：比例 {} · {} 张 · 长边 {}px · {}",
-                img_params.ratio,
-                img_params.count,
-                img_params.long_edge,
-                user_text.chars().take(80).collect::<String>()
-            ),
-            "按生图模型配额计费 / 异步 Worker 任务",
-        )),
-        Err(msg) => {
-            *param_clarify_err = Some(msg);
-            None
-        }
+        match parse_image_gen_params(user_text) {
+            Ok(img_params) => Some((
+                "submit_image_generation_task",
+                json!({
+                    "projectId": pid,
+                    "workKey": w.work_key,
+                    "prompt": user_text,
+                    "ratio": img_params.ratio,
+                    "count": img_params.count,
+                    "longEdge": img_params.long_edge,
+                }),
+                format!("设计工程《{}》({})", w.title, w.work_key),
+                format!(
+                    "+ 提交异步生图任务：比例 {} · {} 张 · 长边 {}px · {}",
+                    img_params.ratio,
+                    img_params.count,
+                    img_params.long_edge,
+                    user_text.chars().take(80).collect::<String>()
+                ),
+                "按生图模型配额计费 / 异步 Worker 任务",
+            )),
+            Err(msg) => {
+                *param_clarify_err = Some(msg);
+                None
             }
+        }
     })
 }
 
@@ -683,20 +680,13 @@ fn map_image_studio_export<'a>(
         match design_db::load_document(root, &w.id)? {
             Some(doc) => {
                 let doc_hash = short_content_hash(&[&doc.doc_json]);
-                    let value: Value = serde_json::from_str(&doc.doc_json)
-                        .unwrap_or(Value::Null);
-                    let canvas = value
-                        .get("canvas")
-                        .cloned()
-                        .unwrap_or_else(|| json!({}));
-                    let cw = canvas
-                        .get("width")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(1024);
-                    let ch = canvas
-                        .get("height")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(1024);
+                let value: Value = serde_json::from_str(&doc.doc_json).unwrap_or(Value::Null);
+                let canvas = value.get("canvas").cloned().unwrap_or_else(|| json!({}));
+                let cw = canvas.get("width").and_then(|v| v.as_u64()).unwrap_or(1024);
+                let ch = canvas
+                    .get("height")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(1024);
                 Some((
                     "export_design_png",
                     json!({
@@ -705,17 +695,12 @@ fn map_image_studio_export<'a>(
                         "docHash": doc_hash,
                     }),
                     format!("设计工程《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 按确认版本渲染 PNG（{cw}×{ch}），核验文件可读并回传产物"
-                        ),
+                    format!("+ 按确认版本渲染 PNG（{cw}×{ch}），核验文件可读并回传产物"),
                     "免费 / 本地渲染导出",
                 ))
             }
             None => {
-                    *param_clarify_err = Some(format!(
-                        "找不到设计工程《{}》，可能已被删除",
-                        w.title
-                    ));
+                *param_clarify_err = Some(format!("找不到设计工程《{}》，可能已被删除", w.title));
                 None
             }
         }
@@ -731,19 +716,17 @@ fn map_character<'a>(
     param_clarify_err: &mut Option<String>,
 ) -> Result<Option<MappedTool<'a>>, String> {
     Ok({
-            let wants_image =
-                ["头像", "三视图", "正侧背", "立绘", "插画", "角色图"]
+        let wants_image = ["头像", "三视图", "正侧背", "立绘", "插画", "角色图"]
             .iter()
             .any(|k| user_text.contains(k));
         if wants_image {
-                let output_type = if user_text.contains("三视图")
-                    || user_text.contains("正侧背")
-                {
+            let output_type = if user_text.contains("三视图") || user_text.contains("正侧背")
+            {
                 "turnaround"
-                } else if user_text.contains("插画")
-                    || user_text.contains("立绘")
-                    || user_text.contains("全身")
-                {
+            } else if user_text.contains("插画")
+                || user_text.contains("立绘")
+                || user_text.contains("全身")
+            {
                 "illustration"
             } else {
                 "avatar"
@@ -753,12 +736,7 @@ fn map_character<'a>(
                 .and_then(|v| v.as_array())
                 .and_then(|arr| {
                     arr.iter()
-                            .filter_map(|c| {
-                                serde_json::from_value::<CharacterCard>(
-                                    c.clone(),
-                                )
-                                .ok()
-                            })
+                        .filter_map(|c| serde_json::from_value::<CharacterCard>(c.clone()).ok())
                         .find(|c| c.id == w.id)
                 });
             match card {
@@ -768,16 +746,12 @@ fn map_character<'a>(
                         "illustration" => "3:4",
                         _ => "1:1",
                     };
-                        let long_edge = if output_type == "turnaround" {
-                            1280
-                        } else {
-                            1024
-                        };
-                        let prompt = character_image_prompt(
-                            &card,
-                            output_type,
-                            user_text,
-                        );
+                    let long_edge = if output_type == "turnaround" {
+                        1280
+                    } else {
+                        1024
+                    };
+                    let prompt = character_image_prompt(&card, output_type, user_text);
                     let label = match output_type {
                         "turnaround" => "正侧背三视图",
                         "illustration" => "全身插画",
@@ -795,37 +769,29 @@ fn map_character<'a>(
                             "longEdge": long_edge,
                         }),
                         format!("角色卡《{}》({})", w.title, w.work_key),
-                            format!(
-                                "+ 绑定角色设定版本，生成{label}（{ratio}，参考图按需带上头像）"
-                            ),
+                        format!("+ 绑定角色设定版本，生成{label}（{ratio}，参考图按需带上头像）"),
                         "按生图模型配额计费 / 异步 Worker 任务",
                     ))
                 }
                 None => {
-                        *param_clarify_err =
-                            Some(format!("找不到角色卡《{}》", w.title));
+                    *param_clarify_err = Some(format!("找不到角色卡《{}》", w.title));
                     None
                 }
             }
-            } else if ["视频", "短片", "成片"]
-                .iter()
-                .any(|k| user_text.contains(k))
-            {
-                let video_id = format!(
-                    "vidp-{}",
-                    &sha256_hex(&format!("{}|{}", pid, w.work_key))[..12]
-                );
+        } else if ["视频", "短片", "成片"]
+            .iter()
+            .any(|k| user_text.contains(k))
+        {
+            let video_id = format!(
+                "vidp-{}",
+                &sha256_hex(&format!("{}|{}", pid, w.work_key))[..12]
+            );
             let source_version = character_list(root)
                 .get("items")
                 .and_then(|v| v.as_array())
                 .and_then(|arr| {
                     arr.iter()
-                            .filter_map(|c| {
-                                serde_json::from_value::<CharacterCard>(
-                                    c.clone(),
-                                )
-                                .ok()
-                            })
+                        .filter_map(|c| serde_json::from_value::<CharacterCard>(c.clone()).ok())
                         .find(|c| c.id == w.id)
                 })
                 .map(|c| character_version(&c))
@@ -840,25 +806,24 @@ fn map_character<'a>(
                     "sourceVersion": source_version,
                 }),
                 format!("角色卡《{}》({})", w.title, w.work_key),
-                    "+ 用角色头像/三视图创建视频工程，并记录角色来源"
-                        .to_owned(),
+                "+ 用角色头像/三视图创建视频工程，并记录角色来源".to_owned(),
                 "免费 / 本地工程写入",
             ))
         } else {
-        Some((
-        "update_character_card_draft",
-        json!({
-            "projectId": pid,
-            "workKey": w.work_key,
-            "note": user_text,
-        }),
-        format!("角色卡《{}》({})", w.title, w.work_key),
-                    format!(
-                        "+ 追加设定草稿备注：{}",
-                        user_text.chars().take(100).collect::<String>()
-                    ),
-        "免费 / 本地持久化写入",
-    ))
+            Some((
+                "update_character_card_draft",
+                json!({
+                    "projectId": pid,
+                    "workKey": w.work_key,
+                    "note": user_text,
+                }),
+                format!("角色卡《{}》({})", w.title, w.work_key),
+                format!(
+                    "+ 追加设定草稿备注：{}",
+                    user_text.chars().take(100).collect::<String>()
+                ),
+                "免费 / 本地持久化写入",
+            ))
         }
     })
 }
@@ -873,34 +838,33 @@ fn map_video_project<'a>(
     param_clarify_err: &mut Option<String>,
 ) -> Result<Option<MappedTool<'a>>, String> {
     Ok({
-            let local_motion_intent = looks_like_local_motion(user_text);
-            let autocut_intent = [
-                "自动剪辑",
-                "去静音",
-                "剪静音",
-                "删静音",
-                "自动粗剪",
-                "粗剪",
-                "缩短停顿",
+        let local_motion_intent = looks_like_local_motion(user_text);
+        let autocut_intent = [
+            "自动剪辑",
+            "去静音",
+            "剪静音",
+            "删静音",
+            "自动粗剪",
+            "粗剪",
+            "缩短停顿",
+        ]
+        .iter()
+        .any(|k| user_text.contains(k));
+        let shot_edit = ["镜", "镜头"].iter().any(|k| user_text.contains(k))
+            && [
+                "调到",
+                "移到",
+                "放到",
+                "挪到",
+                "时长",
+                "秒",
+                "替换",
+                "换素材",
+                "换成",
+                "换掉",
             ]
             .iter()
             .any(|k| user_text.contains(k));
-            let shot_edit =
-                ["镜", "镜头"].iter().any(|k| user_text.contains(k))
-                    && [
-                        "调到",
-                        "移到",
-                        "放到",
-                        "挪到",
-                        "时长",
-                        "秒",
-                        "替换",
-                        "换素材",
-                        "换成",
-                        "换掉",
-                    ]
-                .iter()
-                .any(|k| user_text.contains(k));
         if local_motion_intent {
             Some((
                 "create_local_motion_project",
@@ -953,70 +917,62 @@ fn map_video_project<'a>(
                 "免费 / 本地 ffmpeg 渲染",
             ))
         } else {
-                let tune = [
-                    "画幅",
-                    "比例",
-                    "帧率",
-                    "镜头时长",
-                    "转场",
-                    "运镜",
-                    "填充",
-                ]
-            .iter()
-            .any(|k| user_text.contains(k));
-        if tune {
-            let mut args = json!({
-                "projectId": pid,
-                "workKey": w.work_key,
-            });
-            if user_text.contains("9:16") {
-                args["ratio"] = json!("9:16");
-            } else if user_text.contains("1:1") {
-                args["ratio"] = json!("1:1");
-            } else if user_text.contains("16:9") {
-                args["ratio"] = json!("16:9");
-            }
-            if user_text.contains("24") {
-                args["fps"] = json!(24);
-            } else if user_text.contains("25") {
-                args["fps"] = json!(25);
-            } else if user_text.contains("30") {
-                args["fps"] = json!(30);
-            }
-            if let Some(td) = llm_plan_opt
-                .as_ref()
-                .and_then(|p| p.tool_args.as_ref())
-                .and_then(|a| a.get("clipDuration"))
-                .and_then(|v| v.as_f64())
-            {
-                args["clipDuration"] = json!(td);
-            }
-            Some((
-                "update_video_project_settings",
-                args,
-                format!("视频工程《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 调整视频参数：{}",
-                            user_text.chars().take(100).collect::<String>()
-                        ),
-                "免费 / 本地持久化写入",
-            ))
-        } else {
-            Some((
-                "create_video_project_draft",
-                json!({
+            let tune = ["画幅", "比例", "帧率", "镜头时长", "转场", "运镜", "填充"]
+                .iter()
+                .any(|k| user_text.contains(k));
+            if tune {
+                let mut args = json!({
                     "projectId": pid,
                     "workKey": w.work_key,
-                    "scriptNote": user_text,
-                }),
-                format!("视频工程《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 追加分镜脚本草稿：{}",
-                            user_text.chars().take(100).collect::<String>()
-                        ),
-                "免费 / 本地持久化写入",
-            ))
-        }
+                });
+                if user_text.contains("9:16") {
+                    args["ratio"] = json!("9:16");
+                } else if user_text.contains("1:1") {
+                    args["ratio"] = json!("1:1");
+                } else if user_text.contains("16:9") {
+                    args["ratio"] = json!("16:9");
+                }
+                if user_text.contains("24") {
+                    args["fps"] = json!(24);
+                } else if user_text.contains("25") {
+                    args["fps"] = json!(25);
+                } else if user_text.contains("30") {
+                    args["fps"] = json!(30);
+                }
+                if let Some(td) = llm_plan_opt
+                    .as_ref()
+                    .and_then(|p| p.tool_args.as_ref())
+                    .and_then(|a| a.get("clipDuration"))
+                    .and_then(|v| v.as_f64())
+                {
+                    args["clipDuration"] = json!(td);
+                }
+                Some((
+                    "update_video_project_settings",
+                    args,
+                    format!("视频工程《{}》({})", w.title, w.work_key),
+                    format!(
+                        "+ 调整视频参数：{}",
+                        user_text.chars().take(100).collect::<String>()
+                    ),
+                    "免费 / 本地持久化写入",
+                ))
+            } else {
+                Some((
+                    "create_video_project_draft",
+                    json!({
+                        "projectId": pid,
+                        "workKey": w.work_key,
+                        "scriptNote": user_text,
+                    }),
+                    format!("视频工程《{}》({})", w.title, w.work_key),
+                    format!(
+                        "+ 追加分镜脚本草稿：{}",
+                        user_text.chars().take(100).collect::<String>()
+                    ),
+                    "免费 / 本地持久化写入",
+                ))
+            }
         }
     })
 }
@@ -1034,12 +990,11 @@ fn map_music<'a>(
         let section_edit = ["小节", "副歌", "主歌", "桥段", "前奏", "尾奏"]
             .iter()
             .any(|k| user_text.contains(k))
-                && [
-                    "改", "快", "轻", "慢", "强", "弱", "音符", "旋律", "变奏",
-                    "调整",
-                ]
-                .iter()
-                .any(|k| user_text.contains(k));
+            && [
+                "改", "快", "轻", "慢", "强", "弱", "音符", "旋律", "变奏", "调整",
+            ]
+            .iter()
+            .any(|k| user_text.contains(k));
         if section_edit {
             match plan_music_section_edit(
                 root,
@@ -1072,55 +1027,51 @@ fn map_music<'a>(
                 "免费 / 本地音频合成",
             ))
         } else {
-        let edit_notes = ["音符", "旋律", "BPM", "bpm", "节拍", "速度"]
-            .iter()
-            .any(|k| user_text.contains(k));
-        if edit_notes {
-            let notes = llm_plan_opt
-                .as_ref()
-                .and_then(|p| p.tool_args.as_ref())
-                .and_then(|a| a.get("notes"))
-                .and_then(|v| v.as_array())
-                .cloned()
-                        .unwrap_or_else(|| {
-                            vec![json!(60), json!(62), json!(64), json!(65)]
-                        });
-            let bpm = llm_plan_opt
-                .as_ref()
-                .and_then(|p| p.tool_args.as_ref())
-                .and_then(|a| a.get("bpm"))
-                .and_then(|v| v.as_u64())
-                .unwrap_or(100);
-            Some((
-                "update_music_notes",
-                json!({
-                    "projectId": pid,
-                    "workKey": w.work_key,
-                    "notes": notes,
-                    "bpm": bpm,
-                }),
-                format!("音乐曲目《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 替换音符序列，BPM 改为 {bpm}（保留曲目其他字段）"
-                        ),
-                "免费 / 本地持久化写入",
-            ))
-        } else {
-            Some((
-                "create_music_track_draft",
-                json!({
-                    "projectId": pid,
-                    "workKey": w.work_key,
-                    "arrangementNote": user_text,
-                }),
-                format!("音乐曲目《{}》({})", w.title, w.work_key),
-                        format!(
-                            "+ 追加编排草稿备注：{}",
-                            user_text.chars().take(100).collect::<String>()
-                        ),
-                "免费 / 本地持久化写入",
-            ))
-        }
+            let edit_notes = ["音符", "旋律", "BPM", "bpm", "节拍", "速度"]
+                .iter()
+                .any(|k| user_text.contains(k));
+            if edit_notes {
+                let notes = llm_plan_opt
+                    .as_ref()
+                    .and_then(|p| p.tool_args.as_ref())
+                    .and_then(|a| a.get("notes"))
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_else(|| vec![json!(60), json!(62), json!(64), json!(65)]);
+                let bpm = llm_plan_opt
+                    .as_ref()
+                    .and_then(|p| p.tool_args.as_ref())
+                    .and_then(|a| a.get("bpm"))
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(100);
+                Some((
+                    "update_music_notes",
+                    json!({
+                        "projectId": pid,
+                        "workKey": w.work_key,
+                        "notes": notes,
+                        "bpm": bpm,
+                    }),
+                    format!("音乐曲目《{}》({})", w.title, w.work_key),
+                    format!("+ 替换音符序列，BPM 改为 {bpm}（保留曲目其他字段）"),
+                    "免费 / 本地持久化写入",
+                ))
+            } else {
+                Some((
+                    "create_music_track_draft",
+                    json!({
+                        "projectId": pid,
+                        "workKey": w.work_key,
+                        "arrangementNote": user_text,
+                    }),
+                    format!("音乐曲目《{}》({})", w.title, w.work_key),
+                    format!(
+                        "+ 追加编排草稿备注：{}",
+                        user_text.chars().take(100).collect::<String>()
+                    ),
+                    "免费 / 本地持久化写入",
+                ))
+            }
         }
     })
 }
@@ -1141,9 +1092,7 @@ fn map_novel<'a>(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_owned)
-                .unwrap_or_else(|| {
-                    format!("新章节草稿 ({})", now_secs() % 10000)
-                });
+            .unwrap_or_else(|| format!("新章节草稿 ({})", now_secs() % 10000));
         let llm_content = llm_plan_opt
             .as_ref()
             .and_then(|lp| lp.tool_args.as_ref())
@@ -1161,11 +1110,11 @@ fn map_novel<'a>(
                 "content": llm_content,
             }),
             format!("小说《{}》({})", w.title, w.work_key),
-                format!(
-                    "+ 新增章节草稿「{}」（{} 字，不覆盖已有正史章节）",
-                    llm_title,
-                    llm_content.chars().count()
-                ),
+            format!(
+                "+ 新增章节草稿「{}」（{} 字，不覆盖已有正史章节）",
+                llm_title,
+                llm_content.chars().count()
+            ),
             "免费 / 本地持久化写入",
         ))
     })

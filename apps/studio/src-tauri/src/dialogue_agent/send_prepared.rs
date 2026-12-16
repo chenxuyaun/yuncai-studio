@@ -1,16 +1,16 @@
 use super::*;
 
 // 按意图拆出的执行体。子模块私有：只被本文件的分发调用。
-mod handoff;
+mod character_card;
 mod cross_studio;
+mod execute_task;
+mod handoff;
 mod image_results;
 mod novel;
 mod project_memory;
-mod character_card;
+mod reply;
 mod script;
 mod workspace_query;
-mod execute_task;
-mod reply;
 
 /// 发送主流程在意图分类后交给各意图处理函数的只读输入（全是引用或 Copy 值，按值传递）。
 #[derive(Clone, Copy)]
@@ -271,8 +271,8 @@ fn classify_turn(
         "direct_qa".to_owned()
     } else {
         llm_plan_opt
-        .as_ref()
-        .map(|p| p.intent.clone())
+            .as_ref()
+            .map(|p| p.intent.clone())
             .unwrap_or_else(|| classify_intent(user_text, bound_pid.is_some()).to_owned())
     };
     // 多步骤脚本任务由应用判定，不交给模型自由选择；数量/绑定有问题时落到明确的澄清入口。
@@ -592,4 +592,3 @@ fn persist_turn(meta: TurnMeta<'_>, turn: TurnState) -> Result<Value, String> {
         "usedStreaming": used_streaming,
     }))
 }
-

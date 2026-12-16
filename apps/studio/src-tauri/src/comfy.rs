@@ -44,7 +44,10 @@ pub fn check_health(base_url: &str) -> ComfyStatus {
         };
     }
     let url = format!("{}/queue", base_url.trim_end_matches('/'));
-    match ureq::get(&url).timeout(std::time::Duration::from_secs(3)).call() {
+    match ureq::get(&url)
+        .timeout(std::time::Duration::from_secs(3))
+        .call()
+    {
         Ok(resp) => {
             let text = resp.into_string().unwrap_or_default();
             let val: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
@@ -63,7 +66,9 @@ pub fn check_health(base_url: &str) -> ComfyStatus {
             reachable: false,
             queue_running: 0,
             queue_pending: 0,
-            message: format!("未检测到 ComfyUI 服务（{base_url}）：{err}。请先启动 ComfyUI（默认 8188 端口）"),
+            message: format!(
+                "未检测到 ComfyUI 服务（{base_url}）：{err}。请先启动 ComfyUI（默认 8188 端口）"
+            ),
         },
     }
 }
@@ -146,7 +151,10 @@ pub fn upload_image(base_url: &str, path: &Path) -> Result<String, String> {
 
     let url = format!("{}/upload/image", base_url.trim_end_matches('/'));
     let resp = ureq::post(&url)
-        .set("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
+        .set(
+            "Content-Type",
+            &format!("multipart/form-data; boundary={boundary}"),
+        )
         .timeout(std::time::Duration::from_secs(20))
         .send_bytes(&body)
         .map_err(|e| format!("上传图片到 ComfyUI 失败：{e}"))?;
@@ -172,7 +180,11 @@ pub fn poll_result_to_cas(
         .map_err(|e| format!("查询 ComfyUI 任务失败：{e}"))?;
     let raw = resp.into_string().unwrap_or_default();
     let val: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-    let outputs = match val.get(prompt_id).and_then(|v| v.get("outputs")).and_then(|v| v.as_object()) {
+    let outputs = match val
+        .get(prompt_id)
+        .and_then(|v| v.get("outputs"))
+        .and_then(|v| v.as_object())
+    {
         Some(obj) => obj,
         None => return Ok(None),
     };
@@ -224,7 +236,10 @@ mod tests {
     #[test]
     fn controlnet_and_sam2_builders_produce_expected_nodes() {
         let cn = build_controlnet_prompt("香水海报", "depth", "ref.png", 1024, 1024);
-        assert_eq!(cn["2"]["inputs"]["control_net_name"], "control_v11f1p_sd15_depth.pth");
+        assert_eq!(
+            cn["2"]["inputs"]["control_net_name"],
+            "control_v11f1p_sd15_depth.pth"
+        );
         let sam = build_sam2_segment_prompt("bottle.png", "perfume bottle");
         assert_eq!(sam["2"]["class_type"], "SAM2Segment");
     }
@@ -253,8 +268,11 @@ mod tests {
                 }
             }
         });
-        let id = submit_prompt(&format!("http://{addr}"), build_sam2_segment_prompt("a.png", "cat"))
-            .unwrap_or_else(|e| panic!("submit failed: {e}"));
+        let id = submit_prompt(
+            &format!("http://{addr}"),
+            build_sam2_segment_prompt("a.png", "cat"),
+        )
+        .unwrap_or_else(|e| panic!("submit failed: {e}"));
         assert_eq!(id, "cid-123");
     }
 }

@@ -216,17 +216,29 @@ pub fn query_confirmed_prompt_hints(
         let (eid, raw) = r.map_err(|e| e.to_string())?;
         let rule: ExperienceRule = serde_json::from_str(&raw).unwrap_or_default();
         out.experience_ids.push(eid);
-        if let Some(vh) = rule.visual_hint.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(vh) = rule
+            .visual_hint
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             if !out.visual_hints.contains(&vh) {
                 out.visual_hints.push(vh);
             }
         }
-        if let Some(mh) = rule.motion_hint.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(mh) = rule
+            .motion_hint
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             if !out.motion_hints.contains(&mh) {
                 out.motion_hints.push(mh);
             }
         }
-        if let Some(nh) = rule.negative_hint.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(nh) = rule
+            .negative_hint
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             if !out.negative_hints.contains(&nh) {
                 out.negative_hints.push(nh);
             }

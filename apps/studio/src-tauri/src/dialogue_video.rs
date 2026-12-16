@@ -13,22 +13,21 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
+use crate::AppState;
 use crate::dialogue_media::{
-    claim_media_idempotency, collect_thread_candidates, finish_media_idempotency_failed,
-    finish_media_idempotency_submitted, format_media_label,
+    IdempotencyClaim, TargetLookup, claim_media_idempotency, collect_thread_candidates,
+    finish_media_idempotency_failed, finish_media_idempotency_submitted, format_media_label,
     looks_like_pure_question_or_discussion, looks_like_video_domain, new_msg_id, next_batch_no,
     now_secs, parse_ordinal_reference, parse_requested_ratio, resolve_image_target_in_thread,
-    validate_attached_images_for_thread, wait_for_inflight_idempotency, IdempotencyClaim,
-    TargetLookup,
+    validate_attached_images_for_thread, wait_for_inflight_idempotency,
 };
 use crate::muse_video::{self, MusePollOutcome, MuseVideoCancelOutcome, MuseVideoConfig};
 use crate::saios_store::{
-    update_dialogue_store, DialogueEditTarget, DialogueMediaItem, DialogueMessage, DialogueThread,
+    DialogueEditTarget, DialogueMediaItem, DialogueMessage, DialogueThread, update_dialogue_store,
 };
 use crate::scnet_video::{self, ScnetCancelOutcome, ScnetPollOutcome};
-use crate::AppState;
 
 const PROTOCOL_MUSE: &str = "muse";
 const PROTOCOL_VOLCENGINE_SEEDANCE: &str = yz_story_video::providers::PROTOCOL_VOLCENGINE_SEEDANCE;
@@ -188,7 +187,11 @@ impl ResolvedVideoBackend {
         match self {
             Self::Muse(cfg) => {
                 let m = cfg.model.trim();
-                if m.is_empty() { None } else { Some(m.to_owned()) }
+                if m.is_empty() {
+                    None
+                } else {
+                    Some(m.to_owned())
+                }
             }
             Self::VolcengineSeedance { model, .. }
             | Self::SiliconFlowWan { model, .. }
@@ -199,8 +202,9 @@ impl ResolvedVideoBackend {
     fn base_url(&self) -> String {
         match self {
             Self::Muse(cfg) => cfg.base_url.clone(),
-            Self::VolcengineSeedance { base_url, .. }
-            | Self::SiliconFlowWan { base_url, .. } => base_url.clone(),
+            Self::VolcengineSeedance { base_url, .. } | Self::SiliconFlowWan { base_url, .. } => {
+                base_url.clone()
+            }
             Self::Scnet { bridge, .. } => bridge.url.clone(),
         }
     }
@@ -253,7 +257,8 @@ fn infer_commercial_video_protocol_from_text(raw: &str) -> Option<&'static str> 
     if lower.contains("seedance") || lower.contains("即梦") || lower.contains("火山视频") {
         return Some(PROTOCOL_VOLCENGINE_SEEDANCE);
     }
-    if lower.contains("siliconflow") || lower.contains("硅基流动") || lower.contains("wan2.2-i2v") {
+    if lower.contains("siliconflow") || lower.contains("硅基流动") || lower.contains("wan2.2-i2v")
+    {
         return Some(PROTOCOL_SILICONFLOW_WAN);
     }
     None
@@ -286,7 +291,11 @@ fn scnet_display_meta(protocol: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn resolve_scnet_backend(protocol: &str, custom_label: Option<&str>, custom_model: Option<&str>) -> Option<ResolvedVideoBackend> {
+fn resolve_scnet_backend(
+    protocol: &str,
+    custom_label: Option<&str>,
+    custom_model: Option<&str>,
+) -> Option<ResolvedVideoBackend> {
     let bridge = yz_kernel::resolve_bridge_config();
     if bridge.url.trim().is_empty() || bridge.token.trim().is_empty() {
         return None;
@@ -398,7 +407,9 @@ fn resolve_submit_backend(
             && muse_cfg.base_url.trim_end_matches('/') == bridge.url.trim_end_matches('/');
         if let Some(proto) = infer_scnet_protocol_from_text_or_model(&muse_cfg.model) {
             if same_bridge_host || muse_cfg.label.to_ascii_lowercase().contains("scnet") {
-                if let Some(scnet) = resolve_scnet_backend(proto, Some(&muse_cfg.label), Some(&muse_cfg.model)) {
+                if let Some(scnet) =
+                    resolve_scnet_backend(proto, Some(&muse_cfg.label), Some(&muse_cfg.model))
+                {
                     return Ok(scnet);
                 }
             }
@@ -432,7 +443,10 @@ fn resolve_submit_backend(
 
 /// 严格按任务账本中持久绑定的 `protocol` + `provider_id` + `provider_base_url` 解析回查上游，
 /// 杜绝切换默认视频服务后旧任务误查另一上游。
-fn resolve_bound_backend(root: &Path, rec: &DialogueVideoJobRecord) -> Result<ResolvedVideoBackend, String> {
+fn resolve_bound_backend(
+    root: &Path,
+    rec: &DialogueVideoJobRecord,
+) -> Result<ResolvedVideoBackend, String> {
     let proto = rec.protocol.trim();
     if proto == PROTOCOL_VOLCENGINE_SEEDANCE || proto == PROTOCOL_SILICONFLOW_WAN {
         let pid = rec
@@ -440,7 +454,12 @@ fn resolve_bound_backend(root: &Path, rec: &DialogueVideoJobRecord) -> Result<Re
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| format!("任务 {} 缺少原始 provider_id，无法安全回查。", rec.local_job_id))?;
+            .ok_or_else(|| {
+                format!(
+                    "任务 {} 缺少原始 provider_id，无法安全回查。",
+                    rec.local_job_id
+                )
+            })?;
         let found = crate::models::provider_by_id_with_key(root, pid).ok_or_else(|| {
             format!(
                 "原视频服务「{}」（ID: {pid}）已删除或缺少密钥；为避免跨上游误查，已暂停同步。",
@@ -480,7 +499,10 @@ fn resolve_bound_backend(root: &Path, rec: &DialogueVideoJobRecord) -> Result<Re
         };
     }
 
-    if matches!(proto, PROTOCOL_SCNET_WAN22 | PROTOCOL_SCNET_COSMOS3 | PROTOCOL_SCNET_SVD) {
+    if matches!(
+        proto,
+        PROTOCOL_SCNET_WAN22 | PROTOCOL_SCNET_COSMOS3 | PROTOCOL_SCNET_SVD
+    ) {
         let bridge = yz_kernel::resolve_bridge_config();
         if bridge.url.trim().is_empty() || bridge.token.trim().is_empty() {
             return Err(format!(
@@ -488,7 +510,12 @@ fn resolve_bound_backend(root: &Path, rec: &DialogueVideoJobRecord) -> Result<Re
                 rec.provider_label
             ));
         }
-        if let Some(expected_url) = rec.provider_base_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(expected_url) = rec
+            .provider_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             if bridge.url.trim_end_matches('/') != expected_url.trim_end_matches('/') {
                 return Err(format!(
                     "原任务提交于 SCNet 桥 {}，当前桥地址已改为 {}；已拒绝跨上游误查，恢复原地址后可继续同步。",
@@ -512,14 +539,24 @@ fn resolve_bound_backend(root: &Path, rec: &DialogueVideoJobRecord) -> Result<Re
     }
 
     // Muse 协议：优先按持久绑定的 provider_id 精确查找原服务，绝不回退到切换后的其他服务
-    if let Some(pid) = rec.provider_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(pid) = rec
+        .provider_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let cfg = crate::resolve_muse_video_config_by_id(root, pid).ok_or_else(|| {
             format!(
                 "原视频服务「{}」（ID: {pid}）已删除或缺少密钥；为避免误查切换后的其他服务，已暂停同步。",
                 rec.provider_label
             )
         })?;
-        if let Some(expected_url) = rec.provider_base_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(expected_url) = rec
+            .provider_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             if cfg.base_url.trim_end_matches('/') != expected_url.trim_end_matches('/') {
                 return Err(format!(
                     "原视频服务「{}」地址已由 {} 变更为 {}；已拒绝跨端点误查。",
@@ -533,7 +570,9 @@ fn resolve_bound_backend(root: &Path, rec: &DialogueVideoJobRecord) -> Result<Re
     // 仅对升级前未记录 provider_id 的旧账本记录兼容回退一次
     crate::resolve_muse_video_config(root)
         .map(ResolvedVideoBackend::Muse)
-        .ok_or_else(|| "当前未检测到视频服务配置，恢复配置后可继续查询此任务，请勿重复提交。".to_owned())
+        .ok_or_else(|| {
+            "当前未检测到视频服务配置，恢复配置后可继续查询此任务，请勿重复提交。".to_owned()
+        })
 }
 
 fn video_ledger_mutex() -> &'static Mutex<()> {
@@ -556,8 +595,8 @@ fn save_video_ledger(path: &Path, ledger: &DialogueVideoLedger) -> Result<(), St
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建视频任务账本目录失败：{e}"))?;
     }
-    let text = serde_json::to_string_pretty(ledger)
-        .map_err(|e| format!("序列化视频任务账本失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(ledger).map_err(|e| format!("序列化视频任务账本失败：{e}"))?;
     crate::write_text_atomic(path, &text).map_err(|e| format!("写入视频任务账本失败：{e}"))
 }
 
@@ -565,7 +604,9 @@ fn update_video_ledger<R>(
     root: &Path,
     mutator: impl FnOnce(&mut DialogueVideoLedger) -> Result<R, String>,
 ) -> Result<R, String> {
-    let _guard = video_ledger_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = video_ledger_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = video_ledger_path(root);
     let _file_lock = crate::store_lock::FileLock::acquire(&path)?;
     let mut ledger = load_video_ledger(&path);
@@ -642,16 +683,29 @@ fn detect_unsupported_video_ratio(text: &str, explicit_override: Option<&str>) -
 }
 
 /// 推断视频输出比例（`16:9` 或 `9:16`）。
-fn resolve_video_ratio(text: &str, explicit_override: Option<&str>, source_ratio: Option<&str>) -> (String, bool) {
+fn resolve_video_ratio(
+    text: &str,
+    explicit_override: Option<&str>,
+    source_ratio: Option<&str>,
+) -> (String, bool) {
     if let Some(r) = explicit_override.map(str::trim).filter(|s| !s.is_empty()) {
         let is_land = r != "9:16";
         return (if is_land { "16:9" } else { "9:16" }.to_owned(), is_land);
     }
     let parsed = parse_requested_ratio(text, None);
-    if text.contains("竖屏") || text.contains("竖版") || text.contains("9:16") || text.contains("小红书") || text.contains("抖音") {
+    if text.contains("竖屏")
+        || text.contains("竖版")
+        || text.contains("9:16")
+        || text.contains("小红书")
+        || text.contains("抖音")
+    {
         return ("9:16".to_owned(), false);
     }
-    if text.contains("横屏") || text.contains("横版") || text.contains("宽屏") || text.contains("16:9") {
+    if text.contains("横屏")
+        || text.contains("横版")
+        || text.contains("宽屏")
+        || text.contains("16:9")
+    {
         return ("16:9".to_owned(), true);
     }
     if parsed == "9:16" || matches!(source_ratio, Some("3:4" | "2:3" | "9:16")) {
@@ -679,8 +733,23 @@ pub fn looks_like_video_followup(text: &str, thread: &DialogueThread) -> bool {
     }
 
     let motion_words = [
-        "镜头", "慢一点", "快一点", "更慢", "更快", "拉远", "推近", "推进",
-        "运镜", "摇镜", "环绕", "平移", "节奏", "动作", "动态", "视频", "这段",
+        "镜头",
+        "慢一点",
+        "快一点",
+        "更慢",
+        "更快",
+        "拉远",
+        "推近",
+        "推进",
+        "运镜",
+        "摇镜",
+        "环绕",
+        "平移",
+        "节奏",
+        "动作",
+        "动态",
+        "视频",
+        "这段",
     ];
     if active_is_video && motion_words.iter().any(|k| t.contains(k)) {
         return true;
@@ -698,7 +767,11 @@ fn find_latest_video_in_thread(
     if let Some(ref active) = thread.active_edit_target {
         if active.kind == "video" {
             if let Some(msg) = thread.messages.iter().find(|m| m.id == active.message_id) {
-                if let Some(it) = msg.media.iter().find(|i| i.id == active.media_id && i.kind == "video") {
+                if let Some(it) = msg
+                    .media
+                    .iter()
+                    .find(|i| i.id == active.media_id && i.kind == "video")
+                {
                     return Some((msg, it));
                 }
             }
@@ -744,9 +817,17 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
         && !explicit_engine_selected
         && !explicit_scnet_mention
         && thread.work_key.is_some()
-        && (["局部动效", "局部动画", "局部运动", "背景不动", "保留其他画面", "其他画面不动", "锁底图"]
-            .iter()
-            .any(|k| trimmed.contains(k))
+        && ([
+            "局部动效",
+            "局部动画",
+            "局部运动",
+            "背景不动",
+            "保留其他画面",
+            "其他画面不动",
+            "锁底图",
+        ]
+        .iter()
+        .any(|k| trimmed.contains(k))
             || (trimmed.contains("只让")
                 && ["动", "发光", "呼吸", "飘", "升", "摇", "摆", "流动"]
                     .iter()
@@ -787,12 +868,9 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
 
     // 1. 校验显式附带图片的会话隔离
     if !args.attached_images.is_empty() {
-        if let Err(err) = validate_attached_images_for_thread(
-            root,
-            &all_threads,
-            &thread,
-            &args.attached_images,
-        ) {
+        if let Err(err) =
+            validate_attached_images_for_thread(root, &all_threads, &thread, &args.attached_images)
+        {
             if err.starts_with("FILE_MISSING::") {
                 return Ok(json!({
                     "handled": true,
@@ -908,11 +986,8 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
     }
 
     if let Some(bot) = selected_bot.as_ref() {
-        effective_prompt = crate::saios_store::agent_bot_apply_media_guidance(
-            bot,
-            "video",
-            &effective_prompt,
-        );
+        effective_prompt =
+            crate::saios_store::agent_bot_apply_media_guidance(bot, "video", &effective_prompt);
     }
 
     // 3. 核对视频服务配置（支持 Muse 与 SCNet Wan2.2 / Cosmos3 / SVD-XT；未配置时给明确入口）
@@ -986,11 +1061,8 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
         };
     }
 
-    let (ratio, landscape) = resolve_video_ratio(
-        trimmed,
-        args.ratio.as_deref(),
-        source_ratio_hint.as_deref(),
-    );
+    let (ratio, landscape) =
+        resolve_video_ratio(trimmed, args.ratio.as_deref(), source_ratio_hint.as_deref());
 
     // 5. 遵循已启用的 Agent OS 监督/暂停/审批闸门（默认 Monitored 放行；Supervised/Manual 或已暂停时拦住并提示）
     if let Err(gate_err) =
@@ -1070,11 +1142,10 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
             IdempotencyClaim::ReconcileNeeded(entry) => {
                 // 提交中途断线/崩溃：先查视频任务账本与会话，绝不重复提交
                 let ledger = load_video_ledger(&video_ledger_path(root));
-                if let Some(rec) = ledger
-                    .jobs
-                    .iter()
-                    .find(|j| j.thread_id == args.thread_id && j.idempotency_key.as_deref() == Some(idem.as_str()))
-                {
+                if let Some(rec) = ledger.jobs.iter().find(|j| {
+                    j.thread_id == args.thread_id
+                        && j.idempotency_key.as_deref() == Some(idem.as_str())
+                }) {
                     let _ = finish_media_idempotency_submitted(
                         root,
                         &args.thread_id,
@@ -1179,7 +1250,9 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
             yz_story_video::providers::siliconflow_submit(&cfg, &req)
                 .map(|r| (r.upstream_job_id, r.raw_status))
         }
-        ResolvedVideoBackend::Scnet { protocol, bridge, .. } => match protocol.as_str() {
+        ResolvedVideoBackend::Scnet {
+            protocol, bridge, ..
+        } => match protocol.as_str() {
             PROTOCOL_SCNET_COSMOS3 => scnet_video::submit_cosmos3(
                 bridge,
                 Path::new(&source_image_path),
@@ -1188,12 +1261,10 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
                 seed_val,
             )
             .map(|j| (j.id, j.status)),
-            PROTOCOL_SCNET_SVD => scnet_video::submit(
-                bridge,
-                Path::new(&source_image_path),
-                &effective_prompt,
-            )
-            .map(|j| (j.id, j.status)),
+            PROTOCOL_SCNET_SVD => {
+                scnet_video::submit(bridge, Path::new(&source_image_path), &effective_prompt)
+                    .map(|j| (j.id, j.status))
+            }
             _ => scnet_video::submit_wan22(
                 bridge,
                 Path::new(&source_image_path),
@@ -1323,8 +1394,12 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
     let scnet_note = match backend.protocol() {
         PROTOCOL_VOLCENGINE_SEEDANCE => "（火山方舟 Seedance 商业协议，支持首帧锚定与运动提示词）",
         PROTOCOL_SILICONFLOW_WAN => "（硅基流动 Wan2.2-14B 高稳图生视频协议）",
-        PROTOCOL_SCNET_COSMOS3 => "（Cosmos3 试验路线：动作较明显但细线与纸纹可能漂移，需按成片观感核验）",
-        PROTOCOL_SCNET_WAN22 => "（SCNet Wan2.2 试验路线：约 2 秒 49 帧，推荐改用火山 Seedance 或硅基流动 Wan2.2-14B 获取完整成片）",
+        PROTOCOL_SCNET_COSMOS3 => {
+            "（Cosmos3 试验路线：动作较明显但细线与纸纹可能漂移，需按成片观感核验）"
+        }
+        PROTOCOL_SCNET_WAN22 => {
+            "（SCNet Wan2.2 试验路线：约 2 秒 49 帧，推荐改用火山 Seedance 或硅基流动 Wan2.2-14B 获取完整成片）"
+        }
         PROTOCOL_SCNET_SVD => "（SVD-XT 快速预览：不读取文字动作提示词，仅作基础动态预览）",
         _ => "",
     };
@@ -1422,7 +1497,13 @@ fn poll_commercial_backend(
         yz_story_video::providers::VideoPollOutcome::Succeeded { download_url } => {
             let safe_id: String = upstream_job_id
                 .chars()
-                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
                 .take(48)
                 .collect();
             let prefix = if matches!(bound, ResolvedVideoBackend::VolcengineSeedance { .. }) {
@@ -1456,7 +1537,11 @@ pub fn sync_dialogue_videos(root: &Path, thread_id: Option<&str>) -> Result<Valu
         .iter()
         .filter(|j| {
             let in_scope = thread_id.map(|tid| j.thread_id == tid).unwrap_or(true);
-            in_scope && matches!(j.status.as_str(), "pending" | "running" | "reconcile_pending")
+            in_scope
+                && matches!(
+                    j.status.as_str(),
+                    "pending" | "running" | "reconcile_pending"
+                )
         })
         .cloned()
         .collect();
@@ -1543,7 +1628,9 @@ pub fn sync_dialogue_videos(root: &Path, thread_id: Option<&str>) -> Result<Valu
             Ok(MusePollOutcome::DownloadFailed { error, .. }) => {
                 rec.status = "download_failed".to_owned();
                 rec.file_path = None;
-                rec.error = Some(format!("成片下载失败（任务已在上游生成，可重试下载而无需重算）：{error}"));
+                rec.error = Some(format!(
+                    "成片下载失败（任务已在上游生成，可重试下载而无需重算）：{error}"
+                ));
                 rec.updated_at = now;
             }
             Ok(MusePollOutcome::Failed(reason)) => {
@@ -1563,7 +1650,9 @@ pub fn sync_dialogue_videos(root: &Path, thread_id: Option<&str>) -> Result<Valu
                     rec.error = Some(format!("权限校验失败，暂无法查询上游状态：{err}"));
                 } else {
                     rec.status = "reconcile_pending".to_owned();
-                    rec.error = Some(format!("暂时无法查询上游状态（将稍后对账，请勿重复提交）：{err}"));
+                    rec.error = Some(format!(
+                        "暂时无法查询上游状态（将稍后对账，请勿重复提交）：{err}"
+                    ));
                 }
                 rec.updated_at = now;
                 pending_count += 1;
@@ -1648,17 +1737,14 @@ pub fn sync_dialogue_videos(root: &Path, thread_id: Option<&str>) -> Result<Valu
                     }
                 }
                 if touched_msg {
-                    let has_pending = msg.media.iter().any(|it| {
-                        matches!(it.status.as_str(), "pending" | "running")
+                    let has_pending = msg
+                        .media
+                        .iter()
+                        .any(|it| matches!(it.status.as_str(), "pending" | "running"));
+                    let has_reconcile = msg.media.iter().any(|it| it.status == "reconcile_pending");
+                    let has_done = msg.media.iter().any(|it| {
+                        it.status == "done" && it.file_path.is_some() && !it.file_missing
                     });
-                    let has_reconcile = msg
-                        .media
-                        .iter()
-                        .any(|it| it.status == "reconcile_pending");
-                    let has_done = msg
-                        .media
-                        .iter()
-                        .any(|it| it.status == "done" && it.file_path.is_some() && !it.file_missing);
                     let next_delivery = if has_pending {
                         "running"
                     } else if has_reconcile {
@@ -1769,16 +1855,24 @@ pub fn cancel_dialogue_media(
             };
             MuseVideoCancelOutcome::Unsupported(note)
         }
-        ResolvedVideoBackend::Scnet { bridge, .. } => match scnet_video::cancel(bridge, upstream_id)? {
-            ScnetCancelOutcome::Cancelled => MuseVideoCancelOutcome::Cancelled,
-            ScnetCancelOutcome::Unsupported(reason) => MuseVideoCancelOutcome::Unsupported(reason),
-        },
+        ResolvedVideoBackend::Scnet { bridge, .. } => {
+            match scnet_video::cancel(bridge, upstream_id)? {
+                ScnetCancelOutcome::Cancelled => MuseVideoCancelOutcome::Cancelled,
+                ScnetCancelOutcome::Unsupported(reason) => {
+                    MuseVideoCancelOutcome::Unsupported(reason)
+                }
+            }
+        }
     };
     let (cancel_state, new_status, msg_text) = match outcome {
-        MuseVideoCancelOutcome::Cancelled => ("cancelled", Some("cancelled"), "已取消视频任务".to_owned()),
-        MuseVideoCancelOutcome::CancelRequested => {
-            ("cancel_requested", None, "已向上游请求取消，等待上游确认。".to_owned())
+        MuseVideoCancelOutcome::Cancelled => {
+            ("cancelled", Some("cancelled"), "已取消视频任务".to_owned())
         }
+        MuseVideoCancelOutcome::CancelRequested => (
+            "cancel_requested",
+            None,
+            "已向上游请求取消，等待上游确认。".to_owned(),
+        ),
         MuseVideoCancelOutcome::Unsupported(reason) => ("unsupported", None, reason),
     };
 
@@ -1860,7 +1954,9 @@ pub fn retry_dialogue_video_download(
     let videos_dir = root.join("videos");
 
     let poll_outcome = match &bound {
-        ResolvedVideoBackend::Muse(cfg) => muse_video::poll_detailed(cfg, &videos_dir, upstream_id)?,
+        ResolvedVideoBackend::Muse(cfg) => {
+            muse_video::poll_detailed(cfg, &videos_dir, upstream_id)?
+        }
         ResolvedVideoBackend::VolcengineSeedance { .. }
         | ResolvedVideoBackend::SiliconFlowWan { .. } => {
             poll_commercial_backend(&bound, &videos_dir, upstream_id)?
@@ -1937,12 +2033,30 @@ mod tests {
 
     #[test]
     fn parses_video_durations_and_detects_unsupported_ratios() {
-        assert_eq!(parse_requested_video_duration("把这张做成 5 秒视频，镜头慢慢推进", None), (5, true));
-        assert_eq!(parse_requested_video_duration("做成十秒竖屏短视频", None), (10, true));
-        assert_eq!(parse_requested_video_duration("做成 30 秒视频", None), (30, true));
-        assert_eq!(parse_requested_video_duration("让它动起来", None), (5, false));
-        assert_eq!(detect_unsupported_video_ratio("做成 21:9 电影宽屏视频", None).as_deref(), Some("21:9"));
-        assert_eq!(detect_unsupported_video_ratio("做成 16:9 横屏视频", None), None);
+        assert_eq!(
+            parse_requested_video_duration("把这张做成 5 秒视频，镜头慢慢推进", None),
+            (5, true)
+        );
+        assert_eq!(
+            parse_requested_video_duration("做成十秒竖屏短视频", None),
+            (10, true)
+        );
+        assert_eq!(
+            parse_requested_video_duration("做成 30 秒视频", None),
+            (30, true)
+        );
+        assert_eq!(
+            parse_requested_video_duration("让它动起来", None),
+            (5, false)
+        );
+        assert_eq!(
+            detect_unsupported_video_ratio("做成 21:9 电影宽屏视频", None).as_deref(),
+            Some("21:9")
+        );
+        assert_eq!(
+            detect_unsupported_video_ratio("做成 16:9 横屏视频", None),
+            None
+        );
     }
 
     #[test]
@@ -1993,10 +2107,11 @@ mod tests {
     fn switching_default_video_provider_never_polls_wrong_upstream() {
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
 
-        let dir = std::env::temp_dir().join(format!("yc-vid-bind-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yc-vid-bind-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let hits_a = Arc::new(AtomicUsize::new(0));
@@ -2096,8 +2211,16 @@ mod tests {
         if listener_b.accept().is_ok() {
             hits_b.fetch_add(1, Ordering::SeqCst);
         }
-        assert_eq!(hits_a.load(Ordering::SeqCst), 1, "旧任务必须继续轮询原服务 A");
-        assert_eq!(hits_b.load(Ordering::SeqCst), 0, "切换后的新默认服务 B 绝不能收到旧任务轮询");
+        assert_eq!(
+            hits_a.load(Ordering::SeqCst),
+            1,
+            "旧任务必须继续轮询原服务 A"
+        );
+        assert_eq!(
+            hits_b.load(Ordering::SeqCst),
+            0,
+            "切换后的新默认服务 B 绝不能收到旧任务轮询"
+        );
 
         // 删除服务 A 后，轮询应诚实进入 reconcile_pending，绝不回退查服务 B
         crate::models::delete(&dir, &id_a).unwrap();

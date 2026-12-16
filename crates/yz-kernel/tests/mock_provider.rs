@@ -46,10 +46,7 @@ fn mock_edit_returns_png() {
 
 #[test]
 fn ensure_thumbnail_creates_cached_jpeg() {
-    let dir = std::env::temp_dir().join(format!(
-        "yz-thumb-test-{}",
-        uuid::Uuid::new_v4().simple()
-    ));
+    let dir = std::env::temp_dir().join(format!("yz-thumb-test-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&dir).unwrap();
     let data = UserData::at(dir.clone());
     data.ensure_assets_dir().unwrap();

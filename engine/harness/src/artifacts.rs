@@ -179,7 +179,9 @@ fn resolve_inputs_inner(
 }
 
 pub fn manifest_path(workspace: &Path, node_id: &str) -> PathBuf {
-    workspace.join(MANIFEST_DIR).join(format!("{node_id}.inputs.json"))
+    workspace
+        .join(MANIFEST_DIR)
+        .join(format!("{node_id}.inputs.json"))
 }
 
 /// 写 `<workspace>/pipeline/<node>.inputs.json`，返回写下的 manifest（含 `missing`）。
@@ -242,7 +244,10 @@ pub fn load_manifest(path: &Path) -> Result<Value, String> {
     let value: Value = serde_json::from_str(&text)
         .map_err(|error| format!("清单 {} 不是合法 JSON：{error}", path.display()))?;
     if value.get("inputs").and_then(|v| v.as_array()).is_none() {
-        return Err(format!("清单 {} 没有 inputs 数组（不是本模块写的格式？）", path.display()));
+        return Err(format!(
+            "清单 {} 没有 inputs 数组（不是本模块写的格式？）",
+            path.display()
+        ));
     }
     Ok(value)
 }
@@ -284,7 +289,11 @@ pub fn ffprobe_duration(path: &Path) -> Result<f64, String> {
     if !output.status.success() {
         let tail = String::from_utf8_lossy(&output.stderr);
         let tail: String = tail.chars().take(300).collect();
-        return Err(format!("ffprobe 退出码 {:?}：{}", output.status.code(), tail.trim()));
+        return Err(format!(
+            "ffprobe 退出码 {:?}：{}",
+            output.status.code(),
+            tail.trim()
+        ));
     }
     let text = String::from_utf8_lossy(&output.stdout);
     text.trim()
@@ -420,7 +429,9 @@ pub fn check_provenance(item: &Value, workspace: &Path) -> Value {
     // 3) 现在磁盘上的字节 vs 上游声明
     for path in &require {
         let Some((expected, expected_bytes, producer, label)) = declared.get(path) else {
-            errors.push(format!("上游清单里没有 {path}（没有任何上游节点声明产出过它）"));
+            errors.push(format!(
+                "上游清单里没有 {path}（没有任何上游节点声明产出过它）"
+            ));
             entries.push(json!({
                 "path": path, "match": false, "expected": Value::Null, "actual": Value::Null,
             }));
@@ -555,10 +566,17 @@ mod tests {
         spec["nodes"][3]["inputs"] = json!(["clips\\b.bin", "./clips/a.bin"]);
         let inputs = resolve_inputs(&spec, "stitch");
         assert_eq!(
-            inputs.iter().map(|item| item.path.as_str()).collect::<Vec<_>>(),
+            inputs
+                .iter()
+                .map(|item| item.path.as_str())
+                .collect::<Vec<_>>(),
             vec!["clips/b.bin", "clips/a.bin"]
         );
-        assert_eq!(inputs[0].producer.as_deref(), Some("clip-b"), "归因仍要指回产出它的节点");
+        assert_eq!(
+            inputs[0].producer.as_deref(),
+            Some("clip-b"),
+            "归因仍要指回产出它的节点"
+        );
 
         spec["nodes"][3]["inputs"] = json!("clips/a.bin");
         assert_eq!(resolve_inputs(&spec, "stitch").len(), 1);
@@ -643,11 +661,17 @@ mod tests {
         assert_eq!(bad["ok"], json!(false), "上游产物被改过就必须判负：{bad}");
         let errors = bad["errors"].as_array().unwrap();
         assert!(
-            errors.iter().any(|e| e.as_str().unwrap_or("").contains("sha256 与上游清单不符")),
+            errors
+                .iter()
+                .any(|e| e.as_str().unwrap_or("").contains("sha256 与上游清单不符")),
             "{errors:?}"
         );
         assert_eq!(bad["entries"][0]["match"], json!(false));
-        assert_eq!(bad["entries"][1]["match"], json!(true), "没被改的那条不跟着背锅");
+        assert_eq!(
+            bad["entries"][1]["match"],
+            json!(true),
+            "没被改的那条不跟着背锅"
+        );
     }
 
     /// 上游清单里根本没有这个路径 → 判负（不能因为「找不到就跳过」而放行）。
@@ -678,7 +702,10 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|error| error.as_str().unwrap_or("").contains("上游清单里没有 clips/ghost.mp4")));
+            .any(|error| error
+                .as_str()
+                .unwrap_or("")
+                .contains("上游清单里没有 clips/ghost.mp4")));
     }
 
     /// 两段清单对同一路径记了不同哈希 → 直接矛盾，判负并说清是哪两份。

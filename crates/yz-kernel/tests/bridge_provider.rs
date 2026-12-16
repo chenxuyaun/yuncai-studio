@@ -2,9 +2,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread;
 
-use yz_kernel::{
-    AspectRatio, BridgeProvider, ImageJobRequest, ImageOperation, ImageProvider,
-};
+use yz_kernel::{AspectRatio, BridgeProvider, ImageJobRequest, ImageOperation, ImageProvider};
 
 /// 1x1 PNG（用于 fake 响应中的 b64_json）
 const ONE_PX_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -116,13 +114,21 @@ fn bridge_generate_calls_generations_with_token() {
     assert_eq!(bytes, png_bytes());
 
     let (line, token) = rx.recv().expect("server should record request");
-    assert!(line.starts_with("POST /v1/images/edits"), "实际请求: {line}");
+    assert!(
+        line.starts_with("POST /v1/images/edits"),
+        "实际请求: {line}"
+    );
     assert_eq!(token, "X-Bridge-Token: secret-token");
 
-    let bytes = provider.generate(&request(ImageOperation::Generate)).expect("generate ok");
+    let bytes = provider
+        .generate(&request(ImageOperation::Generate))
+        .expect("generate ok");
     assert_eq!(bytes, png_bytes());
     let (line, token) = rx.recv().expect("server should record request");
-    assert!(line.starts_with("POST /v1/images/generations"), "实际请求: {line}");
+    assert!(
+        line.starts_with("POST /v1/images/generations"),
+        "实际请求: {line}"
+    );
     assert_eq!(token, "X-Bridge-Token: secret-token");
 
     let _ = std::fs::remove_dir_all(&dir);

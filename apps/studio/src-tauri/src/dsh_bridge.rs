@@ -258,21 +258,21 @@ fn parse_dsh_settings_models_with_env(
 
     let flush_model =
         |prov_id: &str, prov: &mut PartialProvider, cur: &mut Option<DshYamlModel>| {
-        if let Some(mut m) = cur.take() {
-            m.provider_key = prov_id.to_owned();
-            m.provider_name = if prov.display_name.is_empty() {
-                prov_id.to_owned()
-            } else {
-                prov.display_name.clone()
-            };
-            m.base_url = prov.base_url.clone();
-            m.api_key_env = prov.api_key_env.clone();
-            m.has_key = prov.has_inline_key
-                || (!prov.api_key_env.is_empty()
-                    && resolve_dsh_env_secret_with_map(&prov.api_key_env, env_map).is_some());
-            prov.models.push(m);
-        }
-    };
+            if let Some(mut m) = cur.take() {
+                m.provider_key = prov_id.to_owned();
+                m.provider_name = if prov.display_name.is_empty() {
+                    prov_id.to_owned()
+                } else {
+                    prov.display_name.clone()
+                };
+                m.base_url = prov.base_url.clone();
+                m.api_key_env = prov.api_key_env.clone();
+                m.has_key = prov.has_inline_key
+                    || (!prov.api_key_env.is_empty()
+                        && resolve_dsh_env_secret_with_map(&prov.api_key_env, env_map).is_some());
+                prov.models.push(m);
+            }
+        };
 
     let flush_provider = |prov_id: &mut Option<String>,
                           prov: &mut PartialProvider,
@@ -1410,7 +1410,8 @@ fn chat_complete_v2_with_timeout_and_images_and_tier(
     let mut candidates: Vec<Option<&str>> = if router_candidates.is_empty() {
         vec![None]
     } else if prioritize_tier_chain {
-        let mut all: Vec<Option<&str>> = router_candidates.iter().map(|m| Some(m.as_str())).collect();
+        let mut all: Vec<Option<&str>> =
+            router_candidates.iter().map(|m| Some(m.as_str())).collect();
         all.push(None);
         all
     } else {
@@ -1425,8 +1426,14 @@ fn chat_complete_v2_with_timeout_and_images_and_tier(
     // 携带真实图片时：若模型中心单独配了 VLM（如 Qwen3-VL / GLM-4V-Flash），优先路由到具备视觉能力的模型，
     // 避免把图像报文直接发给纯文本默认对话模型（如 deepseek-flash）导致报错。
     let vision_candidates = if !image_paths.is_empty()
-        && provider_id.map(str::trim).filter(|s| !s.is_empty()).is_none()
-        && model_override.map(str::trim).filter(|s| !s.is_empty()).is_none()
+        && provider_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_none()
+        && model_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .is_none()
     {
         models::vision_chat_models(root)
     } else {
@@ -1876,7 +1883,10 @@ pub fn gemini_computer_use_blocking(
                 let r: String = reason.chars().take(MAX_HTTP_ERROR_CHARS).collect();
                 format!("HTTP {code}：{r}")
             };
-            return Err(format!("Gemini Computer Use 请求失败（{}）：{brief}", endpoint.label));
+            return Err(format!(
+                "Gemini Computer Use 请求失败（{}）：{brief}",
+                endpoint.label
+            ));
         }
         Err(ureq::Error::Transport(err)) => {
             let latency_ms = started.elapsed().as_millis() as u64;
@@ -1960,17 +1970,17 @@ pub fn collect_dsh_status() -> DshRuntimeStatus {
     // 并发探测 4 个本地端口，避免未启动服务的 TCP 超时串行累加
     let (magpie_online, bridge_online, dsh_web_online, gateway_proxy_online) =
         std::thread::scope(|s| {
-        let h_magpie = s.spawn(|| probe_local_port(3425));
-        let h_bridge = s.spawn(|| probe_local_port(8792));
-        let h_web = s.spawn(|| probe_local_port(DSH_WEB_PORT));
-        let h_proxy = s.spawn(|| probe_local_port(8402));
-        (
-            h_magpie.join().unwrap_or(false),
-            h_bridge.join().unwrap_or(false),
-            h_web.join().unwrap_or(false),
-            h_proxy.join().unwrap_or(false),
-        )
-    });
+            let h_magpie = s.spawn(|| probe_local_port(3425));
+            let h_bridge = s.spawn(|| probe_local_port(8792));
+            let h_web = s.spawn(|| probe_local_port(DSH_WEB_PORT));
+            let h_proxy = s.spawn(|| probe_local_port(8402));
+            (
+                h_magpie.join().unwrap_or(false),
+                h_bridge.join().unwrap_or(false),
+                h_web.join().unwrap_or(false),
+                h_proxy.join().unwrap_or(false),
+            )
+        });
     let status = DshRuntimeStatus {
         dsh_home: home
             .as_ref()
@@ -2181,7 +2191,9 @@ pub fn creator_deslop_health_blocking(endpoint: Option<&str>) -> Value {
         .build();
     match agent.get(&health_url).call() {
         Ok(resp) => {
-            let val = resp.into_json::<Value>().unwrap_or_else(|_| json!({"ok": true}));
+            let val = resp
+                .into_json::<Value>()
+                .unwrap_or_else(|_| json!({"ok": true}));
             json!({
                 "ok": val.get("ok").and_then(|v| v.as_bool()).unwrap_or(true),
                 "model": val.get("model").and_then(|v| v.as_str()).unwrap_or("160-deslop"),
@@ -2911,7 +2923,10 @@ pub fn run_dsh_agent_turn(
     let bot = match bot_id.map(str::trim).filter(|value| !value.is_empty()) {
         Some(id) => {
             if !prefer_sdk_runtime {
-                return Err("Bot 工具权限只在受限 SDK Runtime 中执行，请先切换到 SDK Stdio Runtime".to_owned());
+                return Err(
+                    "Bot 工具权限只在受限 SDK Runtime 中执行，请先切换到 SDK Stdio Runtime"
+                        .to_owned(),
+                );
             }
             let bot = crate::saios_store::agent_bot_profile(root, id)
                 .ok_or_else(|| "所选 Bot 不存在".to_owned())?;
@@ -2929,15 +2944,16 @@ pub fn run_dsh_agent_turn(
     // 桌面端 Tauri 命令与 saios-server RPC 都走本函数，一处闸门两处生效。
     crate::saios_store::agent_os_gate(root, "learning-agent", "dsh_run_agent_turn", true)?;
 
-    let selected_model = model.or_else(|| bot.as_ref().and_then(|profile| profile.model.as_deref()));
+    let selected_model =
+        model.or_else(|| bot.as_ref().and_then(|profile| profile.model.as_deref()));
     let run_prompt = bot.as_ref().map_or_else(
         || trimmed.to_owned(),
-        |profile| format!(
-            "【Bot：{}】\n{}\n\n【用户任务】\n{}",
-            profile.name,
-            profile.instructions,
-            trimmed,
-        ),
+        |profile| {
+            format!(
+                "【Bot：{}】\n{}\n\n【用户任务】\n{}",
+                profile.name, profile.instructions, trimmed,
+            )
+        },
     );
 
     // Bot 运行必须使用调用前守卫；缺运行时、密钥或守卫时明确失败，不降级绕过配置。
@@ -2993,11 +3009,15 @@ pub fn run_dsh_agent_turn(
                                                 .and_then(|v| v.as_str())
                                                 .map(str::to_owned);
                                             name.filter(|_| {
-                                                harness_rs::dsh::notification_kind(ev) == "tool/call"
+                                                harness_rs::dsh::notification_kind(ev)
+                                                    == "tool/call"
                                             })
                                         })
                                         .collect();
-                                    crate::saios_store::agent_os_audit_disabled_tools(root, &called_tools)?;
+                                    crate::saios_store::agent_os_audit_disabled_tools(
+                                        root,
+                                        &called_tools,
+                                    )?;
 
                                     let summary_events: Vec<Value> = events
                                         .iter()
@@ -3109,7 +3129,8 @@ pub fn dsh_tool_registry(root: &Path) -> Result<Value, String> {
     let mut cfg = guarded_sdk_runtime_config(root, None, false)?;
     // Registry discovery must never contact a model provider.
     cfg.base_url = Some("http://127.0.0.1:1".to_owned());
-    cfg.api_key.get_or_insert_with(|| "catalog-no-network".to_owned());
+    cfg.api_key
+        .get_or_insert_with(|| "catalog-no-network".to_owned());
     let cwd = workspace_root().unwrap_or_else(|| root.to_path_buf());
     let mut runtime = harness_rs::dsh::Runtime::start_guarded(&cfg, &[], &[])?;
     runtime.request(
@@ -4123,7 +4144,8 @@ telemetry:
         assert_eq!(fast_chain[0], "auto/glm-5.3-flash");
         assert_eq!(fast_chain[1], "auto/gemini-3.1-flash-lite");
 
-        let (strong_chain, strong_prio) = build_tiered_router_candidates(&cfg, Some("strong"), &dsh);
+        let (strong_chain, strong_prio) =
+            build_tiered_router_candidates(&cfg, Some("strong"), &dsh);
         assert!(strong_prio);
         assert_eq!(strong_chain[0], "anthropic/claude-sonnet-4");
         assert_eq!(strong_chain[1], "anthropic/claude-opus-4");
@@ -4135,8 +4157,12 @@ telemetry:
 
     #[test]
     fn builds_and_parses_native_gemini_computer_use_payload() {
-        assert!(is_native_gemini_endpoint("https://generativelanguage.googleapis.com/v1beta"));
-        assert!(!is_native_gemini_endpoint("https://generativelanguage.googleapis.com/v1beta/openai"));
+        assert!(is_native_gemini_endpoint(
+            "https://generativelanguage.googleapis.com/v1beta"
+        ));
+        assert!(!is_native_gemini_endpoint(
+            "https://generativelanguage.googleapis.com/v1beta/openai"
+        ));
 
         assert_eq!(
             build_gemini_generate_url(
@@ -4167,7 +4193,9 @@ telemetry:
             Some(0.1),
         );
         assert_eq!(
-            payload.pointer("/tools/0/computer_use/environment").and_then(|v| v.as_str()),
+            payload
+                .pointer("/tools/0/computer_use/environment")
+                .and_then(|v| v.as_str()),
             Some("ENVIRONMENT_BROWSER")
         );
         assert_eq!(

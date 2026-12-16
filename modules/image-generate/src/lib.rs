@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use yz_kernel::{
     AspectRatio, FeatureModule, HistoryDb, ImageJobRequest, ImageOperation, ModuleCommand,
     ModuleDescriptor, ModuleId, PromptConfig, PromptEntry, PromptLoader, PromptPage, PromptQuery,
-    UserData, egui, palette, quiet_button_with, resources, ratio_card, section_label, select_value,
+    UserData, egui, palette, quiet_button_with, ratio_card, resources, section_label, select_value,
 };
 
 /// 输出长边尺寸。三档够用，且都对应真实请求的 width/height。
@@ -156,7 +156,9 @@ impl GenerateModule {
         if self.result_texture.is_some() {
             return;
         }
-        let Some(path) = &self.result_path else { return };
+        let Some(path) = &self.result_path else {
+            return;
+        };
         if let Some(color_image) = yz_kernel::load_color_image(path) {
             self.result_texture = Some(ui.ctx().load_texture(
                 "generate-result",
@@ -244,7 +246,10 @@ impl GenerateModule {
         ) {
             dialog = dialog.add_filter("JPEG 图片", &["jpg", "jpeg"]);
         }
-        if matches!(source.extension().and_then(|ext| ext.to_str()), Some("webp")) {
+        if matches!(
+            source.extension().and_then(|ext| ext.to_str()),
+            Some("webp")
+        ) {
             dialog = dialog.add_filter("WebP 图片", &["webp"]);
         }
         let Some(target) = dialog.save_file() else {
@@ -304,8 +309,15 @@ impl FeatureModule for GenerateModule {
         let has = self.has_result();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            if quiet_button_with(ui, "放大", Some(yz_kernel::Glyph::Magnify), button_w, action_h, can_view)
-                .clicked()
+            if quiet_button_with(
+                ui,
+                "放大",
+                Some(yz_kernel::Glyph::Magnify),
+                button_w,
+                action_h,
+                can_view,
+            )
+            .clicked()
                 && can_view
             {
                 self.zoom = match self.zoom {
@@ -314,14 +326,28 @@ impl FeatureModule for GenerateModule {
                     _ => 2.0,
                 };
             }
-            if quiet_button_with(ui, "适应窗口", Some(yz_kernel::Glyph::Expand), button_w, action_h, can_view)
-                .clicked()
+            if quiet_button_with(
+                ui,
+                "适应窗口",
+                Some(yz_kernel::Glyph::Expand),
+                button_w,
+                action_h,
+                can_view,
+            )
+            .clicked()
                 && can_view
             {
                 self.zoom = 0.0;
             }
-            if quiet_button_with(ui, "另存为", Some(yz_kernel::Glyph::Download), button_w, action_h, has)
-                .clicked()
+            if quiet_button_with(
+                ui,
+                "另存为",
+                Some(yz_kernel::Glyph::Download),
+                button_w,
+                action_h,
+                has,
+            )
+            .clicked()
                 && has
             {
                 self.save_as();
@@ -359,11 +385,8 @@ impl FeatureModule for GenerateModule {
                     let (rect, response) =
                         ui.allocate_exact_size(egui::vec2(thumb_w, thumb_h), egui::Sense::click());
                     let hovered = response.hovered();
-                    ui.painter().rect_filled(
-                        rect,
-                        egui::CornerRadius::same(5),
-                        palette::CANVAS,
-                    );
+                    ui.painter()
+                        .rect_filled(rect, egui::CornerRadius::same(5), palette::CANVAS);
                     if let Some(texture) = &item.texture {
                         // 等比缩放「完整显示」（contain），不裁切：
                         // 缩略图是给人认图的，裁掉一半反而认不出是哪张。
@@ -371,15 +394,11 @@ impl FeatureModule for GenerateModule {
                         let scale = (rect.width() / tex.x)
                             .min(rect.height() / tex.y)
                             .max(0.0001);
-                        let draw_rect =
-                            egui::Rect::from_center_size(rect.center(), tex * scale);
+                        let draw_rect = egui::Rect::from_center_size(rect.center(), tex * scale);
                         ui.painter().image(
                             texture.id(),
                             draw_rect,
-                            egui::Rect::from_min_max(
-                                egui::pos2(0.0, 0.0),
-                                egui::pos2(1.0, 1.0),
-                            ),
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                             egui::Color32::WHITE,
                         );
                     }
@@ -388,7 +407,11 @@ impl FeatureModule for GenerateModule {
                         egui::CornerRadius::same(5),
                         egui::Stroke::new(
                             if hovered { 1.5 } else { 1.0 },
-                            if hovered { palette::MUTED } else { palette::FIELD_LINE },
+                            if hovered {
+                                palette::MUTED
+                            } else {
+                                palette::FIELD_LINE
+                            },
                         ),
                         egui::StrokeKind::Inside,
                     );
@@ -462,7 +485,9 @@ impl FeatureModule for GenerateModule {
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 let enabled = !self.prompt.trim().is_empty();
-                if quiet_button_with(ui, "清空", None, 68.0, row_height, enabled).clicked() && enabled {
+                if quiet_button_with(ui, "清空", None, 68.0, row_height, enabled).clicked()
+                    && enabled
+                {
                     self.prompt.clear();
                 }
                 ui.add_space(8.0);
@@ -505,9 +530,7 @@ impl FeatureModule for GenerateModule {
                 ui.add_space(7.0);
                 let options: Vec<(OutputSize, &str)> =
                     OutputSize::ALL.iter().map(|s| (*s, s.label())).collect();
-                if let Some(picked) =
-                    select_value(ui, "output-size", self.size, &options, col_w)
-                {
+                if let Some(picked) = select_value(ui, "output-size", self.size, &options, col_w) {
                     self.size = picked;
                 }
             });
@@ -526,7 +549,11 @@ impl FeatureModule for GenerateModule {
         // 提交
         ui.add_space(22.0);
         let can_submit = !self.prompt.trim().is_empty() && !self.busy;
-        let label = if self.busy { "正在生成…" } else { "生成图片" };
+        let label = if self.busy {
+            "正在生成…"
+        } else {
+            "生成图片"
+        };
         let response = yz_kernel::accent_button(ui, label, !self.busy, can_submit, 46.0);
         if response.clicked() && can_submit {
             let (width, height) = self.dimensions();
@@ -594,7 +621,6 @@ impl FeatureModule for GenerateModule {
 }
 
 impl GenerateModule {
-
     /// 右栏「提示词库」抽屉。
     ///
     /// 交互：搜索框（300ms 防抖）→ 分类 chips → 结果列表（点一行即填入画面描述并收起）。
@@ -699,11 +725,7 @@ impl GenerateModule {
         ui.add_space(10.0);
 
         if let Some(error) = self.palette_error.clone() {
-            ui.label(
-                egui::RichText::new(error)
-                    .size(12.0)
-                    .color(palette::ACCENT),
-            );
+            ui.label(egui::RichText::new(error).size(12.0).color(palette::ACCENT));
             ui.add_space(8.0);
             if quiet_button_with(ui, "重试", None, 72.0, 28.0, true).clicked() {
                 self.request_prompt_page(self.palette_page_index);
@@ -726,17 +748,14 @@ impl GenerateModule {
 
         // 分类 chips（服务端按出现次数排好序）
         if !page.categories.is_empty() {
-            let all_chips: Vec<(Option<String>, String, usize)> = std::iter::once((
-                None,
-                "全部".to_owned(),
-                page.total,
-            ))
-            .chain(
-                page.categories
-                    .iter()
-                    .map(|(name, count)| (Some(name.clone()), name.clone(), *count)),
-            )
-            .collect();
+            let all_chips: Vec<(Option<String>, String, usize)> =
+                std::iter::once((None, "全部".to_owned(), page.total))
+                    .chain(
+                        page.categories
+                            .iter()
+                            .map(|(name, count)| (Some(name.clone()), name.clone(), *count)),
+                    )
+                    .collect();
             // 分类有三十多个：全摊开会把结果列表挤没。默认只放「全部 + 前 7」，
             // 其余收进「更多分类」；展开后限高滚动，列表仍然看得见。
             // 也不用横向 ScrollArea —— 右栏只有三百来像素，会把 chip 从中间截断。
@@ -767,7 +786,11 @@ impl GenerateModule {
                     if all_chips.len() > COLLAPSED
                         && yz_kernel::filter_chip(
                             ui,
-                            if show_all { "收起分类" } else { "更多分类" },
+                            if show_all {
+                                "收起分类"
+                            } else {
+                                "更多分类"
+                            },
                             false,
                         )
                         .clicked()
@@ -796,12 +819,19 @@ impl GenerateModule {
         }
 
         ui.label(
-            egui::RichText::new(format!("共 {} 条 · 点卡片填入，点「复制」只复制", page.total))
-                .size(11.0)
-                .color(palette::MUTED),
+            egui::RichText::new(format!(
+                "共 {} 条 · 点卡片填入，点「复制」只复制",
+                page.total
+            ))
+            .size(11.0)
+            .color(palette::MUTED),
         );
         if let Some(notice) = &self.palette_notice {
-            ui.label(egui::RichText::new(notice).size(11.0).color(palette::ACCENT));
+            ui.label(
+                egui::RichText::new(notice)
+                    .size(11.0)
+                    .color(palette::ACCENT),
+            );
         }
         ui.add_space(6.0);
 
@@ -932,7 +962,8 @@ impl GenerateModule {
         let pages = page.total.div_ceil(30).max(1);
         ui.horizontal(|ui| {
             let has_prev = self.palette_page_index > 0;
-            if quiet_button_with(ui, "上一页", None, 64.0, 26.0, has_prev).clicked() && has_prev {
+            if quiet_button_with(ui, "上一页", None, 64.0, 26.0, has_prev).clicked() && has_prev
+            {
                 let next = self.palette_page_index - 1;
                 self.request_prompt_page(next);
             }
@@ -942,7 +973,8 @@ impl GenerateModule {
                     .color(palette::MUTED),
             );
             let has_next = self.palette_page_index + 1 < pages;
-            if quiet_button_with(ui, "下一页", None, 64.0, 26.0, has_next).clicked() && has_next {
+            if quiet_button_with(ui, "下一页", None, 64.0, 26.0, has_next).clicked() && has_next
+            {
                 let next = self.palette_page_index + 1;
                 self.request_prompt_page(next);
             }
@@ -1025,7 +1057,9 @@ impl GenerateModule {
 
         // 等比缩放居中（contain），不裁切
         let tex = texture.size_vec2();
-        let scale = (rect.width() / tex.x).min(rect.height() / tex.y).max(0.0001);
+        let scale = (rect.width() / tex.x)
+            .min(rect.height() / tex.y)
+            .max(0.0001);
         let draw = tex * scale;
         let image_rect = egui::Rect::from_center_size(rect.center(), draw);
         painter.image(
@@ -1044,10 +1078,8 @@ impl GenerateModule {
                 palette::PAPER,
             );
             let size = galley.size() + egui::vec2(12.0, 6.0);
-            let tag_rect = egui::Rect::from_min_size(
-                rect.left_top() + egui::vec2(12.0, 12.0),
-                size,
-            );
+            let tag_rect =
+                egui::Rect::from_min_size(rect.left_top() + egui::vec2(12.0, 12.0), size);
             painter.rect_filled(
                 tag_rect,
                 egui::CornerRadius::same(3),

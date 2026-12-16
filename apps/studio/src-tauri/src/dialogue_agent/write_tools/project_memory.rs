@@ -42,9 +42,7 @@ pub(super) fn confirm_project_memory(
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .find(|m| {
-                    m.get("content").and_then(|v| v.as_str()) == Some(content.as_str())
-                })
+                .find(|m| m.get("content").and_then(|v| v.as_str()) == Some(content.as_str()))
                 .cloned()
         })
         .ok_or_else(|| "写入后无法从项目记忆重新读到这条内容".to_owned())?;

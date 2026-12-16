@@ -30,9 +30,6 @@ use yz_story_video::engine::{
     load_shot, load_take, reconcile_on_startup, record_take_generated, record_take_observed,
     record_take_reviewed, rollback_shot_commit, upsert_asset_story_state,
 };
-use yz_story_video::nkg::{
-    add_event_causal_edge, query_nkg_snapshot, upsert_character_knowledge, upsert_nkg_relation,
-};
 use yz_story_video::experience::{
     ExperienceRule, create_candidate_experience, delete_experience, list_experiences,
     update_experience_status,
@@ -49,6 +46,9 @@ use yz_story_video::models::{
     FindingSeverity, JevDomain, JevFinding, JevReport, JevStage, MediaObservation, RepairAction,
     RepairPlan, ShotLifecycleState, ShotRecord, StoryBible, StoryFilmDsl, TakeLifecycleState,
     TakeRecord, new_prefixed_id, now_ms,
+};
+use yz_story_video::nkg::{
+    add_event_causal_edge, query_nkg_snapshot, upsert_character_knowledge, upsert_nkg_relation,
 };
 use yz_story_video::providers::{
     DEFAULT_SILICONFLOW_WAN_I2V_MODEL, DEFAULT_VOLCENGINE_SEEDANCE_MODEL, PROTOCOL_MUSE_VIDEO,
@@ -114,7 +114,11 @@ fn resolve_cas_path(root: &Path, sha: &str) -> Option<String> {
 }
 
 /// 将对白/配音音频字节原子落盘到 `<data_root>/music-exports/cas/<sha256>.<ext>`（复用受控媒体根）。
-fn store_audio_cas_bytes(root: &Path, bytes: &[u8], ext: &str) -> Result<(String, PathBuf), String> {
+fn store_audio_cas_bytes(
+    root: &Path,
+    bytes: &[u8],
+    ext: &str,
+) -> Result<(String, PathBuf), String> {
     if bytes.is_empty() {
         return Err("音频字节为空，拒绝落盘".to_owned());
     }
@@ -630,7 +634,9 @@ fn build_deterministic_screenplay(title: &str, novel: &str, target_shots: usize)
             chunks[idx % total].clone()
         } else {
             let start = (idx * total) / target_shots;
-            let end = (((idx + 1) * total) / target_shots).max(start + 1).min(total);
+            let end = (((idx + 1) * total) / target_shots)
+                .max(start + 1)
+                .min(total);
             let joined = chunks[start..end].join("。");
             let mut clipped: String = joined.chars().take(90).collect();
             if joined.chars().count() > 90 {
@@ -778,7 +784,8 @@ pub fn draft_screenplay(root: &Path, args: DraftScreenplayArgs) -> Result<Value,
         fallback_reason = Some("尚未配置对话模型，生成本地结构化剧本草稿".to_owned());
     }
 
-    let mut result = parsed.unwrap_or_else(|| build_deterministic_screenplay(&final_title, novel, target_shots));
+    let mut result =
+        parsed.unwrap_or_else(|| build_deterministic_screenplay(&final_title, novel, target_shots));
     // 归一化角色音色
     if let Some(chars) = result.get_mut("characters").and_then(|v| v.as_array_mut()) {
         for (idx, c) in chars.iter_mut().enumerate() {
@@ -802,9 +809,18 @@ pub fn draft_screenplay(root: &Path, args: DraftScreenplayArgs) -> Result<Value,
             let mut buf = vec![format!("# 影视分场剧本 · {final_title}"), String::new()];
             for b in beats {
                 let no = b.get("beatNo").and_then(|v| v.as_u64()).unwrap_or(1);
-                let heading = b.get("sceneHeading").and_then(|v| v.as_str()).unwrap_or("主场景");
-                let fr = b.get("framing").and_then(|v| v.as_str()).unwrap_or("medium_shot");
-                let ang = b.get("cameraAngle").and_then(|v| v.as_str()).unwrap_or("eye_level");
+                let heading = b
+                    .get("sceneHeading")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("主场景");
+                let fr = b
+                    .get("framing")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("medium_shot");
+                let ang = b
+                    .get("cameraAngle")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("eye_level");
                 let act = b.get("visualAction").and_then(|v| v.as_str()).unwrap_or("");
                 let spk = b.get("speaker").and_then(|v| v.as_str()).unwrap_or("");
                 let dlg = b.get("dialogue").and_then(|v| v.as_str()).unwrap_or("");
@@ -839,11 +855,46 @@ fn build_deterministic_shots_even(novel: &str, target_shots: usize) -> Vec<Value
     let total = chunks.len();
     let mut out = Vec::with_capacity(target_shots);
     let patterns = [
-        ("establishing", "wide_establishing", "high_angle", 24u32, "slow_push_in", "高位建立全景，展现空间层次与人物相对关系"),
-        ("ots_over_shoulder", "medium_closeup", "over_shoulder_left", 85u32, "static_tension", "85mm过左肩正打构图，前景虚化，焦点锁定对面人物表情"),
-        ("action_beat", "medium_shot", "eye_level", 35u32, "steady_track", "中景跟拍单一核心动作，保持180度轴线"),
-        ("insert_prop", "extreme_closeup", "top_down_insert", 100u32, "slow_push_in", "垂直微距大特写聚焦关键道具与局部细节"),
-        ("reaction_closeup", "close_up", "over_shoulder_right", 85u32, "slow_tilt_up", "85mm过右肩反打近景特写，捕捉强烈微表情反应"),
+        (
+            "establishing",
+            "wide_establishing",
+            "high_angle",
+            24u32,
+            "slow_push_in",
+            "高位建立全景，展现空间层次与人物相对关系",
+        ),
+        (
+            "ots_over_shoulder",
+            "medium_closeup",
+            "over_shoulder_left",
+            85u32,
+            "static_tension",
+            "85mm过左肩正打构图，前景虚化，焦点锁定对面人物表情",
+        ),
+        (
+            "action_beat",
+            "medium_shot",
+            "eye_level",
+            35u32,
+            "steady_track",
+            "中景跟拍单一核心动作，保持180度轴线",
+        ),
+        (
+            "insert_prop",
+            "extreme_closeup",
+            "top_down_insert",
+            100u32,
+            "slow_push_in",
+            "垂直微距大特写聚焦关键道具与局部细节",
+        ),
+        (
+            "reaction_closeup",
+            "close_up",
+            "over_shoulder_right",
+            85u32,
+            "slow_tilt_up",
+            "85mm过右肩反打近景特写，捕捉强烈微表情反应",
+        ),
     ];
     for idx in 0..target_shots {
         let text = if total == 0 {
@@ -852,7 +903,9 @@ fn build_deterministic_shots_even(novel: &str, target_shots: usize) -> Vec<Value
             chunks[idx % total].clone()
         } else {
             let start = (idx * total) / target_shots;
-            let end = (((idx + 1) * total) / target_shots).max(start + 1).min(total);
+            let end = (((idx + 1) * total) / target_shots)
+                .max(start + 1)
+                .min(total);
             let joined = chunks[start..end].join("。");
             let mut clipped: String = joined.chars().take(90).collect();
             if joined.chars().count() > 90 {
@@ -933,7 +986,9 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
     if args.use_ai && !is_mock_mode(root) && crate::models::chat_service(root).is_some() {
         let sys_prompt = "你是电影级 AI 短剧总导演与视听分镜引擎。必须严格遵守电影视听语言（正反打、过肩镜、高低俯仰拍、单人特写、道具大特写、180度轴线、每镜仅1个清晰主动作）。只输出单个合法 JSON 对象：严禁思考过程、严禁 Markdown 围栏、严禁 JSON 外文本，字符串内不换行，引号用中文弯引号“”。";
         let source_block = if let Some(ref sp) = screenplay_input {
-            format!("【作者审核通过的影视剧本（请严格按剧本节拍、情绪与台词拆解分镜）】：\n{sp}\n\n【原著小说参考】：\n{novel}")
+            format!(
+                "【作者审核通过的影视剧本（请严格按剧本节拍、情绪与台词拆解分镜）】：\n{sp}\n\n【原著小说参考】：\n{novel}"
+            )
         } else {
             format!("【小说正文（请先在脑中改编为紧凑影视剧本，再拆解为电影分镜）】：\n{novel}")
         };
@@ -1074,7 +1129,12 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         .unwrap_or_default();
     if char_specs.is_empty() {
         let (g, v) = infer_character_voice(None, None, &visual_style, "主角", 0);
-        char_specs.push(("主角".to_owned(), format!("故事主角，写实电影形象，{visual_style}"), g, v));
+        char_specs.push((
+            "主角".to_owned(),
+            format!("故事主角，写实电影形象，{visual_style}"),
+            g,
+            v,
+        ));
     }
 
     // 多道具解析：优先读取 props 数组，同时向后兼容旧单数 prop 对象
@@ -1133,10 +1193,20 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
     };
 
     let stored_screenplay = screenplay_input.clone().unwrap_or_else(|| {
-        let mut lines = vec![format!("# 影视分场剧本 · {final_title}"), format!("> {logline}"), String::new()];
+        let mut lines = vec![
+            format!("# 影视分场剧本 · {final_title}"),
+            format!("> {logline}"),
+            String::new(),
+        ];
         for (i, s) in shot_specs.iter().enumerate() {
-            let fr = s.get("framing").and_then(|v| v.as_str()).unwrap_or("medium_shot");
-            let ang = s.get("cameraAngle").and_then(|v| v.as_str()).unwrap_or("eye_level");
+            let fr = s
+                .get("framing")
+                .and_then(|v| v.as_str())
+                .unwrap_or("medium_shot");
+            let ang = s
+                .get("cameraAngle")
+                .and_then(|v| v.as_str())
+                .unwrap_or("eye_level");
             let act = s
                 .get("primaryAction")
                 .or_else(|| s.get("action"))
@@ -1170,7 +1240,12 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
 
         let total_dur_est: f64 = shot_specs
             .iter()
-            .map(|s| s.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(4.5).clamp(2.0, 10.0))
+            .map(|s| {
+                s.get("durationSec")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(4.5)
+                    .clamp(2.0, 10.0)
+            })
             .sum();
         let policy = AdaptationPolicy {
             genre: genre.clone(),
@@ -1194,7 +1269,14 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         let style_asset_id = new_prefixed_id("ast_style");
         let prop_assets: Vec<(String, String, String, String)> = prop_specs
             .iter()
-            .map(|(n, vis)| (new_prefixed_id("ast_prop"), new_prefixed_id("ent_prop"), n.clone(), vis.clone()))
+            .map(|(n, vis)| {
+                (
+                    new_prefixed_id("ast_prop"),
+                    new_prefixed_id("ent_prop"),
+                    n.clone(),
+                    vis.clone(),
+                )
+            })
             .collect();
         let clue_id = new_prefixed_id("clu");
 
@@ -1391,11 +1473,29 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
                 Some(voice_id.as_str()),
             )?;
         }
-        insert_asset(&tx, &loc_asset_id, Some(&loc_entity_id), "location", &loc_name, &loc_visual, None, None)?;
+        insert_asset(
+            &tx,
+            &loc_asset_id,
+            Some(&loc_entity_id),
+            "location",
+            &loc_name,
+            &loc_visual,
+            None,
+            None,
+        )?;
         for (paid, peid, pname, pvis) in &prop_assets {
             insert_asset(&tx, paid, Some(peid), "prop", pname, pvis, None, None)?;
         }
-        insert_asset(&tx, &style_asset_id, None, "style", "剧集电影影调", &visual_style, None, None)?;
+        insert_asset(
+            &tx,
+            &style_asset_id,
+            None,
+            "style",
+            "剧集电影影调",
+            &visual_style,
+            None,
+            None,
+        )?;
 
         for (idx, s) in shot_specs.iter().enumerate() {
             let order = (idx + 1) as i32;
@@ -1444,7 +1544,13 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
                 .filter(|v| !v.is_empty())
                 .unwrap_or(match shot_type {
                     "insert_prop" => "top_down_insert",
-                    "ots_over_shoulder" => if idx % 2 == 0 { "over_shoulder_left" } else { "over_shoulder_right" },
+                    "ots_over_shoulder" => {
+                        if idx % 2 == 0 {
+                            "over_shoulder_left"
+                        } else {
+                            "over_shoulder_right"
+                        }
+                    }
                     "establishing" => "high_angle",
                     _ => "eye_level",
                 })
@@ -1466,8 +1572,12 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
                 .unwrap_or(match camera_angle.as_str() {
-                    "over_shoulder_left" => "85mm过左肩正打构图，前景左肩浅景深虚化，焦点锁定对面人物面部表情",
-                    "over_shoulder_right" => "85mm过右肩反打构图，前景右肩浅景深虚化，焦点锁定对面人物面部表情",
+                    "over_shoulder_left" => {
+                        "85mm过左肩正打构图，前景左肩浅景深虚化，焦点锁定对面人物面部表情"
+                    }
+                    "over_shoulder_right" => {
+                        "85mm过右肩反打构图，前景右肩浅景深虚化，焦点锁定对面人物面部表情"
+                    }
                     "high_angle" => "高位俯拍纵深构图，强化居高临下压迫感",
                     "low_angle" => "低位仰拍构图，增强人物威慑与空间层次",
                     "top_down_insert" => "垂直微距道具居中大特写，细节清晰锐利",
@@ -1509,7 +1619,11 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
             let speaker_idx = if !speaker_name.is_empty() {
                 char_specs
                     .iter()
-                    .position(|(n, _, _, _)| n == speaker_name || speaker_name.contains(n.as_str()) || n.contains(speaker_name))
+                    .position(|(n, _, _, _)| {
+                        n == speaker_name
+                            || speaker_name.contains(n.as_str())
+                            || n.contains(speaker_name)
+                    })
                     .unwrap_or(0)
             } else {
                 0
@@ -1541,7 +1655,8 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
             if !is_prop_insert {
                 if let Some(arr) = s.get("castNames").and_then(|v| v.as_array()) {
                     for item in arr {
-                        if let Some(cname) = item.as_str().map(str::trim).filter(|n| !n.is_empty()) {
+                        if let Some(cname) = item.as_str().map(str::trim).filter(|n| !n.is_empty())
+                        {
                             if let Some(ci) = char_specs.iter().position(|(n, _, _, _)| {
                                 n == cname || cname.contains(n.as_str()) || n.contains(cname)
                             }) {
@@ -1577,7 +1692,8 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
                 }
             }
 
-            let is_ots = camera_angle == "over_shoulder_left" || camera_angle == "over_shoulder_right";
+            let is_ots =
+                camera_angle == "over_shoulder_left" || camera_angle == "over_shoulder_right";
             let cast_items: Vec<DslCastItem> = matched_char_indices
                 .iter()
                 .enumerate()
@@ -1663,7 +1779,12 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
                     asset_id: paid.clone(),
                     entity_id: Some(peid.clone()),
                     state_version_id: None,
-                    prominence: if is_prop_insert { "extreme_macro_focus" } else { "hero_focus" }.to_owned(),
+                    prominence: if is_prop_insert {
+                        "extreme_macro_focus"
+                    } else {
+                        "hero_focus"
+                    }
+                    .to_owned(),
                     interaction: "key_prop".to_owned(),
                 });
             }
@@ -1767,7 +1888,8 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
             .map_err(|e| format!("写入镜头 {shot_id} 失败：{e}"))?;
         }
 
-        tx.commit().map_err(|e| format!("提交新剧集事务失败：{e}"))?;
+        tx.commit()
+            .map_err(|e| format!("提交新剧集事务失败：{e}"))?;
     }
 
     let _ = crate::design_db::set_work_link(
@@ -1949,7 +2071,9 @@ pub fn story_detail(root: &Path, story_id: &str) -> Result<Value, String> {
     let mut shots_out = Vec::new();
     {
         let mut stmt = conn
-            .prepare("SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC")
+            .prepare(
+                "SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC",
+            )
             .map_err(|e| e.to_string())?;
         let shot_ids: Vec<String> = stmt
             .query_map(params![story_id], |r| r.get(0))
@@ -2074,7 +2198,9 @@ pub fn story_detail(root: &Path, story_id: &str) -> Result<Value, String> {
             };
             sv["takes"] = Value::Array(takes_json);
             sv["latestJevReport"] = latest_jev.unwrap_or(Value::Null);
-            sv["previewKeyframePath"] = latest_keyframe_path.map(Value::String).unwrap_or(Value::Null);
+            sv["previewKeyframePath"] = latest_keyframe_path
+                .map(Value::String)
+                .unwrap_or(Value::Null);
             sv["previewVideoPath"] = latest_video_path.map(Value::String).unwrap_or(Value::Null);
             sv["previewAudioPath"] = latest_audio_path.map(Value::String).unwrap_or(Value::Null);
             shots_out.push(sv);
@@ -2125,10 +2251,18 @@ pub fn story_detail(root: &Path, story_id: &str) -> Result<Value, String> {
     let experiences = list_experiences(conn, story_id).unwrap_or_default();
 
     let entity_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM nkg_entities WHERE story_id = ?1", params![story_id], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM nkg_entities WHERE story_id = ?1",
+            params![story_id],
+            |r| r.get(0),
+        )
         .unwrap_or(0);
     let knowledge_count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM nkg_character_knowledge WHERE story_id = ?1", params![story_id], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM nkg_character_knowledge WHERE story_id = ?1",
+            params![story_id],
+            |r| r.get(0),
+        )
         .unwrap_or(0);
 
     Ok(json!({
@@ -2210,7 +2344,12 @@ pub fn update_asset_spec(root: &Path, args: UpdateAssetSpecArgs) -> Result<Value
         {
             spec.identity_lock_prompt = p.to_owned();
         }
-        if let Some(g) = args.gender.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(g) = args
+            .gender
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             spec.gender = Some(g.to_ascii_lowercase());
         }
         if let Some(v) = args.voice_id.as_deref().map(str::trim) {
@@ -2245,19 +2384,35 @@ pub fn update_shot(root: &Path, args: UpdateShotArgs) -> Result<Value, String> {
         if shot.story_id != args.story_id {
             return Err("镜头不属于指定剧集".to_owned());
         }
-        if let Some(p) = args.shot_purpose.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(p) = args
+            .shot_purpose
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             shot.shot_purpose = p;
         }
         if let Some(d) = args.duration_sec {
             shot.duration_sec = d.clamp(1.0, 15.0);
         }
-        if let Some(cm) = args.camera_motion.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(cm) = args
+            .camera_motion
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             shot.film_dsl.camera.motion = cm;
         }
-        if let Some(fr) = args.framing.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(fr) = args
+            .framing
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             shot.film_dsl.camera.framing = fr;
         }
-        if let Some(ang) = args.camera_angle.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(ang) = args
+            .camera_angle
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             shot.film_dsl.camera.angle = ang;
         }
         if let Some(act) = args.action {
@@ -2295,7 +2450,11 @@ pub fn update_shot(root: &Path, args: UpdateShotArgs) -> Result<Value, String> {
                 });
             }
         }
-        if let Some(spk_id) = args.speaker_asset_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()) {
+        if let Some(spk_id) = args
+            .speaker_asset_id
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+        {
             if let Some(first) = shot.film_dsl.audio.dialogue.first_mut() {
                 first.speaker_asset_id = spk_id;
             }
@@ -2379,7 +2538,12 @@ pub fn compile_shot(
                      LEFT JOIN takes t ON t.take_id = s.active_take_id
                      WHERE s.episode_id = ?1 AND s.episode_shot_order = ?2",
                     params![shot.episode_id, shot.episode_shot_order - 1],
-                    |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+                    |r| {
+                        Ok((
+                            r.get::<_, Option<String>>(0)?,
+                            r.get::<_, Option<String>>(1)?,
+                        ))
+                    },
                 )
                 .optional()
                 .unwrap_or(None)
@@ -2487,8 +2651,7 @@ pub fn generate_asset_visual(
         count: 1,
     };
     let bytes = provider.generate(&req)?;
-    let cas_meta =
-        crate::design_db::import_asset_bytes(root, &bytes, &format!("{asset_id}.png"))?;
+    let cas_meta = crate::design_db::import_asset_bytes(root, &bytes, &format!("{asset_id}.png"))?;
 
     let dispatch = {
         let _guard = lock_db();
@@ -2626,7 +2789,11 @@ pub fn generate_keyframe(root: &Path, story_id: &str, shot_id: &str) -> Result<V
             )
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| v.get("aspectRatio").and_then(|r| r.as_str()).map(str::to_owned))
+            .and_then(|v| {
+                v.get("aspectRatio")
+                    .and_then(|r| r.as_str())
+                    .map(str::to_owned)
+            })
             .unwrap_or_else(|| "16:9".to_owned());
         (shot, ref_paths, ratio_str)
     };
@@ -2711,8 +2878,12 @@ pub fn generate_keyframe(root: &Path, story_id: &str, shot_id: &str) -> Result<V
         };
         let take = record_take_observed(&mut db, &take.take_id, obs)?;
         let shot_now = load_shot(db.conn(), shot_id)?;
-        let (l2_trace, _esc, l2_findings) =
-            evaluate_l2_tier(root, JevStage::KeyframeReview, &shot_now, take.observation.as_ref());
+        let (l2_trace, _esc, l2_findings) = evaluate_l2_tier(
+            root,
+            JevStage::KeyframeReview,
+            &shot_now,
+            take.observation.as_ref(),
+        );
         let signals = ExternalTierSignals {
             l2_trace: Some(l2_trace),
             l3_trace: None,
@@ -2767,7 +2938,15 @@ fn observe_video_file(root: &Path, video_path: &Path) -> Result<MediaObservation
 
     let extract_at = |ts: f64, out: &Path| {
         let _ = Command::new(&ffmpeg)
-            .args(["-y", "-hide_banner", "-loglevel", "error", "-ss", &format!("{ts:.3}"), "-i"])
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-ss",
+                &format!("{ts:.3}"),
+                "-i",
+            ])
             .arg(video_path)
             .args(["-frames:v", "1"])
             .arg(out)
@@ -2950,7 +3129,11 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
             )
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| v.get("aspectRatio").and_then(|r| r.as_str()).map(str::to_owned))
+            .and_then(|v| {
+                v.get("aspectRatio")
+                    .and_then(|r| r.as_str())
+                    .map(str::to_owned)
+            })
             .unwrap_or_else(|| "16:9".to_owned());
         let ratio = args
             .ratio
@@ -2983,7 +3166,8 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
 
     // 显式演练模式：立刻产出带真实运动条纹的 MP4 并走完 Observed → JEV Reviewed 全链路
     if is_mock_mode(root) {
-        let tmp_mp4 = std::env::temp_dir().join(format!("yz-mock-{}.mp4", uuid::Uuid::new_v4().simple()));
+        let tmp_mp4 =
+            std::env::temp_dir().join(format!("yz-mock-{}.mp4", uuid::Uuid::new_v4().simple()));
         render_mock_moving_video_mp4(&tmp_mp4)?;
         let (vid_sha, cas_video_path) = store_video_cas_from_file(root, &tmp_mp4)?;
         let _ = std::fs::remove_file(&tmp_mp4);
@@ -3054,26 +3238,26 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
     }
 
     let target = match engine_choice {
-        Some(PROTOCOL_VOLCENGINE_SEEDANCE) | Some("seedance") => {
-            Target::Seedance(
-                crate::models::provider_by_host_with_key(
-                    root,
-                    "volces.com",
-                    DEFAULT_VOLCENGINE_SEEDANCE_MODEL,
-                )
-                .ok_or_else(|| "尚未配置火山方舟密钥（请在系统设置 → 模型中心添加火山方舟服务）。".to_owned())?,
+        Some(PROTOCOL_VOLCENGINE_SEEDANCE) | Some("seedance") => Target::Seedance(
+            crate::models::provider_by_host_with_key(
+                root,
+                "volces.com",
+                DEFAULT_VOLCENGINE_SEEDANCE_MODEL,
             )
-        }
-        Some(PROTOCOL_SILICONFLOW_WAN) | Some("siliconflow") => {
-            Target::SiliconFlow(
-                crate::models::provider_by_host_with_key(
-                    root,
-                    "siliconflow",
-                    DEFAULT_SILICONFLOW_WAN_I2V_MODEL,
-                )
-                .ok_or_else(|| "尚未配置硅基流动密钥（请在系统设置 → 模型中心添加硅基流动服务）。".to_owned())?,
+            .ok_or_else(|| {
+                "尚未配置火山方舟密钥（请在系统设置 → 模型中心添加火山方舟服务）。".to_owned()
+            })?,
+        ),
+        Some(PROTOCOL_SILICONFLOW_WAN) | Some("siliconflow") => Target::SiliconFlow(
+            crate::models::provider_by_host_with_key(
+                root,
+                "siliconflow",
+                DEFAULT_SILICONFLOW_WAN_I2V_MODEL,
             )
-        }
+            .ok_or_else(|| {
+                "尚未配置硅基流动密钥（请在系统设置 → 模型中心添加硅基流动服务）。".to_owned()
+            })?,
+        ),
         Some(PROTOCOL_MUSE_VIDEO) | Some("muse") => Target::Muse(
             crate::resolve_muse_video_config(root)
                 .ok_or_else(|| "尚未配置 Muse 视频服务。".to_owned())?,
@@ -3081,20 +3265,24 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
         _ => {
             if let Some(m) = crate::resolve_muse_video_config(root) {
                 match detect_video_protocol(&m.base_url, &m.model) {
-                    Some(PROTOCOL_VOLCENGINE_SEEDANCE) => Target::Seedance(crate::models::VideoServiceRecord {
-                        id: m.provider_id.unwrap_or_else(|| "ark".to_owned()),
-                        label: m.label,
-                        base_url: m.base_url,
-                        model: m.model,
-                        key: m.key,
-                    }),
-                    Some(PROTOCOL_SILICONFLOW_WAN) => Target::SiliconFlow(crate::models::VideoServiceRecord {
-                        id: m.provider_id.unwrap_or_else(|| "siliconflow".to_owned()),
-                        label: m.label,
-                        base_url: m.base_url,
-                        model: m.model,
-                        key: m.key,
-                    }),
+                    Some(PROTOCOL_VOLCENGINE_SEEDANCE) => {
+                        Target::Seedance(crate::models::VideoServiceRecord {
+                            id: m.provider_id.unwrap_or_else(|| "ark".to_owned()),
+                            label: m.label,
+                            base_url: m.base_url,
+                            model: m.model,
+                            key: m.key,
+                        })
+                    }
+                    Some(PROTOCOL_SILICONFLOW_WAN) => {
+                        Target::SiliconFlow(crate::models::VideoServiceRecord {
+                            id: m.provider_id.unwrap_or_else(|| "siliconflow".to_owned()),
+                            label: m.label,
+                            base_url: m.base_url,
+                            model: m.model,
+                            key: m.key,
+                        })
+                    }
                     _ => Target::Muse(m),
                 }
             } else if let Some(s) = crate::models::provider_by_host_with_key(
@@ -3406,8 +3594,13 @@ pub fn sync_video_take(root: &Path, story_id: &str, take_id: &str) -> Result<Val
                     l3_trace: None,
                     extra_findings: l2_findings,
                 };
-                let report =
-                    review_observed_take_with_tiers(db.conn(), &shot_now, &take_obs, prior, &signals)?;
+                let report = review_observed_take_with_tiers(
+                    db.conn(),
+                    &shot_now,
+                    &take_obs,
+                    prior,
+                    &signals,
+                )?;
                 record_take_reviewed(&mut db, take_id, &report, false)?;
                 let _ = dispatch_outbox(&mut db);
                 report
@@ -3479,14 +3672,18 @@ pub fn commit_shot(
                 let first_summary = serde_json::from_str::<Vec<Value>>(&findings_raw)
                     .ok()
                     .and_then(|arr| {
-                        arr.first()
-                            .and_then(|f| f.get("summary").and_then(|s| s.as_str()).map(str::to_owned))
+                        arr.first().and_then(|f| {
+                            f.get("summary").and_then(|s| s.as_str()).map(str::to_owned)
+                        })
                     })
                     .unwrap_or_else(|| format!("镜头 #{} 修复后通过提交", shot.episode_shot_order));
-                let motion_hint = shot
-                    .compiled_prompts
-                    .as_ref()
-                    .map(|p| p.motion_prompt.positive.chars().take(120).collect::<String>());
+                let motion_hint = shot.compiled_prompts.as_ref().map(|p| {
+                    p.motion_prompt
+                        .positive
+                        .chars()
+                        .take(120)
+                        .collect::<String>()
+                });
                 let _ = create_candidate_experience(
                     db.conn(),
                     Some(story_id),
@@ -3541,12 +3738,18 @@ pub fn export_episode(
             )
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| v.get("aspectRatio").and_then(|r| r.as_str()).map(str::to_owned))
+            .and_then(|v| {
+                v.get("aspectRatio")
+                    .and_then(|r| r.as_str())
+                    .map(str::to_owned)
+            })
             .unwrap_or_else(|| "16:9".to_owned());
 
         let mut stmt = db
             .conn()
-            .prepare("SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC")
+            .prepare(
+                "SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC",
+            )
             .map_err(|e| e.to_string())?;
         let shot_ids: Vec<String> = stmt
             .query_map(params![story_id], |r| r.get(0))
@@ -3571,7 +3774,11 @@ pub fn export_episode(
             let mut chosen_path: Option<(String, &str, f64)> = None;
             if let Some(active_tid) = shot.active_take_id.as_deref() {
                 if let Ok(tk) = load_take(db.conn(), active_tid) {
-                    if let Some(vp) = tk.video_cas_sha256.as_deref().and_then(|h| resolve_cas_path(root, h)) {
+                    if let Some(vp) = tk
+                        .video_cas_sha256
+                        .as_deref()
+                        .and_then(|h| resolve_cas_path(root, h))
+                    {
                         let dur = tk
                             .observation
                             .as_ref()
@@ -3580,8 +3787,16 @@ pub fn export_episode(
                             .clamp(1.0, 15.0);
                         chosen_path = Some((vp, "committed_video", dur));
                     } else if allow_keyframe_fallback {
-                        if let Some(kp) = tk.keyframe_cas_sha256.as_deref().and_then(|h| resolve_cas_path(root, h)) {
-                            chosen_path = Some((kp, "committed_keyframe", shot.duration_sec.clamp(1.0, 15.0)));
+                        if let Some(kp) = tk
+                            .keyframe_cas_sha256
+                            .as_deref()
+                            .and_then(|h| resolve_cas_path(root, h))
+                        {
+                            chosen_path = Some((
+                                kp,
+                                "committed_keyframe",
+                                shot.duration_sec.clamp(1.0, 15.0),
+                            ));
                         }
                     }
                 }
@@ -3624,7 +3839,8 @@ pub fn export_episode(
                     .unwrap_or(None);
                 if let Some(ksha) = latest_kf {
                     if let Some(kp) = resolve_cas_path(root, &ksha) {
-                        chosen_path = Some((kp, "keyframe_fallback", shot.duration_sec.clamp(1.0, 15.0)));
+                        chosen_path =
+                            Some((kp, "keyframe_fallback", shot.duration_sec.clamp(1.0, 15.0)));
                     }
                 }
             }
@@ -3718,9 +3934,12 @@ pub fn export_episode(
         "1:1" => (960, 960),
         _ => (1280, 720),
     };
-    let all_still_preview = clip_sources
-        .iter()
-        .all(|c| matches!(c["sourceKind"].as_str(), Some("committed_keyframe" | "keyframe_fallback")));
+    let all_still_preview = clip_sources.iter().all(|c| {
+        matches!(
+            c["sourceKind"].as_str(),
+            Some("committed_keyframe" | "keyframe_fallback")
+        )
+    });
     let plan = crate::video_tools::VideoPlan {
         clips,
         width,
@@ -3836,7 +4055,8 @@ pub fn nkg_upsert_relation(root: &Path, args: NkgUpsertRelationArgs) -> Result<V
     {
         let _guard = lock_db();
         let db = open_db(root)?;
-        let clock = yz_story_video::models::StoryClock::new(args.day_index, "REL", args.clock_order);
+        let clock =
+            yz_story_video::models::StoryClock::new(args.day_index, "REL", args.clock_order);
         upsert_nkg_relation(
             db.conn(),
             &args.story_id,
@@ -3848,7 +4068,12 @@ pub fn nkg_upsert_relation(root: &Path, args: NkgUpsertRelationArgs) -> Result<V
             &args.note,
         )?;
     }
-    nkg_snapshot(root, &args.story_id, Some(args.day_index), Some(args.clock_order))
+    nkg_snapshot(
+        root,
+        &args.story_id,
+        Some(args.day_index),
+        Some(args.clock_order),
+    )
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -3872,7 +4097,8 @@ pub fn nkg_upsert_knowledge(root: &Path, args: NkgUpsertKnowledgeArgs) -> Result
     {
         let _guard = lock_db();
         let db = open_db(root)?;
-        let clock = yz_story_video::models::StoryClock::new(args.day_index, "KNW", args.clock_order);
+        let clock =
+            yz_story_video::models::StoryClock::new(args.day_index, "KNW", args.clock_order);
         upsert_character_knowledge(
             db.conn(),
             &args.story_id,
@@ -3884,7 +4110,12 @@ pub fn nkg_upsert_knowledge(root: &Path, args: NkgUpsertKnowledgeArgs) -> Result
             args.believed_value.as_deref(),
         )?;
     }
-    nkg_snapshot(root, &args.story_id, Some(args.day_index), Some(args.clock_order))
+    nkg_snapshot(
+        root,
+        &args.story_id,
+        Some(args.day_index),
+        Some(args.clock_order),
+    )
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -3928,7 +4159,8 @@ pub fn asset_upsert_state(root: &Path, args: AssetUpsertStateArgs) -> Result<Val
     let dispatch = {
         let _guard = lock_db();
         let mut db = open_db(root)?;
-        let clock = yz_story_video::models::StoryClock::new(args.day_index, "STATE", args.clock_order);
+        let clock =
+            yz_story_video::models::StoryClock::new(args.day_index, "STATE", args.clock_order);
         upsert_asset_story_state(
             &mut db,
             &args.story_id,
@@ -4060,7 +4292,10 @@ fn evaluate_l2_tier(
                         JevDomain::Cinematic,
                         FindingSeverity::Warn,
                         "CIN_L2_STILL_PROMPT_RISK",
-                        format!("L2 TypeSafe JEV 提示首帧提示词可能混入跨时刻过程描述（置信 {:.2}）", 1.0 - noul),
+                        format!(
+                            "L2 TypeSafe JEV 提示首帧提示词可能混入跨时刻过程描述（置信 {:.2}）",
+                            1.0 - noul
+                        ),
                         "visual_prompt",
                         Some(RepairAction::RecompileVisualPrompt),
                         vec![json!({"noul": noul})],
@@ -4075,7 +4310,10 @@ fn evaluate_l2_tier(
                         JevDomain::Cinematic,
                         FindingSeverity::Warn,
                         "CIN_L2_MOTION_PROMPT_WEAK",
-                        format!("L2 TypeSafe JEV 提示运动提示词动作轨迹不够明确（置信 {:.2}）", 1.0 - noul),
+                        format!(
+                            "L2 TypeSafe JEV 提示运动提示词动作轨迹不够明确（置信 {:.2}）",
+                            1.0 - noul
+                        ),
                         "motion_prompt",
                         Some(RepairAction::RecompileMotionPrompt),
                         vec![json!({"noul": noul})],
@@ -4123,7 +4361,10 @@ fn evaluate_l3_vlm_tier(
             ("middle", obs.middle_frame_cas_sha256.as_deref()),
             ("last", obs.last_frame_cas_sha256.as_deref()),
         ] {
-            if let Some(p) = maybe_sha.and_then(|s| resolve_cas_path(root, s)).map(PathBuf::from) {
+            if let Some(p) = maybe_sha
+                .and_then(|s| resolve_cas_path(root, s))
+                .map(PathBuf::from)
+            {
                 if p.is_file() {
                     frame_paths.push(p);
                     frame_roles.push(role);
@@ -4221,19 +4462,33 @@ fn evaluate_l3_vlm_tier(
     );
 
     let started = std::time::Instant::now();
-    match crate::chat::complete_with_images_blocking(&chat_cfg, Some(system), &prompt, &path_refs, 700) {
+    match crate::chat::complete_with_images_blocking(
+        &chat_cfg,
+        Some(system),
+        &prompt,
+        &path_refs,
+        700,
+    ) {
         Ok(raw) => {
             if let Some(parsed) = extract_json_object(&raw) {
                 let mut findings = Vec::new();
                 if let Some(arr) = parsed.get("findings").and_then(|v| v.as_array()) {
                     for item in arr {
-                        let dom = match item.get("domain").and_then(|v| v.as_str()).unwrap_or("visual") {
+                        let dom = match item
+                            .get("domain")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("visual")
+                        {
                             "narrative" => JevDomain::Narrative,
                             "cinematic" => JevDomain::Cinematic,
                             "production" => JevDomain::Production,
                             _ => JevDomain::Visual,
                         };
-                        let sev = match item.get("severity").and_then(|v| v.as_str()).unwrap_or("warn") {
+                        let sev = match item
+                            .get("severity")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("warn")
+                        {
                             "blocker" => FindingSeverity::Blocker,
                             "info" => FindingSeverity::Info,
                             _ => FindingSeverity::Warn,
@@ -4246,7 +4501,11 @@ fn evaluate_l3_vlm_tier(
                             .get("summary")
                             .and_then(|v| v.as_str())
                             .unwrap_or("L3 视觉核验发现画面一致性问题");
-                        let act = match item.get("repairAction").and_then(|v| v.as_str()).unwrap_or("") {
+                        let act = match item
+                            .get("repairAction")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                        {
                             "RECOMPILE_MOTION_PROMPT" => Some(RepairAction::RecompileMotionPrompt),
                             "REGEN_KEYFRAME" => Some(RepairAction::RegenKeyframe),
                             "SWITCH_PROVIDER_OR_SEED" => Some(RepairAction::SwitchProviderOrSeed),
@@ -4381,13 +4640,8 @@ pub fn deep_review_shot(
             l3_trace,
             extra_findings,
         };
-        let rep = review_observed_take_with_tiers(
-            db.conn(),
-            &shot,
-            &take,
-            prior_attempts,
-            &signals,
-        )?;
+        let rep =
+            review_observed_take_with_tiers(db.conn(), &shot, &take, prior_attempts, &signals)?;
         if take.lifecycle_state == TakeLifecycleState::Observed {
             record_take_reviewed(&mut db, &take.take_id, &rep, false)?;
             let _ = dispatch_outbox(&mut db);
@@ -4415,7 +4669,9 @@ pub fn apply_repair(
         if shot.story_id != story_id {
             return Err("镜头不属于指定剧集".to_owned());
         }
-        let rp_raw: Option<String> = if let Some(rid) = report_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let rp_raw: Option<String> = if let Some(rid) =
+            report_id.map(str::trim).filter(|s| !s.is_empty())
+        {
             db.conn()
                 .query_row(
                     "SELECT repair_plan_json FROM jev_reports WHERE report_id = ?1 AND shot_id = ?2",
@@ -4437,8 +4693,9 @@ pub fn apply_repair(
                 .map_err(|e| e.to_string())?
                 .flatten()
         };
-        let plan_json = rp_raw
-            .ok_or_else(|| "当前镜头没有待执行的靶向修复方案（最新 JEV 报告已通过或无 Blocker）".to_owned())?;
+        let plan_json = rp_raw.ok_or_else(|| {
+            "当前镜头没有待执行的靶向修复方案（最新 JEV 报告已通过或无 Blocker）".to_owned()
+        })?;
         let plan: RepairPlan =
             serde_json::from_str(&plan_json).map_err(|e| format!("解析修复方案失败：{e}"))?;
         let last_proto: String = db
@@ -4488,7 +4745,8 @@ pub fn apply_repair(
                 let db = open_db(root)?;
                 let mut shot = load_shot(db.conn(), shot_id)?;
                 if let Some(ref mut compiled) = shot.compiled_prompts {
-                    for bad in ["随后转身离开", "接着跑向", "然后突然爆炸", "先拿起再放下"] {
+                    for bad in ["随后转身离开", "接着跑向", "然后突然爆炸", "先拿起再放下"]
+                    {
                         compiled.visual_prompt.positive =
                             compiled.visual_prompt.positive.replace(bad, "");
                     }
@@ -4537,15 +4795,13 @@ pub fn apply_repair(
                 }
             }
             let switched_engine = if plan.action == RepairAction::SwitchProviderOrSeed {
-                preferred_video_engine
-                    .map(str::to_owned)
-                    .or_else(|| {
-                        if current_protocol == PROTOCOL_VOLCENGINE_SEEDANCE {
-                            Some(PROTOCOL_SILICONFLOW_WAN.to_owned())
-                        } else {
-                            Some(PROTOCOL_VOLCENGINE_SEEDANCE.to_owned())
-                        }
-                    })
+                preferred_video_engine.map(str::to_owned).or_else(|| {
+                    if current_protocol == PROTOCOL_VOLCENGINE_SEEDANCE {
+                        Some(PROTOCOL_SILICONFLOW_WAN.to_owned())
+                    } else {
+                        Some(PROTOCOL_VOLCENGINE_SEEDANCE.to_owned())
+                    }
+                })
             } else {
                 preferred_video_engine.map(str::to_owned)
             };
@@ -4573,14 +4829,26 @@ pub fn apply_repair(
 /// 演练模式专用：用 FFmpeg 生成可真实播放的 1.8 秒 WAV 语音占位音频，确保离线混音全链路可验。
 fn render_mock_voice_wav_bytes(freq_hz: u32, duration_sec: f64) -> Result<Vec<u8>, String> {
     let ffmpeg = crate::video_tools::ffmpeg_path()?;
-    let tmp_wav = std::env::temp_dir().join(format!("yz-mock-tts-{}.wav", uuid::Uuid::new_v4().simple()));
+    let tmp_wav =
+        std::env::temp_dir().join(format!("yz-mock-tts-{}.wav", uuid::Uuid::new_v4().simple()));
     let dur = duration_sec.clamp(0.8, 6.0);
     let fade_st = (dur - 0.25).max(0.1);
     let expr = format!(
         "sine=frequency={freq_hz}:sample_rate=44100:duration={dur:.2},afade=t=in:d=0.08,afade=t=out:st={fade_st:.2}:d=0.25,volume=0.25"
     );
     let status = Command::new(&ffmpeg)
-        .args(["-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", &expr, "-ac", "2"])
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            &expr,
+            "-ac",
+            "2",
+        ])
         .arg(&tmp_wav)
         .status()
         .map_err(|e| format!("生成演练音频失败：{e}"))?;
@@ -4664,7 +4932,8 @@ pub fn generate_shot_audio(
         .map(str::to_owned)
         .or(speaker_bound_voice);
 
-    let (audio_bytes, ext, provider_name, model_name, resolved_voice_label) = if is_mock_mode(root) {
+    let (audio_bytes, ext, provider_name, model_name, resolved_voice_label) = if is_mock_mode(root)
+    {
         let freq = match effective_voice_short.as_deref() {
             Some("anna" | "bella" | "claire" | "diana") => 520,
             _ => 340 + ((shot.episode_shot_order.max(1) as u32 % 4) * 35),
@@ -4676,7 +4945,9 @@ pub fn generate_shot_audio(
             "wav".to_owned(),
             "mock_local_tts".to_owned(),
             "ffmpeg-mock-tts".to_owned(),
-            effective_voice_short.clone().unwrap_or_else(|| "alex".to_owned()),
+            effective_voice_short
+                .clone()
+                .unwrap_or_else(|| "alex".to_owned()),
         )
     } else {
         let cfg = crate::voice::resolve_config(root)?;
@@ -4783,7 +5054,10 @@ fn mix_episode_audio_tracks(
     let ffmpeg = crate::video_tools::ffmpeg_path()?;
     let output_dir = root.join("videos");
     std::fs::create_dir_all(&output_dir).map_err(|e| e.to_string())?;
-    let out_path = output_dir.join(format!("render-audio-{}.mp4", uuid::Uuid::new_v4().simple()));
+    let out_path = output_dir.join(format!(
+        "render-audio-{}.mp4",
+        uuid::Uuid::new_v4().simple()
+    ));
     let dur = total_duration_sec.max(0.5);
     let fade_st = (dur - 1.2).max(0.0);
 
@@ -4953,7 +5227,11 @@ pub fn experience_update_status(
 }
 
 /// P3-6. 一键遗忘并删除指定生产经验。
-pub fn experience_delete(root: &Path, story_id: &str, experience_id: &str) -> Result<Value, String> {
+pub fn experience_delete(
+    root: &Path,
+    story_id: &str,
+    experience_id: &str,
+) -> Result<Value, String> {
     {
         let _guard = lock_db();
         let db = open_db(root)?;
@@ -5244,9 +5522,11 @@ pub async fn story_video_nkg_snapshot(
     clock_order: Option<i32>,
 ) -> Result<Value, String> {
     let root = state.data.root().to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || nkg_snapshot(&root, &story_id, day_index, clock_order))
-        .await
-        .map_err(|e| format!("读取叙事知识图谱失败：{e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        nkg_snapshot(&root, &story_id, day_index, clock_order)
+    })
+    .await
+    .map_err(|e| format!("读取叙事知识图谱失败：{e}"))?
 }
 
 #[tauri::command]
@@ -5384,7 +5664,13 @@ pub async fn story_video_deep_review_shot(
 ) -> Result<Value, String> {
     let root = state.data.root().to_path_buf();
     tauri::async_runtime::spawn_blocking(move || {
-        deep_review_shot(&root, &story_id, &shot_id, take_id.as_deref(), run_vlm.unwrap_or(true))
+        deep_review_shot(
+            &root,
+            &story_id,
+            &shot_id,
+            take_id.as_deref(),
+            run_vlm.unwrap_or(true),
+        )
     })
     .await
     .map_err(|e| format!("三层深度质检失败：{e}"))?
@@ -5512,7 +5798,8 @@ mod tests {
             &dir,
             CreateFromNovelArgs {
                 title: "测试短剧".to_owned(),
-                novel_text: "雨夜书房灯光摇曳。林砚在桌面发现一枚旧银戒。门外传来急促脚步声。".to_owned(),
+                novel_text: "雨夜书房灯光摇曳。林砚在桌面发现一枚旧银戒。门外传来急促脚步声。"
+                    .to_owned(),
                 genre: Some("悬疑".to_owned()),
                 visual_style: None,
                 aspect_ratio: Some("16:9".to_owned()),
@@ -5557,9 +5844,15 @@ mod tests {
         // 4. 导出整集真实可播放 MP4（不需首帧补位，纯视频片段拼接）
         let exported = export_episode(&user_data, &story_id, false, false, false, None).unwrap();
         let mp4_path = exported["exportResult"]["path"].as_str().unwrap();
-        assert!(Path::new(mp4_path).is_file(), "exported mp4 missing: {mp4_path}");
+        assert!(
+            Path::new(mp4_path).is_file(),
+            "exported mp4 missing: {mp4_path}"
+        );
         let mp4_bytes = std::fs::read(mp4_path).unwrap();
-        assert!(is_valid_video_magic(&mp4_bytes), "exported mp4 magic invalid");
+        assert!(
+            is_valid_video_magic(&mp4_bytes),
+            "exported mp4 magic invalid"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5601,11 +5894,13 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(snap_rel["relations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|r| r["relationType"] == "allied_with" && r["activeAtClock"] == true));
+        assert!(
+            snap_rel["relations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["relationType"] == "allied_with" && r["activeAtClock"] == true)
+        );
 
         let snap_knw = nkg_upsert_knowledge(
             &dir,
@@ -5621,11 +5916,14 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(snap_knw["epistemicMatrix"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["characterEntityId"] == "ent_char_su" && c["epistemicState"] == "suspects"));
+        assert!(
+            snap_knw["epistemicMatrix"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["characterEntityId"] == "ent_char_su"
+                    && c["epistemicState"] == "suspects")
+        );
 
         // 因果环路应被拦截（nev_sh_003 -> nev_sh_004 -> nev_sh_011 -> nev_sh_012 已存在，反向应报错）
         let cycle_err = nkg_add_causal_edge(
@@ -5638,7 +5936,10 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(cycle_err.contains("环路"), "expected cycle guard error, got: {cycle_err}");
+        assert!(
+            cycle_err.contains("环路"),
+            "expected cycle guard error, got: {cycle_err}"
+        );
 
         // 3. 编译并提交 Shot 1 & Shot 2（含 ReferencePack 覆盖参数 + 尾帧接戏开关）
         for sid in ["sh_001", "sh_002"] {
@@ -5681,14 +5982,18 @@ mod tests {
             .find(|a| a["assetId"] == "ast_prop_ring")
             .unwrap();
         assert!(ring_v2["versions"].as_array().unwrap().len() >= 2);
-        let after_switch = asset_activate_version(&dir, &story_id, "ast_prop_ring", &initial_vid).unwrap();
+        let after_switch =
+            asset_activate_version(&dir, &story_id, "ast_prop_ring", &initial_vid).unwrap();
         let ring_back = after_switch["assets"]
             .as_array()
             .unwrap()
             .iter()
             .find(|a| a["assetId"] == "ast_prop_ring")
             .unwrap();
-        assert_eq!(ring_back["activeVersionId"].as_str(), Some(initial_vid.as_str()));
+        assert_eq!(
+            ring_back["activeVersionId"].as_str(),
+            Some(initial_vid.as_str())
+        );
 
         // 5. 手动登记资产故事时间态
         let after_state = asset_upsert_state(
@@ -5711,7 +6016,11 @@ mod tests {
             .unwrap()["storyStates"]
             .as_array()
             .unwrap();
-        assert!(ring_states.iter().any(|s| s["statePayload"]["condition"] == "沾染雨滴"));
+        assert!(
+            ring_states
+                .iter()
+                .any(|s| s["statePayload"]["condition"] == "沾染雨滴")
+        );
 
         // 6. 撤回 Shot 1 提交：Shot 1 回到 reviewed，下游 Shot 2 变为 stale
         let after_rb = rollback_shot(&dir, &story_id, "sh_001").unwrap();
@@ -5749,16 +6058,21 @@ mod tests {
             },
         )
         .unwrap();
-        let exp_id = exp_created["createdExperienceId"].as_str().unwrap().to_owned();
+        let exp_id = exp_created["createdExperienceId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         experience_update_status(&dir, &story_id, &exp_id, "confirmed").unwrap();
 
         // 2. 编译、生首帧、生视频、三层深度质检（含 L2+L3）、生成对白配音
         let cmp = compile_shot(&dir, &story_id, "sh_001", None, None).unwrap();
         let sh1_prompts = &cmp["shots"][0]["compiledPrompts"];
-        assert!(sh1_prompts["motionPrompt"]["positive"]
-            .as_str()
-            .unwrap()
-            .contains("清晰展示手指拾起动作"));
+        assert!(
+            sh1_prompts["motionPrompt"]["positive"]
+                .as_str()
+                .unwrap()
+                .contains("清晰展示手指拾起动作")
+        );
         assert_eq!(cmp["jevReport"]["tierTrace"]["l2"]["status"], "ok");
 
         generate_keyframe(&dir, &story_id, "sh_001").unwrap();
@@ -5803,7 +6117,8 @@ mod tests {
             let rep = review_observed_take_with_tiers(db.conn(), &shot, &tk, 0, &sig).unwrap();
             rep.report_id
         };
-        let repaired = apply_repair(&dir, &story_id, "sh_001", Some(&forced_report_id), None).unwrap();
+        let repaired =
+            apply_repair(&dir, &story_id, "sh_001", Some(&forced_report_id), None).unwrap();
         assert_eq!(repaired["preservedKeyframe"], true);
         let repaired_tid = repaired["takeId"].as_str().unwrap().to_owned();
         assert_ne!(repaired_tid, tid);
@@ -5822,8 +6137,15 @@ mod tests {
         let committed = commit_shot(&dir, &story_id, "sh_001", &repaired_tid, None).unwrap();
         assert!(committed["experiences"].as_array().unwrap().len() >= 2);
 
-        let exported =
-            export_episode(&user_data, &story_id, false, false, true, Some("suspense_rain")).unwrap();
+        let exported = export_episode(
+            &user_data,
+            &story_id,
+            false,
+            false,
+            true,
+            Some("suspense_rain"),
+        )
+        .unwrap();
         assert_eq!(exported["exportResult"]["hasAudio"], true);
         assert_eq!(exported["exportResult"]["voiceTrackCount"], 1);
         assert_eq!(exported["exportResult"]["bgmMood"], "suspense_rain");
@@ -5852,7 +6174,8 @@ mod tests {
         assert_eq!(even[3]["dialogue"].as_str().unwrap(), "这不是做梦");
 
         // 3. 资产自定义定妆提示词同步回写 canonical_spec，且编译器注入 shot_purpose + cast.action + 场景时间态
-        let dir = std::env::temp_dir().join(format!("yz-fix-svc-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yz-fix-svc-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         crate::provider_mode::set(&dir, crate::provider_mode::ProviderMode::Mock).unwrap();
 
@@ -5892,7 +6215,8 @@ mod tests {
         let shot4_id = created["shots"][3]["shotId"].as_str().unwrap().to_owned();
 
         let custom_anchor = "26岁亚洲男性青年林彻，黑色短发，左袖撕裂深灰外套，右手握双豁口锈短剑";
-        let updated = generate_asset_visual(&dir, &story_id, &char_id, Some(custom_anchor)).unwrap();
+        let updated =
+            generate_asset_visual(&dir, &story_id, &char_id, Some(custom_anchor)).unwrap();
         let char_after = updated["assets"]
             .as_array()
             .unwrap()
@@ -5900,7 +6224,9 @@ mod tests {
             .find(|a| a["assetId"] == char_id)
             .unwrap();
         assert_eq!(
-            char_after["canonicalSpec"]["identityLockPrompt"].as_str().unwrap(),
+            char_after["canonicalSpec"]["identityLockPrompt"]
+                .as_str()
+                .unwrap(),
             custom_anchor
         );
 
@@ -5921,23 +6247,37 @@ mod tests {
         let vis_pos = compiled["shots"][3]["compiledPrompts"]["visualPrompt"]["positive"]
             .as_str()
             .unwrap();
-        assert!(vis_pos.contains("26岁亚洲男性青年林彻"), "visualPrompt 应含回写后的角色锁定锚点: {vis_pos}");
-        assert!(vis_pos.contains("首帧叙事画面"), "visualPrompt 应含 shot_purpose: {vis_pos}");
-        assert!(vis_pos.contains("首帧起始动作与姿态"), "visualPrompt 应含 cast.action: {vis_pos}");
-        assert!(vis_pos.contains("树干已刻歪斜十字"), "visualPrompt 应含场景时间态文本: {vis_pos}");
+        assert!(
+            vis_pos.contains("26岁亚洲男性青年林彻"),
+            "visualPrompt 应含回写后的角色锁定锚点: {vis_pos}"
+        );
+        assert!(
+            vis_pos.contains("首帧叙事画面"),
+            "visualPrompt 应含 shot_purpose: {vis_pos}"
+        );
+        assert!(
+            vis_pos.contains("首帧起始动作与姿态"),
+            "visualPrompt 应含 cast.action: {vis_pos}"
+        );
+        assert!(
+            vis_pos.contains("树干已刻歪斜十字"),
+            "visualPrompt 应含场景时间态文本: {vis_pos}"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn screenplay_director_voice_casting_and_ken_burns_export_work() {
-        let dir = std::env::temp_dir().join(format!("yz-screenplay-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yz-screenplay-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         crate::provider_mode::set(&dir, crate::provider_mode::ProviderMode::Mock).unwrap();
         let user_data = UserData::at(dir.clone());
 
         // 1. 角色声线推断：女性自动分配女声，男性自动分配男声
-        let (fg, fv) = infer_character_voice(Some("female"), None, "年轻女精灵伊芙，银灰短辫", "伊芙", 0);
+        let (fg, fv) =
+            infer_character_voice(Some("female"), None, "年轻女精灵伊芙，银灰短辫", "伊芙", 0);
         assert_eq!(fg, "female");
         assert_eq!(fv, "anna");
         let (mg, mv) = infer_character_voice(None, None, "26岁亚洲青年男性林彻", "林彻", 0);
@@ -5978,16 +6318,33 @@ mod tests {
         )
         .unwrap();
         let story_id = created["story"]["storyId"].as_str().unwrap().to_owned();
-        assert_eq!(created["story"]["bible"]["storyOverview"]["fromScreenplay"], true);
+        assert_eq!(
+            created["story"]["bible"]["storyOverview"]["fromScreenplay"],
+            true
+        );
         let angles: Vec<String> = created["shots"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| s["filmDsl"]["camera"]["angle"].as_str().unwrap_or("").to_owned())
+            .map(|s| {
+                s["filmDsl"]["camera"]["angle"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_owned()
+            })
             .collect();
-        assert!(angles.iter().any(|a| a == "high_angle"), "应含高位俯拍: {angles:?}");
-        assert!(angles.iter().any(|a| a == "over_shoulder_left"), "应含过肩正打: {angles:?}");
-        assert!(angles.iter().any(|a| a == "top_down_insert"), "应含道具俯拍特写: {angles:?}");
+        assert!(
+            angles.iter().any(|a| a == "high_angle"),
+            "应含高位俯拍: {angles:?}"
+        );
+        assert!(
+            angles.iter().any(|a| a == "over_shoulder_left"),
+            "应含过肩正打: {angles:?}"
+        );
+        assert!(
+            angles.iter().any(|a| a == "top_down_insert"),
+            "应含道具俯拍特写: {angles:?}"
+        );
 
         // 4. 修改角色音色为女声 anna -> 单镜配音自动按说话角色绑定音色解析
         let char_id = created["assets"]
@@ -6046,7 +6403,10 @@ mod tests {
         let vis_pos = compiled["shots"][0]["compiledPrompts"]["visualPrompt"]["positive"]
             .as_str()
             .unwrap();
-        assert!(vis_pos.contains("过左肩正打镜头"), "编译器应输出过肩正打中文机位: {vis_pos}");
+        assert!(
+            vis_pos.contains("过左肩正打镜头"),
+            "编译器应输出过肩正打中文机位: {vis_pos}"
+        );
         let kf = generate_keyframe(&dir, &story_id, &shot1_id).unwrap();
         let kf_take_id = kf["shots"][0]["takes"]
             .as_array()

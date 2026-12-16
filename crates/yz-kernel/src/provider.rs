@@ -5,11 +5,11 @@
 
 use std::path::Path;
 
-use crate::{ImageJobRequest, ImageOperation};
 use crate::credentials::{self, MEDIA_BRIDGE_TARGET, VOLC_TARGET};
 use crate::prompts::TokenOrigin;
 use crate::settings::AppSettings;
 use crate::user_data::default_data_root;
+use crate::{ImageJobRequest, ImageOperation};
 
 /// 本地媒体桥的默认地址（`PC_BRIDGE_URL` 或 settings.json 的 `bridgeUrl` 可覆盖）。
 pub const DEFAULT_BRIDGE_URL: &str = "http://127.0.0.1:8792";
@@ -144,7 +144,6 @@ pub fn delete_volcengine_config() -> Result<(), String> {
     settings.volc_url = None;
     settings.save(&root)
 }
-
 
 pub trait ImageProvider: Send + Sync {
     /// 服务商展示名。
@@ -470,7 +469,11 @@ impl BridgeProvider {
             .clamp(1, 900)
     }
 
-    fn authed_post_json(&self, path: &str, body: serde_json::Value) -> Result<serde_json::Value, String> {
+    fn authed_post_json(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
         let url = format!("{}{}", self.url.trim_end_matches('/'), path);
         // F3：非回环 http 绝不把 X-Bridge-Token 交出去（请求点必须在 set 之前校验）。
         let token = checked_bridge_token(self)?;
@@ -558,7 +561,12 @@ impl ImageProvider for BridgeProvider {
             "wait": self.wait_seconds(),
         });
         // 反向约束：加性字段，桥不认识时忽略。
-        if let Some(neg) = request.negative_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(neg) = request
+            .negative_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             body["negative_prompt"] = serde_json::json!(neg);
         }
         if urls.len() > 1 {
@@ -696,7 +704,11 @@ impl BridgeProvider {
                 let job_id = value
                     .get("job_id")
                     .and_then(|value| value.as_str())
-                    .or_else(|| value.pointer("/error/job_id").and_then(|value| value.as_str()))
+                    .or_else(|| {
+                        value
+                            .pointer("/error/job_id")
+                            .and_then(|value| value.as_str())
+                    })
                     .map(str::trim)
                     .filter(|id| !id.is_empty());
                 match job_id {
@@ -714,10 +726,7 @@ impl BridgeProvider {
     /// 查异步出图任务：pending / done（results 是文件名）/ error。
     fn poll_image_job(&self, job_id: &str) -> Result<JobPoll, String> {
         let id = safe_bridge_id(job_id)?;
-        let url = format!(
-            "{}/api/jobs/{id}",
-            self.url.trim_end_matches('/')
-        );
+        let url = format!("{}/api/jobs/{id}", self.url.trim_end_matches('/'));
         let response = ureq::get(&url)
             .timeout(std::time::Duration::from_secs(20))
             .set("X-Bridge-Token", checked_bridge_token(self)?)
@@ -726,7 +735,11 @@ impl BridgeProvider {
         let value: serde_json::Value = response
             .into_json()
             .map_err(|error| format!("响应解析失败：{error}"))?;
-        match value.get("status").and_then(|value| value.as_str()).unwrap_or("") {
+        match value
+            .get("status")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+        {
             "done" => {
                 let files = value
                     .get("results")
@@ -888,7 +901,6 @@ fn mock_image(width: u32, height: u32, seed: &str) -> Result<Vec<u8>, String> {
     Ok(output.into_inner())
 }
 
-
 /// 火山方舟（Ark）出图 provider：`POST {base}/images/generations`，Bearer 鉴权。
 ///
 /// 与本地媒体桥的区别：云端同步返回（实测 4.5 约 8 秒），不需要 worker；
@@ -974,7 +986,10 @@ impl ImageProvider for VolcengineProvider {
             return Err("火山方舟未配置 API Key".to_owned());
         }
         if request.mask_image.is_some() {
-            return Err("火山方舟直连通道暂不支持局部遮罩（Mask）重绘，请切换到本地媒体桥或去掉遮罩后重试".to_owned());
+            return Err(
+                "火山方舟直连通道暂不支持局部遮罩（Mask）重绘，请切换到本地媒体桥或去掉遮罩后重试"
+                    .to_owned(),
+            );
         }
         let mut body = serde_json::json!({
             "model": self.cfg.model,
@@ -984,7 +999,12 @@ impl ImageProvider for VolcengineProvider {
             "watermark": false,
         });
         // 反向约束：火山方舟 seedream 认独立的 `negative_prompt` 字段；留空不发送。
-        if let Some(neg) = request.negative_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(neg) = request
+            .negative_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             body["negative_prompt"] = serde_json::json!(neg);
         }
         let value = self.post(body)?;
@@ -1050,7 +1070,10 @@ impl ImageProvider for OpenAiImageProvider {
             return Err(format!("「{}」没有可用的密钥", self.label));
         }
         if request.mask_image.is_some() {
-            return Err(format!("「{}」暂不支持局部遮罩（Mask）重绘，请切换到本地媒体桥或去掉遮罩后重试", self.label));
+            return Err(format!(
+                "「{}」暂不支持局部遮罩（Mask）重绘，请切换到本地媒体桥或去掉遮罩后重试",
+                self.label
+            ));
         }
         let mut body = serde_json::json!({
             "model": self.model,
@@ -1068,7 +1091,12 @@ impl ImageProvider for OpenAiImageProvider {
             body["watermark"] = serde_json::json!(false);
         }
         // 反向约束：按 OpenAI 兼容加性契约发送；不认识的网关会忽略该字段。
-        if let Some(neg) = request.negative_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(neg) = request
+            .negative_prompt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             body["negative_prompt"] = serde_json::json!(neg);
         }
         let url = format!("{}/images/generations", self.base_url);
@@ -1111,13 +1139,7 @@ impl ImageProvider for OpenAiImageProvider {
     }
 
     fn edit(&self, request: &ImageJobRequest) -> Result<Vec<u8>, String> {
-        openai_image_edit(
-            &self.base_url,
-            &self.key,
-            &self.model,
-            &self.label,
-            request,
-        )
+        openai_image_edit(&self.base_url, &self.key, &self.model, &self.label, request)
     }
 }
 
@@ -1174,7 +1196,12 @@ fn openai_image_edit(
         body["watermark"] = serde_json::json!(false);
     }
     // 反向约束：图生图同样按加性契约发送。
-    if let Some(neg) = request.negative_prompt.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(neg) = request
+        .negative_prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         body["negative_prompt"] = serde_json::json!(neg);
     }
     let url = format!("{}/images/generations", base_url.trim_end_matches('/'));
@@ -1215,7 +1242,10 @@ pub fn active_provider() -> Box<dyn ImageProvider> {
     // **显式演练开关**：设了 `YZ_FORCE_MOCK=1` 就只用本地假实现，
     // 哪怕火山方舟/媒体桥都配好了也不许静默升级成付费调用。
     // 起因：RISK R22 记录过两次"以为在演练、其实打了真上游"的意外扣费。
-    if matches!(std::env::var("YZ_FORCE_MOCK").as_deref(), Ok("1") | Ok("true")) {
+    if matches!(
+        std::env::var("YZ_FORCE_MOCK").as_deref(),
+        Ok("1") | Ok("true")
+    ) {
         return Box::new(MockImageProvider);
     }
     let volc = VolcengineConfig::resolve();
@@ -1283,7 +1313,10 @@ mod tests {
             "https://ark.cn-beijing.volces.com/api/v3",
             "https://api.example.com/v1",
         ] {
-            assert!(validate_credential_url(url, false).is_ok(), "https 必须放行：{url}");
+            assert!(
+                validate_credential_url(url, false).is_ok(),
+                "https 必须放行：{url}"
+            );
         }
         // 非回环 http + 凭据：一律拒绝（默认不静默放行）。
         for url in ["http://bridge.example.com/v1", "http://10.0.0.5:8402/v1"] {
@@ -1294,7 +1327,10 @@ mod tests {
         assert!(validate_credential_url("http://bridge.example.com/v1", true).is_ok());
         // 非法 URL / 缺主机 / 其它 scheme：拒绝且文案可读。
         for url in ["not-a-url", "ftp://example.com/v1", "http:///v1", ""] {
-            assert!(validate_credential_url(url, false).is_err(), "非法地址必须拒：{url}");
+            assert!(
+                validate_credential_url(url, false).is_err(),
+                "非法地址必须拒：{url}"
+            );
         }
     }
 
@@ -1315,7 +1351,11 @@ mod tests {
     fn token_priority_is_env_envfile_credential_none() {
         // 环境变量最优先
         assert_eq!(
-            pick_token(Some("env-token".into()), Some("file".into()), Some("stored".into())),
+            pick_token(
+                Some("env-token".into()),
+                Some("file".into()),
+                Some("stored".into())
+            ),
             ("env-token".to_owned(), TokenOrigin::Env)
         );
         // 环境变量缺失/空白 → 令牌文件
@@ -1348,7 +1388,10 @@ mod tests {
     #[test]
     fn url_priority_is_env_settings_default() {
         assert_eq!(
-            pick_url(Some("http://10.0.0.2:9000".into()), Some("http://127.0.0.1:9900")),
+            pick_url(
+                Some("http://10.0.0.2:9000".into()),
+                Some("http://127.0.0.1:9900")
+            ),
             "http://10.0.0.2:9000"
         );
         assert_eq!(
@@ -1357,12 +1400,18 @@ mod tests {
         );
         // 非法环境变量被跳过，落到 settings
         assert_eq!(
-            pick_url(Some("bridge.local:8792".into()), Some("http://127.0.0.1:9900")),
+            pick_url(
+                Some("bridge.local:8792".into()),
+                Some("http://127.0.0.1:9900")
+            ),
             "http://127.0.0.1:9900"
         );
         // 都没有 → 默认
         assert_eq!(pick_url(None, None), DEFAULT_BRIDGE_URL);
-        assert_eq!(pick_url(Some(String::new()), Some("  ")), DEFAULT_BRIDGE_URL);
+        assert_eq!(
+            pick_url(Some(String::new()), Some("  ")),
+            DEFAULT_BRIDGE_URL
+        );
     }
 
     #[test]
@@ -1425,8 +1474,13 @@ mod tests {
     fn save_validates_before_writing_anything() {
         let root = temp_root("invalid");
         assert!(
-            save_bridge_config_with(&root, "YunZhang/MediaBridge-no-write", "", "http://127.0.0.1:8792")
-                .is_err()
+            save_bridge_config_with(
+                &root,
+                "YunZhang/MediaBridge-no-write",
+                "",
+                "http://127.0.0.1:8792"
+            )
+            .is_err()
         );
         assert!(!root.exists(), "校验失败不该创建数据目录/设置文件");
     }
@@ -1451,8 +1505,15 @@ mod tests {
             Box::new(DisconnectedProvider),
             Box::new(MockImageProvider),
             Box::new(BridgeProvider::new(DEFAULT_BRIDGE_URL, "tok")),
-            Box::new(VolcengineProvider::from_config_value(VolcengineConfig::default())),
-            Box::new(OpenAiImageProvider::new("测试", "http://127.0.0.1:9", "m", "k")),
+            Box::new(VolcengineProvider::from_config_value(
+                VolcengineConfig::default(),
+            )),
+            Box::new(OpenAiImageProvider::new(
+                "测试",
+                "http://127.0.0.1:9",
+                "m",
+                "k",
+            )),
         ];
         for provider in providers {
             assert!(
@@ -1614,7 +1675,10 @@ mod tests {
     fn error_status_reports_bridge_reason() {
         let (url, _paths) = fake_image_bridge(vec![
             (504, br#"{"job_id":"job-9"}"#.to_vec()),
-            (200, br#"{"status":"error","error":"worker rejected"}"#.to_vec()),
+            (
+                200,
+                br#"{"status":"error","error":"worker rejected"}"#.to_vec(),
+            ),
         ]);
         let error = bridge_at(&url)
             .generate_blocking(&image_request("x"), 1, 1, 60)
@@ -1687,10 +1751,8 @@ mod tests {
     #[test]
     fn edit_endpoint_sends_reference_image() {
         use base64::Engine;
-        let dir = std::env::temp_dir().join(format!(
-            "yz-bridge-edit-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("yz-bridge-edit-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("src.png");
         std::fs::write(&source, [1u8, 2, 3]).unwrap();
@@ -1709,9 +1771,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
-
-
 
 #[cfg(test)]
 mod volc_tests {
@@ -1735,7 +1794,10 @@ mod volc_tests {
         assert_eq!(VolcengineProvider::size_for(2048, 2048), "2048x2048");
     }
 
-    fn edit_request(single: Option<std::path::PathBuf>, many: Vec<std::path::PathBuf>) -> ImageJobRequest {
+    fn edit_request(
+        single: Option<std::path::PathBuf>,
+        many: Vec<std::path::PathBuf>,
+    ) -> ImageJobRequest {
         ImageJobRequest {
             operation: ImageOperation::Edit,
             prompt: "测试".to_owned(),
@@ -1755,7 +1817,11 @@ mod volc_tests {
     #[test]
     fn sources_merges_single_and_multiple_in_order_and_dedupes() {
         let single_only = edit_request(Some("C:\\a.png".into()), vec![]);
-        assert_eq!(single_only.sources().len(), 1, "旧调用（只有 source_image）必须照旧");
+        assert_eq!(
+            single_only.sources().len(),
+            1,
+            "旧调用（只有 source_image）必须照旧"
+        );
 
         let merged = edit_request(
             Some("C:\\a.png".into()),
@@ -1779,10 +1845,8 @@ mod volc_tests {
     /// 多张参考图都要读进 data URL；空请求/空文件必须给可读错误，不静默。
     #[test]
     fn source_data_urls_reads_every_source_and_rejects_empty_requests() {
-        let dir = std::env::temp_dir().join(format!(
-            "yz-multi-source-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("yz-multi-source-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");
         let b = dir.join("b.jpg");
@@ -1792,7 +1856,11 @@ mod volc_tests {
         let urls = source_data_urls(&request, "测试").expect("两张图都该读进来");
         assert_eq!(urls.len(), 2);
         assert!(urls[0].starts_with("data:image/png;base64,"), "{}", urls[0]);
-        assert!(urls[1].starts_with("data:image/jpeg;base64,"), "{}", urls[1]);
+        assert!(
+            urls[1].starts_with("data:image/jpeg;base64,"),
+            "{}",
+            urls[1]
+        );
 
         let empty_request = edit_request(None, vec![]);
         let error = source_data_urls(&empty_request, "测试").expect_err("没有图必须报错");
@@ -1807,4 +1875,3 @@ mod volc_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-

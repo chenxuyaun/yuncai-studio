@@ -7,12 +7,30 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_bot_handoff(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, run_id, started, selected_bot, handoff_depth, bound_pid, bound_wk, llm_plan_opt, .. } = cx;
-    let TurnState { tool_calls, audit_log, checkpoints, plan, delivery_status, reply_text, run_error, next_actions, .. } = st;
+pub(super) fn on_bot_handoff(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        run_id,
+        started,
+        selected_bot,
+        handoff_depth,
+        bound_pid,
+        bound_wk,
+        llm_plan_opt,
+        ..
+    } = cx;
+    let TurnState {
+        tool_calls,
+        audit_log,
+        checkpoints,
+        plan,
+        delivery_status,
+        reply_text,
+        run_error,
+        next_actions,
+        ..
+    } = st;
     let source_bot_id = selected_bot.as_ref().map(|bot| bot.id.as_str());
     let target_bot_id = llm_plan_opt
         .as_ref()
@@ -74,7 +92,9 @@ pub(super) fn on_bot_handoff(
                         intent: "bot_handoff".to_owned(),
                         summary: format!("异步交接给 Bot「{target_name}」处理"),
                         context_refs: Vec::new(),
-                        estimated_impact: "启动一个独立 Bot 文本运行；不写入源作品，也不共享源对话上下文".to_owned(),
+                        estimated_impact:
+                            "启动一个独立 Bot 文本运行；不写入源作品，也不共享源对话上下文"
+                                .to_owned(),
                         steps: vec![DialoguePlanStep {
                             step_id: "handoff-1".to_owned(),
                             title: format!("交接给 Bot「{target_name}」"),

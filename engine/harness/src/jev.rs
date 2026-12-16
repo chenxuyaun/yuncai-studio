@@ -179,8 +179,8 @@ impl Transport for UreqTransport {
         body: &Value,
         timeout_ms: u64,
     ) -> Result<String, TransportError> {
-        let body_text = serde_json::to_string(body)
-            .map_err(|e| TransportError::Body(e.to_string()))?;
+        let body_text =
+            serde_json::to_string(body).map_err(|e| TransportError::Body(e.to_string()))?;
         let result = ureq::post(url)
             .timeout(Duration::from_millis(timeout_ms))
             .set("Authorization", &format!("Bearer {api_key}"))
@@ -194,9 +194,7 @@ impl Transport for UreqTransport {
                 code,
                 resp.into_string().unwrap_or_default(),
             )),
-            Err(ureq::Error::Transport(err)) => {
-                Err(TransportError::Transport(err.to_string()))
-            }
+            Err(ureq::Error::Transport(err)) => Err(TransportError::Transport(err.to_string())),
         }
     }
 }
@@ -217,7 +215,9 @@ fn backoff_ms(attempt: u32) -> u64 {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum JevAnswer {
-    Noul { noul: f64 },
+    Noul {
+        noul: f64,
+    },
     Choice {
         choice: String,
         probabilities: Value,
@@ -309,8 +309,7 @@ fn parse_answer(v: &Value) -> Result<JevAnswer, String> {
 
 /// 解析整份 Jev 响应。坏 JSON / 缺 answers / 未知答案类型 → Err（决策层据此回退）。
 pub fn parse_response(text: &str) -> Result<JevResponse, String> {
-    let v: Value =
-        serde_json::from_str(text).map_err(|e| format!("invalid Jev JSON: {e}"))?;
+    let v: Value = serde_json::from_str(text).map_err(|e| format!("invalid Jev JSON: {e}"))?;
     let model = v
         .get("model")
         .and_then(|x| x.as_str())
@@ -726,9 +725,7 @@ impl<T: Transport> JevClient<T> {
                 Err(TransportError::Transport(_)) => {
                     return Err("transport error (timeout or connection)".to_owned())
                 }
-                Err(TransportError::Body(_)) => {
-                    return Err("response body unreadable".to_owned())
-                }
+                Err(TransportError::Body(_)) => return Err("response body unreadable".to_owned()),
             }
         }
     }
@@ -789,7 +786,12 @@ pub fn pre_round_decision(
 ) -> JevDecision {
     let state = build_pre_round_state(task_goal, previous_report, round, acceptance_summary);
     let questions = build_pre_round_questions();
-    run_decision_with_resolved(&state, &questions, DecisionKind::PreRound, JevConfig::resolve_with_reason())
+    run_decision_with_resolved(
+        &state,
+        &questions,
+        DecisionKind::PreRound,
+        JevConfig::resolve_with_reason(),
+    )
 }
 
 /// 验收跑完**之后**：noul 判断「产出是否真的完成」。
@@ -797,7 +799,12 @@ pub fn pre_round_decision(
 pub fn completion_check(goal: &str, report: &str, evidence_ok: bool) -> JevDecision {
     let state = build_completion_state(goal, report, evidence_ok);
     let questions = build_completion_questions();
-    run_decision_with_resolved(&state, &questions, DecisionKind::Completion, JevConfig::resolve_with_reason())
+    run_decision_with_resolved(
+        &state,
+        &questions,
+        DecisionKind::Completion,
+        JevConfig::resolve_with_reason(),
+    )
 }
 
 /// `jev/decision` 事件 payload。固定含 round / source / reason / decisions /
@@ -827,10 +834,7 @@ pub fn decision_event_payload(phase: &str, round: u32, d: &JevDecision) -> Value
 }
 
 /// 写进 `rounds/round_N/jev.json` 的审计内容：两阶段决策 + 扁平化的关键字段。
-pub fn decision_bundle_json(
-    pre: Option<&JevDecision>,
-    completion: Option<&JevDecision>,
-) -> String {
+pub fn decision_bundle_json(pre: Option<&JevDecision>, completion: Option<&JevDecision>) -> String {
     let mut v = json!({
         "source": pre.map(|d| d.source.as_str()).unwrap_or("fallback"),
         "pre_round": pre.map(|d| d.as_value()).unwrap_or(Value::Null),
@@ -898,9 +902,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .pop_front()
-                .unwrap_or_else(|| {
-                    Err(TransportError::Transport("no queued response".into()))
-                })
+                .unwrap_or_else(|| Err(TransportError::Transport("no queued response".into())))
         }
     }
 
@@ -950,9 +952,18 @@ mod tests {
     fn parse_response_rejects_bad_inputs() {
         assert!(parse_response("not json").is_err());
         assert!(parse_response(r#"{"answers":{"x":{"type":"mystery"}}}"#).is_err());
-        assert!(parse_response(r#"{"model":"m"}"#).is_err(), "缺 answers 视为解析失败");
-        assert!(parse_response(r#"{"answers":[]}"#).is_err(), "answers 必须是对象");
-        assert!(parse_response(r#"{"answers":{}}"#).is_ok(), "空 answers 合法，映射时再回退");
+        assert!(
+            parse_response(r#"{"model":"m"}"#).is_err(),
+            "缺 answers 视为解析失败"
+        );
+        assert!(
+            parse_response(r#"{"answers":[]}"#).is_err(),
+            "answers 必须是对象"
+        );
+        assert!(
+            parse_response(r#"{"answers":{}}"#).is_ok(),
+            "空 answers 合法，映射时再回退"
+        );
     }
 
     // 3) 请求体形状：{model, state, questions} + 三个 question 的 type/instructions/criteria
@@ -967,8 +978,14 @@ mod tests {
         assert_eq!(body["questions"]["needs_full_llm"]["type"], "noul");
         assert_eq!(body["questions"]["risk"]["type"], "score");
         for id in ["task_class", "needs_full_llm", "risk"] {
-            assert!(body["questions"][id]["instructions"].is_string(), "{id} instructions");
-            assert!(body["questions"][id].get("criteria").is_some(), "{id} criteria");
+            assert!(
+                body["questions"][id]["instructions"].is_string(),
+                "{id} instructions"
+            );
+            assert!(
+                body["questions"][id].get("criteria").is_some(),
+                "{id} criteria"
+            );
         }
         assert_eq!(build_completion_questions()["completed"]["type"], "noul");
     }
@@ -1011,7 +1028,9 @@ mod tests {
     #[test]
     fn enabled_master_switch() {
         assert!(config_from_pairs(&pairs(&[("JEV_API_KEY", "k"), ("JEV_ENABLED", "0")])).is_err());
-        assert!(config_from_pairs(&pairs(&[("JEV_API_KEY", "k"), ("JEV_ENABLED", "false")])).is_err());
+        assert!(
+            config_from_pairs(&pairs(&[("JEV_API_KEY", "k"), ("JEV_ENABLED", "false")])).is_err()
+        );
         assert!(config_from_pairs(&pairs(&[("JEV_API_KEY", "k"), ("JEV_ENABLED", "1")])).is_ok());
     }
 
@@ -1025,8 +1044,18 @@ mod tests {
         assert!(client.evaluate(&json!({}), &json!({})).is_err());
         assert_eq!(t.call_count(), 0, "禁用时一次请求都不发");
 
-        let a = decide(None::<&JevClient<FakeTransport>>, &json!({}), &json!({}), DecisionKind::PreRound);
-        let b = decide(None::<&JevClient<FakeTransport>>, &json!({}), &json!({}), DecisionKind::PreRound);
+        let a = decide(
+            None::<&JevClient<FakeTransport>>,
+            &json!({}),
+            &json!({}),
+            DecisionKind::PreRound,
+        );
+        let b = decide(
+            None::<&JevClient<FakeTransport>>,
+            &json!({}),
+            &json!({}),
+            DecisionKind::PreRound,
+        );
         assert_eq!(a, b, "回退必须确定性");
         assert_eq!(a.source, "fallback");
         assert!(!a.reason.is_empty());
@@ -1045,7 +1074,10 @@ mod tests {
         for code in [401u16, 422, 400] {
             let t = FakeTransport::new(vec![status(code)]);
             let client = JevClient::with_sleeper(cfg(), t.clone(), no_sleep);
-            assert!(client.evaluate(&json!({}), &json!({})).is_err(), "HTTP {code}");
+            assert!(
+                client.evaluate(&json!({}), &json!({})).is_err(),
+                "HTTP {code}"
+            );
             assert_eq!(t.call_count(), 1, "HTTP {code} 不重试");
         }
     }
@@ -1076,7 +1108,12 @@ mod tests {
     fn timeout_falls_back() {
         let t = FakeTransport::new(vec![Err(TransportError::Transport("timed out".into()))]);
         let client = JevClient::new(cfg(), t.clone());
-        let d = decide(Some(&client), &json!({}), &json!({}), DecisionKind::PreRound);
+        let d = decide(
+            Some(&client),
+            &json!({}),
+            &json!({}),
+            DecisionKind::PreRound,
+        );
         assert_eq!(d.source, "fallback");
         assert!(d.reason.contains("transport"), "reason: {}", d.reason);
         assert!(d.needs_full_llm);
@@ -1122,9 +1159,16 @@ mod tests {
     fn unusable_answers_fall_back() {
         let resp = parse_response(r#"{"model":"m","answers":{},"usage":{},"elapsed":1}"#).unwrap();
         assert!(decision_from_response(&resp, DecisionKind::PreRound, "m", false).is_err());
-        let t = FakeTransport::new(vec![ok(r#"{"model":"m","answers":{},"usage":{},"elapsed":1}"#)]);
+        let t = FakeTransport::new(vec![ok(
+            r#"{"model":"m","answers":{},"usage":{},"elapsed":1}"#,
+        )]);
         let client = JevClient::new(cfg(), t);
-        let d = decide(Some(&client), &json!({}), &json!({}), DecisionKind::PreRound);
+        let d = decide(
+            Some(&client),
+            &json!({}),
+            &json!({}),
+            DecisionKind::PreRound,
+        );
         assert_eq!(d.source, "fallback");
         assert!(d.reason.contains("unusable"), "reason: {}", d.reason);
     }

@@ -11,8 +11,8 @@ pub(super) fn generate_character_image(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state = app
-        .ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交角色图像任务".to_owned())?;
+    let app_state =
+        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交角色图像任务".to_owned())?;
     let get_str = |key: &str| -> Result<String, String> {
         ticket
             .args_payload
@@ -35,9 +35,7 @@ pub(super) fn generate_character_image(
         .and_then(|v| v.as_u64())
         .unwrap_or(1024) as u32;
     if !["avatar", "turnaround", "illustration"].contains(&output_type.as_str()) {
-        return Err(
-            "不支持的输出类型（只支持 avatar / turnaround / illustration）".to_owned(),
-        );
+        return Err("不支持的输出类型（只支持 avatar / turnaround / illustration）".to_owned());
     }
     let card_id = work_key.strip_prefix("character:").unwrap_or("").to_owned();
     if card_id.is_empty() {
@@ -159,8 +157,7 @@ pub(super) fn apply_character_image_result(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state =
-        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
+    let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
     let get_str = |key: &str| -> Result<String, String> {
         ticket
             .args_payload
@@ -216,9 +213,7 @@ pub(super) fn apply_character_image_result(
         });
     }
     if output_type != "illustration" && character_version(&card) != card_version {
-        return Err(
-            "版本冲突：角色设定在任务完成后被修改，已拦截回填。请重新确认。".to_owned(),
-        );
+        return Err("版本冲突：角色设定在任务完成后被修改，已拦截回填。请重新确认。".to_owned());
     }
     if output_type == "illustration" {
         let asset = design_db::import_asset_file(root, &result_path)?;
@@ -410,12 +405,8 @@ pub(super) fn create_character_card(
             return Err("角色 ID 已被另一份内容占用，已拦截覆盖".to_owned());
         }
         let work_key = format!("character:{character_id}");
-        let link_res = crate::design_db::set_work_link(
-            root,
-            &work_key,
-            Some(&project_id),
-            "character",
-        );
+        let link_res =
+            crate::design_db::set_work_link(root, &work_key, Some(&project_id), "character");
         let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
         return Ok(WriteToolOutcome {
             artifact: DialogueArtifactRef {
@@ -458,8 +449,7 @@ pub(super) fn create_character_card(
     };
     character_save(root, card)?;
     let work_key = format!("character:{character_id}");
-    let link_res =
-        crate::design_db::set_work_link(root, &work_key, Some(&project_id), "character");
+    let link_res = crate::design_db::set_work_link(root, &work_key, Some(&project_id), "character");
     // 角色卡本身已写入；用角色存储重读核验，项目关联失败时如实说明。
     let reread = character_list(root)
         .get("items")
@@ -533,8 +523,7 @@ pub(super) fn update_character_card_draft(
         card.outfit_notes = format!("{}\n[草稿补充] {}", card.outfit_notes, note);
     }
     character_save(root, card)?;
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
+    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,

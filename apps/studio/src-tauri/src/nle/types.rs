@@ -532,9 +532,12 @@ pub fn append_nle_log(root: &Path, level: &str, op: &str, msg: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+    {
         let single_line = msg.replace(['\r', '\n'], " ");
         let _ = writeln!(f, "[{ts}] [{level}] [{op}] {single_line}");
     }
 }
-

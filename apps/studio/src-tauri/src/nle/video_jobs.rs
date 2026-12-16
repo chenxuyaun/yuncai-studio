@@ -145,28 +145,32 @@ pub(super) enum NleVideoTarget {
 
 pub(super) fn resolve_nle_video_target(root: &Path) -> Option<NleVideoTarget> {
     use yz_story_video::providers::{
-        detect_video_protocol, DEFAULT_SILICONFLOW_WAN_I2V_MODEL, DEFAULT_VOLCENGINE_SEEDANCE_MODEL,
-        PROTOCOL_SILICONFLOW_WAN, PROTOCOL_VOLCENGINE_SEEDANCE,
+        DEFAULT_SILICONFLOW_WAN_I2V_MODEL, DEFAULT_VOLCENGINE_SEEDANCE_MODEL,
+        PROTOCOL_SILICONFLOW_WAN, PROTOCOL_VOLCENGINE_SEEDANCE, detect_video_protocol,
     };
     if let Some(m) = crate::resolve_muse_video_config(root) {
         match detect_video_protocol(&m.base_url, &m.model) {
             Some(PROTOCOL_VOLCENGINE_SEEDANCE) => {
-                return Some(NleVideoTarget::Seedance(crate::models::VideoServiceRecord {
-                    id: m.provider_id.unwrap_or_else(|| "ark".to_owned()),
-                    label: m.label,
-                    base_url: m.base_url,
-                    model: m.model,
-                    key: m.key,
-                }));
+                return Some(NleVideoTarget::Seedance(
+                    crate::models::VideoServiceRecord {
+                        id: m.provider_id.unwrap_or_else(|| "ark".to_owned()),
+                        label: m.label,
+                        base_url: m.base_url,
+                        model: m.model,
+                        key: m.key,
+                    },
+                ));
             }
             Some(PROTOCOL_SILICONFLOW_WAN) => {
-                return Some(NleVideoTarget::SiliconFlow(crate::models::VideoServiceRecord {
-                    id: m.provider_id.unwrap_or_else(|| "siliconflow".to_owned()),
-                    label: m.label,
-                    base_url: m.base_url,
-                    model: m.model,
-                    key: m.key,
-                }));
+                return Some(NleVideoTarget::SiliconFlow(
+                    crate::models::VideoServiceRecord {
+                        id: m.provider_id.unwrap_or_else(|| "siliconflow".to_owned()),
+                        label: m.label,
+                        base_url: m.base_url,
+                        model: m.model,
+                        key: m.key,
+                    },
+                ));
             }
             _ => return Some(NleVideoTarget::Muse(m)),
         }
@@ -245,10 +249,10 @@ pub fn generate_i2v_clip_blocking(
     req: &NleGenerateI2vRequest,
 ) -> Result<NleGenerateI2vResult, String> {
     use yz_story_video::providers::{
-        download_video_verified, encode_image_file_as_data_uri, seedance_poll, seedance_submit,
-        siliconflow_poll, siliconflow_submit, SiliconFlowWanConfig, VideoGenerateRequest,
-        VideoPollOutcome, VideoReferenceInput, VolcengineSeedanceConfig, PROTOCOL_MUSE_VIDEO,
-        PROTOCOL_SILICONFLOW_WAN, PROTOCOL_VOLCENGINE_SEEDANCE,
+        PROTOCOL_MUSE_VIDEO, PROTOCOL_SILICONFLOW_WAN, PROTOCOL_VOLCENGINE_SEEDANCE,
+        SiliconFlowWanConfig, VideoGenerateRequest, VideoPollOutcome, VideoReferenceInput,
+        VolcengineSeedanceConfig, download_video_verified, encode_image_file_as_data_uri,
+        seedance_poll, seedance_submit, siliconflow_poll, siliconflow_submit,
     };
 
     let clean_prompt = req.prompt.trim();
@@ -266,7 +270,10 @@ pub fn generate_i2v_clip_blocking(
 
     let out_dir = root.join("videos");
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("建生成视频目录失败：{e}"))?;
-    let out_mp4 = out_dir.join(format!("gen-i2v-{}.mp4", &uuid::Uuid::new_v4().simple().to_string()[..10]));
+    let out_mp4 = out_dir.join(format!(
+        "gen-i2v-{}.mp4",
+        &uuid::Uuid::new_v4().simple().to_string()[..10]
+    ));
 
     let mock_mode = matches!(
         std::env::var("YZ_FORCE_MOCK").as_deref(),
@@ -384,7 +391,10 @@ pub fn generate_i2v_clip_blocking(
 
     let pending_checkpoint = existing_jobs.into_iter().find(|j| {
         j.params_hash == params_hash
-            && matches!(j.status.as_str(), "submitted" | "polling" | "reconcile_pending")
+            && matches!(
+                j.status.as_str(),
+                "submitted" | "polling" | "reconcile_pending"
+            )
             && !j.upstream_job_id.trim().is_empty()
     });
 
@@ -409,7 +419,10 @@ pub fn generate_i2v_clip_blocking(
                     let vreq = VideoGenerateRequest {
                         model: rec.model.clone(),
                         prompt: clean_prompt.to_owned(),
-                        negative_prompt: Some("blurry, low quality, distorted face, static freeze, watermark, text".to_owned()),
+                        negative_prompt: Some(
+                            "blurry, low quality, distorted face, static freeze, watermark, text"
+                                .to_owned(),
+                        ),
                         ratio: ratio.clone(),
                         duration_sec,
                         generate_audio: false,
@@ -431,7 +444,10 @@ pub fn generate_i2v_clip_blocking(
                     let vreq = VideoGenerateRequest {
                         model: rec.model.clone(),
                         prompt: clean_prompt.to_owned(),
-                        negative_prompt: Some("blurry, low quality, distorted face, static freeze, watermark, text".to_owned()),
+                        negative_prompt: Some(
+                            "blurry, low quality, distorted face, static freeze, watermark, text"
+                                .to_owned(),
+                        ),
                         ratio: ratio.clone(),
                         duration_sec,
                         generate_audio: false,
@@ -493,7 +509,10 @@ pub fn generate_i2v_clip_blocking(
             job_rec.error = Some("轮询超时，已保留上游任务单号待后续核账恢复".to_owned());
             job_rec.updated_at = now_unix_secs();
             let _ = upsert_nle_video_job(root, job_rec);
-            return Err(format!("{provider_label} 生成超时（超过 {}s），已保留任务单号 {job_id} 供后续续查恢复，不会重复提交计费请求", max_wait.as_secs()));
+            return Err(format!(
+                "{provider_label} 生成超时（超过 {}s），已保留任务单号 {job_id} 供后续续查恢复，不会重复提交计费请求",
+                max_wait.as_secs()
+            ));
         }
         std::thread::sleep(Duration::from_secs(2));
         let outcome = match &target {
@@ -511,18 +530,26 @@ pub fn generate_i2v_clip_blocking(
                 },
                 &job_id,
             )?,
-            NleVideoTarget::Muse(cfg) => match crate::muse_video::poll_detailed(cfg, &out_dir, &job_id)? {
-                crate::muse_video::MusePollOutcome::Queued => VideoPollOutcome::Pending { progress: None },
-                crate::muse_video::MusePollOutcome::Running(p) => VideoPollOutcome::Running { progress: p },
-                crate::muse_video::MusePollOutcome::Succeeded { path } => VideoPollOutcome::Succeeded {
-                    download_url: format!("local://{path}"),
-                },
-                crate::muse_video::MusePollOutcome::Failed(e)
-                | crate::muse_video::MusePollOutcome::DownloadFailed { error: e, .. } => {
-                    VideoPollOutcome::Failed { error: e }
+            NleVideoTarget::Muse(cfg) => {
+                match crate::muse_video::poll_detailed(cfg, &out_dir, &job_id)? {
+                    crate::muse_video::MusePollOutcome::Queued => {
+                        VideoPollOutcome::Pending { progress: None }
+                    }
+                    crate::muse_video::MusePollOutcome::Running(p) => {
+                        VideoPollOutcome::Running { progress: p }
+                    }
+                    crate::muse_video::MusePollOutcome::Succeeded { path } => {
+                        VideoPollOutcome::Succeeded {
+                            download_url: format!("local://{path}"),
+                        }
+                    }
+                    crate::muse_video::MusePollOutcome::Failed(e)
+                    | crate::muse_video::MusePollOutcome::DownloadFailed { error: e, .. } => {
+                        VideoPollOutcome::Failed { error: e }
+                    }
+                    crate::muse_video::MusePollOutcome::Cancelled => VideoPollOutcome::Cancelled,
                 }
-                crate::muse_video::MusePollOutcome::Cancelled => VideoPollOutcome::Cancelled,
-            },
+            }
         };
         match outcome {
             VideoPollOutcome::Pending { .. } | VideoPollOutcome::Running { .. } => continue,
@@ -569,4 +596,3 @@ pub fn generate_i2v_clip_blocking(
         reused_checkpoint,
     })
 }
-

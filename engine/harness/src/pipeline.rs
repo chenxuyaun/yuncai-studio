@@ -55,16 +55,28 @@ impl Pipeline {
     /// 从 JSON spec 解析并校验；返回 (pipeline, errors)。errors 非空时 pipeline 不可用。
     pub fn parse(spec: &Value) -> (Pipeline, Vec<String>) {
         let mut errors = Vec::new();
-        let id = spec.get("id").and_then(|v| v.as_str()).unwrap_or("pipeline").to_owned();
+        let id = spec
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("pipeline")
+            .to_owned();
         let mut nodes: Vec<Node> = Vec::new();
         let mut seen: BTreeSet<String> = BTreeSet::new();
 
-        let raw_nodes = spec.get("nodes").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let raw_nodes = spec
+            .get("nodes")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
         if raw_nodes.is_empty() {
             errors.push("nodes 为空".to_owned());
         }
         for n in &raw_nodes {
-            let nid = n.get("id").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+            let nid = n
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
             if nid.trim().is_empty() {
                 errors.push("有节点缺 id".to_owned());
                 continue;
@@ -76,7 +88,11 @@ impl Pipeline {
             let deps: Vec<String> = n
                 .get("depends_on")
                 .and_then(|v| v.as_array())
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default();
             let role = n.get("role").and_then(|v| v.as_str()).unwrap_or("");
             let gate = n.get("gate").and_then(|v| v.as_str()).unwrap_or("");
@@ -101,7 +117,9 @@ impl Pipeline {
                     "reviewer" => NodeKind::Reviewer,
                     "deterministic" => NodeKind::Deterministic,
                     "" => {
-                        errors.push(format!("{nid}: 缺 role（planner/executor/reviewer/deterministic）"));
+                        errors.push(format!(
+                            "{nid}: 缺 role（planner/executor/reviewer/deterministic）"
+                        ));
                         NodeKind::Unknown
                     }
                     other => {
@@ -123,7 +141,10 @@ impl Pipeline {
                 id: nid,
                 kind,
                 deps,
-                worktree: n.get("worktree").and_then(|v| v.as_str()).map(str::to_owned),
+                worktree: n
+                    .get("worktree")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
                 cmd,
             });
         }
@@ -184,9 +205,10 @@ impl Pipeline {
                     .deps
                     .iter()
                     .filter(|d| {
-                        nodes
-                            .iter()
-                            .any(|x| &x.id == *d && matches!(x.kind, NodeKind::Executor | NodeKind::Deterministic))
+                        nodes.iter().any(|x| {
+                            &x.id == *d
+                                && matches!(x.kind, NodeKind::Executor | NodeKind::Deterministic)
+                        })
                     })
                     .count();
                 if exec_upstream < 2 {
@@ -327,11 +349,28 @@ mod tests {
         let r = p.ready(&["plan".into(), "exec-a".into(), "exec-b".into()], &[]);
         assert_eq!(r, vec!["merge"]);
         assert_eq!(
-            p.ready(&["plan".into(), "exec-a".into(), "exec-b".into(), "merge".into()], &[]),
+            p.ready(
+                &[
+                    "plan".into(),
+                    "exec-a".into(),
+                    "exec-b".into(),
+                    "merge".into()
+                ],
+                &[]
+            ),
             vec!["review"]
         );
         assert!(p
-            .ready(&["plan".into(), "exec-a".into(), "exec-b".into(), "merge".into(), "review".into()], &[])
+            .ready(
+                &[
+                    "plan".into(),
+                    "exec-a".into(),
+                    "exec-b".into(),
+                    "merge".into(),
+                    "review".into()
+                ],
+                &[]
+            )
             .is_empty());
     }
 
@@ -342,7 +381,9 @@ mod tests {
         assert_eq!(st["exec-a"], Status::Failed);
         assert_eq!(st["merge"], Status::Blocked, "exec-a 失败应阻塞 merge");
         assert_eq!(st["review"], Status::Blocked);
-        assert!(p.ready(&["plan".into()], &["exec-a".into()]).contains(&"exec-b".to_owned()));
+        assert!(p
+            .ready(&["plan".into()], &["exec-a".into()])
+            .contains(&"exec-b".to_owned()));
     }
 
     #[test]
@@ -373,7 +414,10 @@ mod tests {
             {"id": "m", "kind": "gate", "gate": "merge", "depends_on": ["a", "b"]}
         ]});
         let (_, errors) = Pipeline::parse(&missing);
-        assert!(errors.iter().any(|e| e.contains("必须给 cmd")), "缺 cmd 要报错：{errors:?}");
+        assert!(
+            errors.iter().any(|e| e.contains("必须给 cmd")),
+            "缺 cmd 要报错：{errors:?}"
+        );
 
         let blank = json!({"id": "p", "nodes": [
             {"id": "a", "role": "deterministic", "cmd": "   "},
@@ -381,7 +425,10 @@ mod tests {
             {"id": "m", "kind": "gate", "gate": "merge", "depends_on": ["a", "b"]}
         ]});
         let (_, errors) = Pipeline::parse(&blank);
-        assert!(errors.iter().any(|e| e.contains("必须给 cmd")), "{errors:?}");
+        assert!(
+            errors.iter().any(|e| e.contains("必须给 cmd")),
+            "{errors:?}"
+        );
     }
 
     #[test]

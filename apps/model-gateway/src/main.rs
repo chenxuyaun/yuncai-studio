@@ -13,9 +13,9 @@ mod util;
 use std::net::SocketAddr;
 use std::sync::OnceLock;
 
+use axum::Router;
 use axum::response::Html;
 use axum::routing::{get, post};
-use axum::Router;
 
 static PORT: OnceLock<u16> = OnceLock::new();
 

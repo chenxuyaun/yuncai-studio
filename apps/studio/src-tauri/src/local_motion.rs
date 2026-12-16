@@ -112,7 +112,8 @@ fn sanitize_stem(raw: Option<&str>) -> String {
     let cleaned: String = base
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c)
+            {
                 c
             } else {
                 '_'
@@ -149,19 +150,32 @@ fn elliptical_weight(px: u32, py: u32, w: u32, h: u32, feather: f64) -> f64 {
 }
 
 /// 生成 `pulse_glow` 局部柔光叠加 PNG。
-fn write_glow_sprite(path: &Path, w: u32, h: u32, rgb: (u8, u8, u8), feather: f64) -> Result<(), String> {
+fn write_glow_sprite(
+    path: &Path,
+    w: u32,
+    h: u32,
+    rgb: (u8, u8, u8),
+    feather: f64,
+) -> Result<(), String> {
     let mut img: RgbaImage = ImageBuffer::new(w, h);
     for (x, y, pixel) in img.enumerate_pixels_mut() {
         let wt = elliptical_weight(x, y, w, h, feather.max(0.45));
         let alpha = (wt.powf(1.35) * 230.0).round().clamp(0.0, 255.0) as u8;
         // 中心略偏亮白，边缘保持色相，观感更接近真实光晕
         let boost = wt * 0.35;
-        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * boost).round().clamp(0.0, 255.0) as u8;
-        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * boost).round().clamp(0.0, 255.0) as u8;
-        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * boost).round().clamp(0.0, 255.0) as u8;
+        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * boost)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * boost)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * boost)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         *pixel = Rgba([r, g, b, alpha]);
     }
-    img.save(path).map_err(|e| format!("写入局部微光层失败：{e}"))
+    img.save(path)
+        .map_err(|e| format!("写入局部微光层失败：{e}"))
 }
 
 /// 生成 `path_dot` 流动发光光点 PNG。
@@ -175,9 +189,15 @@ fn write_dot_sprite(path: &Path, diameter: u32, rgb: (u8, u8, u8)) -> Result<(),
         let core = (1.0 - smoothstep(0.0, 0.42, dist)).powf(1.2);
         let halo = (1.0 - smoothstep(0.12, 1.0, dist)).powf(2.0);
         let alpha = ((core * 0.98 + halo * 0.65).min(1.0) * 255.0).round() as u8;
-        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * core * 0.85).round().clamp(0.0, 255.0) as u8;
-        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * core * 0.85).round().clamp(0.0, 255.0) as u8;
-        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * core * 0.85).round().clamp(0.0, 255.0) as u8;
+        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * core * 0.85)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * core * 0.85)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * core * 0.85)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         *pixel = Rgba([r, g, b, alpha]);
     }
     img.save(path).map_err(|e| format!("写入光点贴图失败：{e}"))
@@ -218,10 +238,14 @@ fn write_steam_assets(
             sum += (1.0 - smoothstep(0.1, 1.0, d)).powf(1.5);
         }
         let edge_x = 1.0 - smoothstep(0.65, 1.0, ((nx - 0.5) * 2.0).abs());
-        let alpha = (sum.min(1.0) * edge_x * peak_alpha).round().clamp(0.0, 255.0) as u8;
+        let alpha = (sum.min(1.0) * edge_x * peak_alpha)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         *pixel = Rgba([rgb.0, rgb.1, rgb.2, alpha]);
     }
-    strip.save(strip_path).map_err(|e| format!("写入蒸汽纹理层失败：{e}"))?;
+    strip
+        .save(strip_path)
+        .map_err(|e| format!("写入蒸汽纹理层失败：{e}"))?;
 
     let mut mask: RgbaImage = ImageBuffer::new(w, h);
     for (x, y, pixel) in mask.enumerate_pixels_mut() {
@@ -229,7 +253,8 @@ fn write_steam_assets(
         let v = (wt * 255.0).round().clamp(0.0, 255.0) as u8;
         *pixel = Rgba([v, v, v, 255]);
     }
-    mask.save(mask_path).map_err(|e| format!("写入蒸汽区域遮罩失败：{e}"))
+    mask.save(mask_path)
+        .map_err(|e| format!("写入蒸汽区域遮罩失败：{e}"))
 }
 
 /// 从锁定底图中裁出羽化前景对象块，并生成柔和边缘采样的底层补片（避免摇曳/悬浮出现生硬裁框）。
@@ -287,8 +312,12 @@ fn write_object_patch_assets(
             infill.put_pixel(x, y, Rgba([avg[0], avg[1], avg[2], infill_a]));
         }
     }
-    patch.save(patch_path).map_err(|e| format!("写入对象前景块失败：{e}"))?;
-    infill.save(infill_path).map_err(|e| format!("写入对象底衬失败：{e}"))
+    patch
+        .save(patch_path)
+        .map_err(|e| format!("写入对象前景块失败：{e}"))?;
+    infill
+        .save(infill_path)
+        .map_err(|e| format!("写入对象底衬失败：{e}"))
 }
 
 fn normalized_even_dims(src_w: u32, src_h: u32) -> (u32, u32) {
@@ -356,9 +385,7 @@ pub fn render_local_motion(
         .map_err(|e| format!("写入锁定底图失败：{e}"))?;
 
     let mut inputs: Vec<PathBuf> = vec![base_png];
-    let mut filter_parts: Vec<String> = vec![format!(
-        "[0:v]format=rgba,setsar=1[v0]"
-    )];
+    let mut filter_parts: Vec<String> = vec![format!("[0:v]format=rgba,setsar=1[v0]")];
     let mut cur_label = "[v0]".to_owned();
 
     for (idx, layer) in active_layers.iter().enumerate() {
@@ -409,9 +436,7 @@ pub fn render_local_motion(
                 filter_parts.push(format!(
                     "[{strip_idx}:v]format=rgba,crop=w={rw}:h={rh}:x=0:y='mod(t*{vy:.2},{rh})'[st_c{idx}]"
                 ));
-                filter_parts.push(format!(
-                    "[st_c{idx}][{mask_idx}:v]alphamerge[st_m{idx}]"
-                ));
+                filter_parts.push(format!("[st_c{idx}][{mask_idx}:v]alphamerge[st_m{idx}]"));
                 filter_parts.push(format!(
                     "{cur_label}[st_m{idx}]overlay=x='{px}+{sway_x:.2}*sin(2*PI*{:.3}*t)':y={py}:shortest=1{next_label}",
                     speed * 0.65
@@ -429,11 +454,23 @@ pub fn render_local_motion(
 
                 let x1 = (x0 * out_w as f64).round();
                 let y1 = (y0 * out_h as f64).round();
-                let x2 = (layer.end_x.unwrap_or((x0 + w_norm).min(0.98)).clamp(0.0, 1.0) * out_w as f64).round();
-                let y2 = (layer.end_y.unwrap_or((y0 + h_norm).min(0.98)).clamp(0.0, 1.0) * out_h as f64).round();
+                let x2 = (layer
+                    .end_x
+                    .unwrap_or((x0 + w_norm).min(0.98))
+                    .clamp(0.0, 1.0)
+                    * out_w as f64)
+                    .round();
+                let y2 = (layer
+                    .end_y
+                    .unwrap_or((y0 + h_norm).min(0.98))
+                    .clamp(0.0, 1.0)
+                    * out_h as f64)
+                    .round();
                 let rate = (0.45 * speed).clamp(0.15, 2.0);
                 let mid_label = format!("[vmid_{idx}]");
-                filter_parts.push(format!("[{dot_idx}:v]format=rgba,split=2[d{idx}a][d{idx}b]"));
+                filter_parts.push(format!(
+                    "[{dot_idx}:v]format=rgba,split=2[d{idx}a][d{idx}b]"
+                ));
                 filter_parts.push(format!(
                     "{cur_label}[d{idx}a]overlay=x='{x1:.1}+({x2:.1}-{x1:.1})*mod(t*{rate:.3},1)-w/2':y='{y1:.1}+({y2:.1}-{y1:.1})*mod(t*{rate:.3},1)-h/2':shortest=1{mid_label}"
                 ));
@@ -445,7 +482,16 @@ pub fn render_local_motion(
             "sway" | "float" | "pan_drift" => {
                 let patch_png = tmp_dir.join(format!("patch_{idx}.png"));
                 let infill_png = tmp_dir.join(format!("infill_{idx}.png"));
-                write_object_patch_assets(&base_rgba, &patch_png, &infill_png, px, py, rw, rh, feather)?;
+                write_object_patch_assets(
+                    &base_rgba,
+                    &patch_png,
+                    &infill_png,
+                    px,
+                    py,
+                    rw,
+                    rh,
+                    feather,
+                )?;
                 let infill_idx = inputs.len();
                 inputs.push(infill_png);
                 let patch_idx = inputs.len();
@@ -693,9 +739,17 @@ mod tests {
         for (ts, out) in [("0.25", &f1_path), ("0.75", &f2_path)] {
             let st = Command::new(&ffmpeg)
                 .args([
-                    "-y", "-hide_banner", "-loglevel", "error",
-                    "-ss", ts, "-i", &res.output_path,
-                    "-frames:v", "1", &out.to_string_lossy(),
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    ts,
+                    "-i",
+                    &res.output_path,
+                    "-frames:v",
+                    "1",
+                    &out.to_string_lossy(),
                 ])
                 .status()
                 .unwrap();

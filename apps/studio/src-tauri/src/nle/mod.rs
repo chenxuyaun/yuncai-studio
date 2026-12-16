@@ -21,13 +21,12 @@ use sha2::{Digest, Sha256};
 use yz_kernel::UserData;
 
 use crate::autocut::{ffprobe_path, probe_media};
-use crate::dsh_bridge::{chat_complete_v2_blocking_with_images_and_tier, ChatMessageInput};
+use crate::dsh_bridge::{ChatMessageInput, chat_complete_v2_blocking_with_images_and_tier};
 use crate::video_tools::{self, ffmpeg_path};
 use crate::voice::{
-    resolve_config, speak_blocking, speak_edge_tts_with_subtitles_blocking,
-    transcribe_segments_blocking, VoiceWord,
+    VoiceWord, resolve_config, speak_blocking, speak_edge_tts_with_subtitles_blocking,
+    transcribe_segments_blocking,
 };
-
 
 mod types;
 pub use types::*;
@@ -76,9 +75,11 @@ pub async fn nle_extract_clip_thumbs(
     count: Option<usize>,
 ) -> Result<NleClipThumbsResult, String> {
     let root = state.data_root().to_path_buf();
-    let res = tauri::async_runtime::spawn_blocking(move || extract_clip_thumbs(&root, &source_path, count))
-        .await
-        .map_err(|e| format!("提取缩略图线程失败：{e}"))??;
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        extract_clip_thumbs(&root, &source_path, count)
+    })
+    .await
+    .map_err(|e| format!("提取缩略图线程失败：{e}"))??;
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
@@ -111,13 +112,17 @@ pub async fn nle_generate_bgm_preset(
     duration_sec: Option<f64>,
 ) -> Result<NleBgmPresetResult, String> {
     let root = state.data_root().to_path_buf();
-    let res = tauri::async_runtime::spawn_blocking(move || generate_bgm_preset(&root, &preset, duration_sec))
-        .await
-        .map_err(|e| format!("生成配乐线程失败：{e}"))??;
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        generate_bgm_preset(&root, &preset, duration_sec)
+    })
+    .await
+    .map_err(|e| format!("生成配乐线程失败：{e}"))??;
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&res.source_path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&res.source_path));
     }
     Ok(res)
 }
@@ -130,13 +135,16 @@ pub async fn nle_narrate_tts(
     voice: Option<String>,
 ) -> Result<NleNarrateResult, String> {
     let root = state.data_root().to_path_buf();
-    let res = tauri::async_runtime::spawn_blocking(move || narrate_tts(&root, &text, voice.as_deref()))
-        .await
-        .map_err(|e| format!("配音生成线程失败：{e}"))??;
+    let res =
+        tauri::async_runtime::spawn_blocking(move || narrate_tts(&root, &text, voice.as_deref()))
+            .await
+            .map_err(|e| format!("配音生成线程失败：{e}"))??;
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&res.audio_path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&res.audio_path));
     }
     Ok(res)
 }
@@ -159,9 +167,10 @@ pub async fn nle_smart_cut_scan(
     request: NleSmartCutScanRequest,
 ) -> Result<NleSmartCutScanResponse, String> {
     let root = state.data_root().to_path_buf();
-    let res = tauri::async_runtime::spawn_blocking(move || smart_cut_scan_blocking(&root, &request))
-        .await
-        .map_err(|e| format!("智能切镜扫描线程失败：{e}"))??;
+    let res =
+        tauri::async_runtime::spawn_blocking(move || smart_cut_scan_blocking(&root, &request))
+            .await
+            .map_err(|e| format!("智能切镜扫描线程失败：{e}"))??;
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
@@ -182,9 +191,11 @@ pub async fn nle_review_rendered_video(
     request: NleReviewVideoRequest,
 ) -> Result<NleReviewVideoResponse, String> {
     let root = state.data_root().to_path_buf();
-    let res = tauri::async_runtime::spawn_blocking(move || review_rendered_video_blocking(&root, &request))
-        .await
-        .map_err(|e| format!("成片视觉审片线程失败：{e}"))??;
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        review_rendered_video_blocking(&root, &request)
+    })
+    .await
+    .map_err(|e| format!("成片视觉审片线程失败：{e}"))??;
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
@@ -212,11 +223,12 @@ pub async fn nle_render(
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&res.output_path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&res.output_path));
     }
     Ok(res)
 }
-
 
 #[tauri::command]
 pub async fn nle_search_music_library(
@@ -247,11 +259,12 @@ pub async fn nle_download_music_track(
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&res.source_path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&res.source_path));
     }
     Ok(res)
 }
-
 
 #[tauri::command]
 pub async fn nle_list_video_jobs(
@@ -276,17 +289,19 @@ pub async fn nle_generate_i2v_clip(
     request: NleGenerateI2vRequest,
 ) -> Result<NleGenerateI2vResult, String> {
     let root = state.data_root().to_path_buf();
-    let res = tauri::async_runtime::spawn_blocking(move || generate_i2v_clip_blocking(&root, &request))
-        .await
-        .map_err(|e| format!("AI 视频生成线程失败：{e}"))??;
+    let res =
+        tauri::async_runtime::spawn_blocking(move || generate_i2v_clip_blocking(&root, &request))
+            .await
+            .map_err(|e| format!("AI 视频生成线程失败：{e}"))??;
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&res.video_path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&res.video_path));
     }
     Ok(res)
 }
-
 
 #[tauri::command]
 pub async fn nle_search_anime_clips(
@@ -294,11 +309,12 @@ pub async fn nle_search_anime_clips(
     min_height: Option<u32>,
     page: Option<u32>,
 ) -> Result<NleAnimeClipSearchResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || search_anime_clips_blocking(&query, min_height, page))
-        .await
-        .map_err(|e| format!("动画原画检索线程失败：{e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        search_anime_clips_blocking(&query, min_height, page)
+    })
+    .await
+    .map_err(|e| format!("动画原画检索线程失败：{e}"))?
 }
-
 
 #[cfg(test)]
 mod tests;

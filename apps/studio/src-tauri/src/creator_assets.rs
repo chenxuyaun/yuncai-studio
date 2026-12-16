@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use crate::dsh_bridge::{chat_complete_v2_blocking, saios_dir, ChatMessageInput};
+use crate::dsh_bridge::{ChatMessageInput, chat_complete_v2_blocking, saios_dir};
 use crate::saios_store::{new_id, now_secs, store_mutex};
 
 const DEFAULT_HANDOFF_DATA_DIR: &str =
@@ -55,7 +55,9 @@ where
 {
     let v = Option::<Value>::deserialize(deserializer)?;
     Ok(match v {
-        Some(Value::Number(n)) => n.as_u64().unwrap_or_else(|| n.as_f64().unwrap_or(0.0) as u64),
+        Some(Value::Number(n)) => n
+            .as_u64()
+            .unwrap_or_else(|| n.as_f64().unwrap_or(0.0) as u64),
         Some(Value::String(s)) => s
             .trim()
             .trim_end_matches('+')
@@ -275,13 +277,16 @@ fn ensure_cache_dir(dir: &Path) {
     }
 }
 
-fn load_wrapped<T: for<'de> Deserialize<'de>>(dir: &Path, filename: &str) -> Result<Vec<T>, String> {
+fn load_wrapped<T: for<'de> Deserialize<'de>>(
+    dir: &Path,
+    filename: &str,
+) -> Result<Vec<T>, String> {
     let path = dir.join(filename);
     if !path.is_file() {
         return Ok(Vec::new());
     }
-    let raw = std::fs::read_to_string(&path)
-        .map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
+    let raw =
+        std::fs::read_to_string(&path).map_err(|e| format!("读取 {} 失败：{e}", path.display()))?;
     let wrapped: WrappedAll<T> =
         serde_json::from_str(&raw).map_err(|e| format!("解析 {filename} 失败：{e}"))?;
     Ok(wrapped.all)
@@ -453,7 +458,9 @@ pub fn assets_status(root: &Path) -> Value {
 pub fn set_assets_dir(root: &Path, dir_str: &str) -> Result<Value, String> {
     let trimmed = dir_str.trim();
     if trimmed.is_empty() {
-        return Err("请填写自媒体创作资产目录路径（需包含 topic_library.json 等数据文件）。".to_owned());
+        return Err(
+            "请填写自媒体创作资产目录路径（需包含 topic_library.json 等数据文件）。".to_owned(),
+        );
     }
     let dir = PathBuf::from(trimmed);
     if !has_any_dataset(&dir) {
@@ -671,9 +678,10 @@ fn try_dailyhot_server(base_trimmed: &str) -> (Vec<HotspotItem>, Vec<HotspotPlat
         .and_then(|s| s.split('/').next())
     {
         if let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&host_port) {
-            let reachable = addrs
-                .into_iter()
-                .any(|addr| std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_ok());
+            let reachable = addrs.into_iter().any(|addr| {
+                std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300))
+                    .is_ok()
+            });
             if !reachable {
                 return (Vec::new(), Vec::new(), 0);
             }
@@ -1168,14 +1176,9 @@ fn fetch_direct_live_hotspots() -> (Vec<HotspotItem>, Vec<HotspotPlatform>, usiz
     let per_platform: Vec<(&str, &str, Vec<HotspotItem>)> = std::thread::scope(|scope| {
         let handles: Vec<_> = direct_platforms
             .iter()
-            .map(|&(id, name)| {
-                scope.spawn(move || (id, name, fetch_direct_platform(id)))
-            })
+            .map(|&(id, name)| scope.spawn(move || (id, name, fetch_direct_platform(id))))
             .collect();
-        handles
-            .into_iter()
-            .filter_map(|h| h.join().ok())
-            .collect()
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
     });
 
     let mut all_items = Vec::new();
@@ -1291,11 +1294,12 @@ fn decode_html_entities(input: &str) -> String {
         if let Some(semi) = after.find(';') {
             let code = &after[..semi];
             if code.len() <= 8 {
-                let parsed = if let Some(hex) = code.strip_prefix('x').or_else(|| code.strip_prefix('X')) {
-                    u32::from_str_radix(hex, 16).ok()
-                } else {
-                    code.parse::<u32>().ok()
-                };
+                let parsed =
+                    if let Some(hex) = code.strip_prefix('x').or_else(|| code.strip_prefix('X')) {
+                        u32::from_str_radix(hex, 16).ok()
+                    } else {
+                        code.parse::<u32>().ok()
+                    };
                 if let Some(ch) = parsed.and_then(char::from_u32) {
                     out.push(ch);
                     rest = &after[semi + 1..];
@@ -1336,7 +1340,12 @@ fn extract_between<'a>(haystack: &'a str, start: &str, end: &str) -> Option<&'a 
 
 pub fn parse_bing_search_html(html: &str) -> Vec<WebSearchItem> {
     let mut results = Vec::new();
-    for (idx, chunk) in html.split("<li class=\"b_algo\"").skip(1).take(12).enumerate() {
+    for (idx, chunk) in html
+        .split("<li class=\"b_algo\"")
+        .skip(1)
+        .take(12)
+        .enumerate()
+    {
         let block = chunk.split("</li>").next().unwrap_or(chunk);
         let Some(h2_inner) = extract_between(block, "<h2>", "</h2>") else {
             continue;
@@ -1414,10 +1423,8 @@ pub fn parse_toutiao_search_html(html: &str) -> Vec<WebSearchItem> {
         }
         // 在 article_url 前后 2500 字节窗口内查找 title / abstract / media_name
         let pos_in_html = (part.as_ptr() as usize).saturating_sub(html.as_ptr() as usize);
-        let win_start = html
-            .floor_char_boundary(pos_in_html.saturating_sub(2500));
-        let win_end = html
-            .ceil_char_boundary((pos_in_html + 2500).min(html.len()));
+        let win_start = html.floor_char_boundary(pos_in_html.saturating_sub(2500));
+        let win_end = html.ceil_char_boundary((pos_in_html + 2500).min(html.len()));
         let window = &html[win_start..win_end];
 
         let Some(raw_title) = extract_json_str_field(window, "title") else {
@@ -1524,7 +1531,11 @@ fn fetch_article_excerpt(url: &str) -> String {
         let text = strip_html_tags(&chunk[gt + 1..gt + 1 + end]);
         let trimmed = text.trim();
         let len = trimmed.chars().count();
-        if len < 22 || trimmed.contains("Copyright") || trimmed.contains("备案") || trimmed.contains("责任编辑") {
+        if len < 22
+            || trimmed.contains("Copyright")
+            || trimmed.contains("备案")
+            || trimmed.contains("责任编辑")
+        {
             continue;
         }
         paras.push(trimmed.to_owned());
@@ -1574,7 +1585,9 @@ pub fn validate_public_article_url(raw_url: &str) -> Result<(String, u16), Strin
     } else if let Some(r) = clean.strip_prefix("http://") {
         ("http", r)
     } else {
-        return Err("仅支持 https:// 或 http:// 公开网页链接（禁止 file:// 或本地协议）。".to_string());
+        return Err(
+            "仅支持 https:// 或 http:// 公开网页链接（禁止 file:// 或本地协议）。".to_string(),
+        );
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() || authority.contains('@') {
@@ -1608,7 +1621,9 @@ pub fn validate_public_article_url(raw_url: &str) -> Result<(String, u16), Strin
         || host.ends_with(".internal")
         || host == "metadata.google.internal"
     {
-        return Err("禁止访问本机或内网地址，请使用公开文章 URL 或直接粘贴 HTML 源码。".to_string());
+        return Err(
+            "禁止访问本机或内网地址，请使用公开文章 URL 或直接粘贴 HTML 源码。".to_string(),
+        );
     }
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
         if is_forbidden_ip(ip) {
@@ -1624,7 +1639,12 @@ pub fn fetch_article_html(url: &str) -> Result<String, String> {
     use std::net::ToSocketAddrs;
     let resolved: Vec<std::net::SocketAddr> = (host.as_str(), port)
         .to_socket_addrs()
-        .map_err(|e| format!("无法解析文章域名（{}），请检查网络或直接粘贴文章 HTML 源码。", e))?
+        .map_err(|e| {
+            format!(
+                "无法解析文章域名（{}），请检查网络或直接粘贴文章 HTML 源码。",
+                e
+            )
+        })?
         .collect();
     if resolved.is_empty() || resolved.iter().any(|addr| is_forbidden_ip(addr.ip())) {
         return Err("目标域名解析到了本地或内网地址，已拦截该请求。".to_string());
@@ -1662,9 +1682,17 @@ fn is_entertainment_noise(query: &str, item: &WebSearchItem) -> bool {
         return false;
     }
     let text = format!("{} {}", item.title, item.snippet);
-    ["大结局", "剧情介绍", "全集免费", "小说阅读", "主角是", "第1集", "霸榜前三全"]
-        .iter()
-        .any(|noise| text.contains(noise))
+    [
+        "大结局",
+        "剧情介绍",
+        "全集免费",
+        "小说阅读",
+        "主角是",
+        "第1集",
+        "霸榜前三全",
+    ]
+    .iter()
+    .any(|noise| text.contains(noise))
 }
 
 pub fn web_search_creator(query: &str) -> Value {
@@ -1864,7 +1892,15 @@ fn take_sentence_fragment(text: &str, start_byte: usize, max_chars: usize) -> St
 
 pub fn scan_gaoren_audit(text: &str) -> Vec<GaorenAuditItem> {
     let mut items = Vec::new();
-    for prefix in ["我亲测", "我实测", "我试用", "我测试", "我用过", "我赚了", "我成交了"] {
+    for prefix in [
+        "我亲测",
+        "我实测",
+        "我试用",
+        "我测试",
+        "我用过",
+        "我赚了",
+        "我成交了",
+    ] {
         for (idx, _) in text.match_indices(prefix) {
             items.push(GaorenAuditItem {
                 rule_id: "GR04".to_owned(),
@@ -1918,7 +1954,8 @@ pub fn post_process_clean_gaoren(input: &str) -> (String, Vec<String>) {
         out = out.replace("——", "，");
     }
     out = out.replace('—', "，");
-    while out.contains("！！") || out.contains("!!") || out.contains("!！") || out.contains("！!") {
+    while out.contains("！！") || out.contains("!!") || out.contains("!！") || out.contains("！!")
+    {
         out = out
             .replace("！！", "！")
             .replace("!!", "！")
@@ -2140,7 +2177,11 @@ fn load_legacy_creations(root: &Path) -> Vec<WechatArticleRecord> {
             .to_owned();
         records.push(WechatArticleRecord {
             id,
-            title: if title.is_empty() { "未命名公众号文稿".to_owned() } else { title.clone() },
+            title: if title.is_empty() {
+                "未命名公众号文稿".to_owned()
+            } else {
+                title.clone()
+            },
             subtitle: String::new(),
             category: "公众号长文".to_owned(),
             track,
@@ -2199,7 +2240,9 @@ fn save_articles(root: &Path, store: &WechatArticleStore) -> Result<(), String> 
 pub fn wechat_article_list(root: &Path) -> Value {
     let _guard = store_mutex().lock();
     let mut store = load_articles(root);
-    store.articles.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    store
+        .articles
+        .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     json!({ "articles": store.articles })
 }
 
@@ -2257,7 +2300,9 @@ pub fn wechat_article_save(
     } else {
         store.articles.insert(0, record.clone());
     }
-    store.articles.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    store
+        .articles
+        .sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     store.articles.truncate(MAX_ARTICLES);
     save_articles(root, &store)?;
     Ok(json!({ "article": record, "articles": store.articles }))
@@ -2444,7 +2489,8 @@ pub fn save_baoyu_wechat_credentials(
     if id.is_empty() || secret.is_empty() {
         return Err("AppID 和 AppSecret 均不能为空。".to_owned());
     }
-    if id.chars().any(|c| c == '\r' || c == '\n') || secret.chars().any(|c| c == '\r' || c == '\n') {
+    if id.chars().any(|c| c == '\r' || c == '\n') || secret.chars().any(|c| c == '\r' || c == '\n')
+    {
         return Err("AppID / AppSecret 不能包含换行符。".to_owned());
     }
     let env_path = dirs::home_dir()
@@ -2508,7 +2554,10 @@ fn extract_markdown_image_paths(body_markdown: &str, base_dir: &Path) -> Vec<Str
         let Some(close_url) = after_paren.find(')') else {
             break;
         };
-        let raw_url = after_paren[..close_url].trim().trim_matches('"').trim_matches('\'');
+        let raw_url = after_paren[..close_url]
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'');
         if !raw_url.is_empty() {
             let resolved = if raw_url.starts_with("http://")
                 || raw_url.starts_with("https://")
@@ -2554,7 +2603,9 @@ pub fn push_wechat_draft(
 
     let has_inline_img = body_markdown.contains("![") || body_markdown.contains("<img");
     if normalized_type == "newspic" && clean_images.is_empty() && !has_inline_img {
-        return Err("贴图（newspic）模式至少需要 1 张图片，请先添加配图或在正文中插入图片。".to_owned());
+        return Err(
+            "贴图（newspic）模式至少需要 1 张图片，请先添加配图或在正文中插入图片。".to_owned(),
+        );
     }
 
     let effective_body = if !clean_images.is_empty() {
@@ -2581,12 +2632,21 @@ pub fn push_wechat_draft(
         .to_owned();
 
     let status = baoyu_wechat_status(root);
-    let active_theme = if theme.trim().is_empty() { "grace" } else { theme.trim() };
-    let scripts_dir = baoyu_skill_dir().ok_or_else(|| "无法定位用户主目录中的 baoyu-post-to-wechat 技能脚本。".to_owned())?;
+    let active_theme = if theme.trim().is_empty() {
+        "grace"
+    } else {
+        theme.trim()
+    };
+    let scripts_dir = baoyu_skill_dir()
+        .ok_or_else(|| "无法定位用户主目录中的 baoyu-post-to-wechat 技能脚本。".to_owned())?;
     let npx_bin = if cfg!(windows) { "npx.cmd" } else { "npx" };
 
     if mode == "api" {
-        if !status.get("hasApiScript").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if !status
+            .get("hasApiScript")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
             return Err("未找到 baoyu-post-to-wechat/scripts/wechat-api.ts。".to_owned());
         }
         let (cred_pair, _, env_path) = resolve_baoyu_env_pair(root);
@@ -2680,7 +2740,11 @@ pub fn push_wechat_draft(
         }));
     }
 
-    if !status.get("hasBrowserScript").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if !status
+        .get("hasBrowserScript")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         return Err("未找到 baoyu-post-to-wechat/scripts/wechat-article.ts。".to_owned());
     }
     let script_path = scripts_dir.join("wechat-article.ts");
@@ -2793,7 +2857,8 @@ mod tests {
             base_count + 1
         );
 
-        let exported = export_wechat_markdown(&dir, "AI时代普通人怎么挑选题", "摘要测试", "正文").unwrap();
+        let exported =
+            export_wechat_markdown(&dir, "AI时代普通人怎么挑选题", "摘要测试", "正文").unwrap();
         let export_path = exported.get("filePath").unwrap().as_str().unwrap();
         assert!(Path::new(export_path).is_file());
 
@@ -2844,7 +2909,10 @@ mod tests {
         let live = refresh_hotspots(&dir, Some(&format!("http://{addr}")));
         let _ = handle.join();
         assert_eq!(live.get("liveOk").and_then(|v| v.as_bool()), Some(true));
-        assert_eq!(live.get("refreshedPlatforms").and_then(|v| v.as_u64()), Some(1));
+        assert_eq!(
+            live.get("refreshedPlatforms").and_then(|v| v.as_u64()),
+            Some(1)
+        );
         assert_eq!(live.get("total").and_then(|v| v.as_u64()), Some(1));
 
         let page = list_hotspots(&dir, Some("weibo"), "AI新热点", 0, 10).unwrap();
@@ -2870,11 +2938,31 @@ mod tests {
             .and_then(|v| v.as_bool())
             .unwrap_or(false)
         {
-            let err = push_wechat_draft(&dir, "测试标题", "摘要", "正文", "api", "grace", "news", &[]).unwrap_err();
+            let err = push_wechat_draft(
+                &dir,
+                "测试标题",
+                "摘要",
+                "正文",
+                "api",
+                "grace",
+                "news",
+                &[],
+            )
+            .unwrap_err();
             assert!(err.contains("WECHAT_APP_ID") || err.contains("wechat-api.ts"));
         }
 
-        let newspic_err = push_wechat_draft(&dir, "贴图标题", "摘要", "纯文字没有配图", "api", "grace", "newspic", &[]).unwrap_err();
+        let newspic_err = push_wechat_draft(
+            &dir,
+            "贴图标题",
+            "摘要",
+            "纯文字没有配图",
+            "api",
+            "grace",
+            "newspic",
+            &[],
+        )
+        .unwrap_err();
         assert!(newspic_err.contains("至少需要 1 张图片"));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2935,13 +3023,23 @@ mod tests {
         let listed = wechat_article_list(&dir);
         let articles = listed.get("articles").and_then(|v| v.as_array()).unwrap();
         assert_eq!(articles.len(), 1);
-        assert_eq!(articles[0].get("id").and_then(|v| v.as_str()), Some("proj-1"));
+        assert_eq!(
+            articles[0].get("id").and_then(|v| v.as_str()),
+            Some("proj-1")
+        );
         assert!(articles_path(&dir).is_file());
 
         // 删除后不会反复复活旧数据
         wechat_article_delete(&dir, "proj-1").unwrap();
         let after = wechat_article_list(&dir);
-        assert_eq!(after.get("articles").and_then(|v| v.as_array()).unwrap().len(), 0);
+        assert_eq!(
+            after
+                .get("articles")
+                .and_then(|v| v.as_array())
+                .unwrap()
+                .len(),
+            0
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

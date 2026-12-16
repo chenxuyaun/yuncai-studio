@@ -157,11 +157,11 @@ pub(super) fn build_nle_ass_subtitles(
     };
     let margin_h = ((width as f64) * 0.08).round() as u32;
     let usable_w = ((width as f64) - (margin_h as f64) * 2.0).max(200.0);
-    let max_line_units = (usable_w / ((font_size as f64) * 1.12)).floor().clamp(11.0, 26.0);
+    let max_line_units = (usable_w / ((font_size as f64) * 1.12))
+        .floor()
+        .clamp(11.0, 26.0);
 
-    let char_units = |ch: char| -> f64 {
-        if ch.is_ascii() { 0.55 } else { 1.0 }
-    };
+    let char_units = |ch: char| -> f64 { if ch.is_ascii() { 0.55 } else { 1.0 } };
     let str_units = |s: &str| -> f64 { s.chars().map(char_units).sum() };
     let wrap_plain_cjk = |raw: &str| -> String {
         let chars: Vec<char> = raw.chars().collect();
@@ -218,14 +218,7 @@ pub(super) fn build_nle_ass_subtitles(
             2,
             "{\\fad(90,80)}",
         ),
-        "classic" => (
-            "&H00FFFFFF",
-            "&H00FFFFFF",
-            "&H00111318",
-            2,
-            1,
-            "",
-        ),
+        "classic" => ("&H00FFFFFF", "&H00FFFFFF", "&H00111318", 2, 1, ""),
         _ => (
             "&H004CD4FF",
             "&H00FFFFFF",
@@ -265,7 +258,8 @@ pub(super) fn build_nle_ass_subtitles(
                     k_buf.push_str(&format!("{{\\kf{dur_cs}}}{}", escape_ass_text(&w.word)));
                     line_u += w_units;
                     if let Some(last_ch) = w.word.chars().last() {
-                        let is_pause = matches!(last_ch, '，' | '、' | '。' | '！' | '？' | '；' | '：');
+                        let is_pause =
+                            matches!(last_ch, '，' | '、' | '。' | '！' | '？' | '；' | '：');
                         if is_pause && line_u >= max_line_units * 0.65 && wi + 1 < cue.words.len() {
                             k_buf.push_str("\\N");
                             line_u = 0.0;
@@ -393,8 +387,14 @@ pub(super) fn build_clip_spatial_stage(
         ));
     }
 
-    let fg_w = (((width as f64 * scale_fac).round() as u32).max(16).min(width * 3)) & !1;
-    let fg_h = (((height as f64 * scale_fac).round() as u32).max(16).min(height * 3)) & !1;
+    let fg_w = (((width as f64 * scale_fac).round() as u32)
+        .max(16)
+        .min(width * 3))
+        & !1;
+    let fg_h = (((height as f64 * scale_fac).round() as u32)
+        .max(16)
+        .min(height * 3))
+        & !1;
     let fg_ratio_mode = if is_blur || is_contain {
         "decrease"
     } else {
@@ -497,14 +497,7 @@ pub fn build_nle_filter_graph(
                 clip.source_start.max(0.0),
                 clip.source_end.max(clip.source_start + 0.1),
             ));
-            let fit_tag = build_clip_spatial_stage(
-                &trim_tag,
-                idx,
-                clip,
-                width,
-                height,
-                &mut parts,
-            );
+            let fit_tag = build_clip_spatial_stage(&trim_tag, idx, clip, width, height, &mut parts);
             let pre_impact_tag = format!("[vpre{idx}]");
             if has_split_companion(clip) {
                 let comp_in = main_in + 1;
@@ -605,9 +598,7 @@ pub fn build_nle_filter_graph(
                                 "[{ti}:v]trim=start={t_start:.3}:end={t_end:.3},setpts=(PTS-STARTPTS)/{t_speed:.4},scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,crop={width}:{height},fps={fps},tpad=stop_mode=clone:stop_duration=1.0,trim=duration={out_dur:.3},setpts=PTS-STARTPTS{t_eq},setsar=1,crop={panel_w}:{height}:trunc((iw-{panel_w})*0.50):0[tp3_{idx}]"
                             ));
                         } else {
-                            parts.push(format!(
-                                "{main_sp}split=2[tm1_{idx}][tm3_{idx}]"
-                            ));
+                            parts.push(format!("{main_sp}split=2[tm1_{idx}][tm3_{idx}]"));
                             parts.push(format!(
                                 "[tm1_{idx}]crop={panel_w}:{height}:trunc((iw-{panel_w})*0.35):0[tp1_{idx}]"
                             ));
@@ -666,7 +657,16 @@ pub fn build_nle_filter_graph(
                     "{fit_tag}fps={fps},setpts=PTS-STARTPTS,unsharp=3:3:0.30:3:3:0.0{eq_chain},setsar=1{pre_impact_tag}"
                 ));
             }
-            apply_clip_impact_fx(&pre_impact_tag, idx, clip, out_dur, width, height, fps, &mut parts);
+            apply_clip_impact_fx(
+                &pre_impact_tag,
+                idx,
+                clip,
+                out_dur,
+                width,
+                height,
+                fps,
+                &mut parts,
+            );
             if clip_has_audio.get(idx).copied().unwrap_or(false) && clip.volume > 0.005 {
                 let vol = clip.volume.clamp(0.0, 2.0);
                 let tempo = atempo_chain(speed);
@@ -703,9 +703,7 @@ pub fn build_nle_filter_graph(
             parts.push(format!(
                 "{prev_v}[v{idx}]xfade=transition={xf}:duration={td:.3}:offset={offset:.3},settb=1/90000{next_v}"
             ));
-            parts.push(format!(
-                "{prev_a}[a{idx}]acrossfade=d={td:.3}{next_a}"
-            ));
+            parts.push(format!("{prev_a}[a{idx}]acrossfade=d={td:.3}{next_a}"));
             total_dur = total_dur + curr_dur - td;
             prev_v = next_v;
             prev_a = next_a;
@@ -724,7 +722,9 @@ pub fn build_nle_filter_graph(
     }
 
     if total_dur > MAX_NLE_SECONDS {
-        return Err(format!("成片总时长 {total_dur:.1}s 超过上限 {MAX_NLE_SECONDS:.0}s"));
+        return Err(format!(
+            "成片总时长 {total_dur:.1}s 超过上限 {MAX_NLE_SECONDS:.0}s"
+        ));
     }
 
     // A1 独立口播轨混入人声层 [speech_mix]：先填充/定长 V1 音轨并使用 duration=longest，避免短流截断后续口播
@@ -742,11 +742,17 @@ pub fn build_nle_filter_graph(
             vo.source_end.max(vo.source_start + 0.1),
         );
         if vo.fade_in > 0.02 {
-            chain.push_str(&format!(",afade=t=in:st=0:d={:.3}", vo.fade_in.min(span * 0.4)));
+            chain.push_str(&format!(
+                ",afade=t=in:st=0:d={:.3}",
+                vo.fade_in.min(span * 0.4)
+            ));
         }
         if vo.fade_out > 0.02 {
             let st = (span - vo.fade_out.min(span * 0.4)).max(0.0);
-            chain.push_str(&format!(",afade=t=out:st={st:.3}:d={:.3}", vo.fade_out.min(span * 0.4)));
+            chain.push_str(&format!(
+                ",afade=t=out:st={st:.3}:d={:.3}",
+                vo.fade_out.min(span * 0.4)
+            ));
         }
         if delay_ms > 0 {
             chain.push_str(&format!(",adelay={delay_ms}|{delay_ms}"));
@@ -794,11 +800,17 @@ pub fn build_nle_filter_graph(
                 bgm.source_end.max(bgm.source_start + 0.1),
             );
             if bgm.fade_in > 0.02 {
-                chain.push_str(&format!(",afade=t=in:st=0:d={:.3}", bgm.fade_in.min(span * 0.4)));
+                chain.push_str(&format!(
+                    ",afade=t=in:st=0:d={:.3}",
+                    bgm.fade_in.min(span * 0.4)
+                ));
             }
             if bgm.fade_out > 0.02 {
                 let st = (span - bgm.fade_out.min(span * 0.4)).max(0.0);
-                chain.push_str(&format!(",afade=t=out:st={st:.3}:d={:.3}", bgm.fade_out.min(span * 0.4)));
+                chain.push_str(&format!(
+                    ",afade=t=out:st={st:.3}:d={:.3}",
+                    bgm.fade_out.min(span * 0.4)
+                ));
             }
             if delay_ms > 0 {
                 chain.push_str(&format!(",adelay={delay_ms}|{delay_ms}"));
@@ -817,8 +829,16 @@ pub fn build_nle_filter_graph(
         let silence_expr_terms: Vec<String> = req
             .silence_drop_ranges
             .iter()
-            .filter(|r| r.start_sec.is_finite() && r.end_sec.is_finite() && r.end_sec > r.start_sec + 0.02)
-            .map(|r| format!("between(t,{:.3},{:.3})", r.start_sec.max(0.0), r.end_sec.max(0.0)))
+            .filter(|r| {
+                r.start_sec.is_finite() && r.end_sec.is_finite() && r.end_sec > r.start_sec + 0.02
+            })
+            .map(|r| {
+                format!(
+                    "between(t,{:.3},{:.3})",
+                    r.start_sec.max(0.0),
+                    r.end_sec.max(0.0)
+                )
+            })
             .collect();
 
         let music_label = if music_inputs.is_empty() {
@@ -858,12 +878,17 @@ pub fn build_nle_filter_graph(
             Some("[sfx_mix]".to_owned())
         } else {
             let lbl = sfx_inputs.into_iter().next().unwrap();
-            parts.push(format!("{lbl}apad=whole_dur={total_dur:.3},atrim=duration={total_dur:.3}[sfx_pad]"));
+            parts.push(format!(
+                "{lbl}apad=whole_dur={total_dur:.3},atrim=duration={total_dur:.3}[sfx_pad]"
+            ));
             Some("[sfx_pad]".to_owned())
         };
 
         let has_any_speech = !req.voiceover_clips.is_empty()
-            || clip_has_audio.iter().zip(req.clips.iter()).any(|(has, c)| *has && c.volume > 0.05);
+            || clip_has_audio
+                .iter()
+                .zip(req.clips.iter())
+                .any(|(has, c)| *has && c.volume > 0.05);
 
         let bgm_label = match (music_label, sfx_label) {
             (Some(m_lbl), Some(s_lbl)) => {
@@ -967,7 +992,12 @@ pub fn build_nle_filter_graph(
         video_after_overlays
     };
 
-    Ok((parts.join(";"), total_dur, final_video_label, final_audio_label))
+    Ok((
+        parts.join(";"),
+        total_dur,
+        final_video_label,
+        final_audio_label,
+    ))
 }
 
 pub(super) fn build_srt_text(cues: &[NleSubtitleCueInput]) -> String {
@@ -986,12 +1016,21 @@ pub(super) fn build_srt_text(cues: &[NleSubtitleCueInput]) -> String {
         if txt.is_empty() || c.end <= c.start + 0.02 {
             continue;
         }
-        let body = if let Some(sp) = c.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let body = if let Some(sp) = c
+            .speaker
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             format!("[{sp}] {txt}")
         } else {
             txt.to_owned()
         };
-        lines.push(format!("{idx}\n{} --> {}\n{body}\n", fmt(c.start), fmt(c.end)));
+        lines.push(format!(
+            "{idx}\n{} --> {}\n{body}\n",
+            fmt(c.start),
+            fmt(c.end)
+        ));
         idx += 1;
     }
     lines.join("\n")
@@ -1031,12 +1070,20 @@ pub fn nle_render_video(
         if has_split_companion(clip) {
             let cp = Path::new(clip.companion_source_path.as_deref().unwrap_or("").trim());
             if !cp.is_file() {
-                return Err(format!("第 {} 段找不到分屏副画面素材：{}", idx + 1, cp.display()));
+                return Err(format!(
+                    "第 {} 段找不到分屏副画面素材：{}",
+                    idx + 1,
+                    cp.display()
+                ));
             }
             if has_third_split_clip(clip) {
                 let tp = Path::new(clip.third_source_path.as_deref().unwrap_or("").trim());
                 if !tp.is_file() {
-                    return Err(format!("第 {} 段找不到三联分屏第3路素材：{}", idx + 1, tp.display()));
+                    return Err(format!(
+                        "第 {} 段找不到三联分屏第3路素材：{}",
+                        idx + 1,
+                        tp.display()
+                    ));
                 }
             }
         }
@@ -1056,7 +1103,11 @@ pub fn nle_render_video(
             continue;
         }
         if !Path::new(ov.source_path.trim()).is_file() {
-            return Err(format!("第 {} 个叠加层找不到素材文件：{}", idx + 1, ov.source_path));
+            return Err(format!(
+                "第 {} 个叠加层找不到素材文件：{}",
+                idx + 1,
+                ov.source_path
+            ));
         }
     }
 
@@ -1260,7 +1311,10 @@ pub fn nle_render_video(
 
     let start_wait = Instant::now();
     let status = loop {
-        if cancel_flag.as_ref().is_some_and(|c| c.load(Ordering::Acquire)) {
+        if cancel_flag
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Acquire))
+        {
             let _ = child.kill();
             let _ = child.wait();
             if let Some(id) = clean_rid {
@@ -1323,8 +1377,21 @@ pub fn nle_render_video(
         if let Some(srt) = &subtitle_sidecar {
             let _ = std::fs::remove_file(srt);
         }
-        let tail = stderr_buf.lines().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
-        append_nle_log(data.root(), "ERROR", "nle_render", &format!("ffmpeg failed: {tail}"));
+        let tail = stderr_buf
+            .lines()
+            .rev()
+            .take(4)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" | ");
+        append_nle_log(
+            data.root(),
+            "ERROR",
+            "nle_render",
+            &format!("ffmpeg failed: {tail}"),
+        );
         return Err(format!("FFmpeg 多轨合成失败：{tail}"));
     }
 
@@ -1347,7 +1414,10 @@ pub fn nle_render_video(
             data.root(),
             "ERROR",
             "nle_render",
-            &format!("post-render verification failed: {}", verify.blocking_defects.join(" | ")),
+            &format!(
+                "post-render verification failed: {}",
+                verify.blocking_defects.join(" | ")
+            ),
         );
         return Err(format!(
             "成片核验未通过（已拒绝发布并清理临时文件）：{}",
@@ -1487,11 +1557,12 @@ pub(super) fn collect_static_image_exempt_ranges(req: &NleRenderRequest) -> Vec<
         if is_img && !has_image_motion(clip) {
             ranges.push((cursor, cursor + dur));
         }
-        let overlap = if idx + 1 < req.clips.len() && nle_xfade_name(&clip.transition_after).is_some() {
-            clip.transition_duration.clamp(0.15, 2.0).min(dur * 0.45)
-        } else {
-            0.0
-        };
+        let overlap =
+            if idx + 1 < req.clips.len() && nle_xfade_name(&clip.transition_after).is_some() {
+                clip.transition_duration.clamp(0.15, 2.0).min(dur * 0.45)
+            } else {
+                0.0
+            };
         cursor = (cursor + dur - overlap).max(0.0);
     }
     ranges

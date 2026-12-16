@@ -20,7 +20,7 @@ static MODELS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 fn models_mutex() -> &'static Mutex<()> {
     MODELS_LOCK.get_or_init(|| Mutex::new(()))
 }
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,7 +78,8 @@ fn save_store(root: &Path, store: &Store) -> Result<(), String> {
     std::fs::create_dir_all(root).map_err(|error| format!("创建数据目录失败：{error}"))?;
     let text = serde_json::to_string_pretty(store)
         .map_err(|error| format!("序列化模型服务失败：{error}"))?;
-    crate::write_text_atomic(&store_path(root), &text).map_err(|error| format!("写入模型服务失败：{error}"))
+    crate::write_text_atomic(&store_path(root), &text)
+        .map_err(|error| format!("写入模型服务失败：{error}"))
 }
 
 fn repair_video_selection(store: &mut Store) {
@@ -181,8 +182,7 @@ pub fn save(
     .to_owned();
     if make_default && kind != "chat" {
         return Err(
-            "默认服务必须是对话（chat）类模型；图片、视频和语音服务不能设为默认对话模型"
-                .to_owned(),
+            "默认服务必须是对话（chat）类模型；图片、视频和语音服务不能设为默认对话模型".to_owned(),
         );
     }
     if let Some(existing) = store.providers.iter_mut().find(|p| p.id == pid) {
@@ -206,7 +206,10 @@ pub fn save(
             model_tts: model_tts.unwrap_or_default().trim().to_owned(),
         });
     }
-    if let Some(key) = key.map(|value| value.trim().to_owned()).filter(|v| !v.is_empty()) {
+    if let Some(key) = key
+        .map(|value| value.trim().to_owned())
+        .filter(|v| !v.is_empty())
+    {
         yz_kernel::save_secret(&key_target(&pid), &key)?;
     }
     // 第一个图片类服务自动成为「出图用」
@@ -267,8 +270,7 @@ pub fn set_default(root: &Path, id: &str) -> Result<Value, String> {
     // 默认服务是给 harness 对话用的：媒体服务当默认会把对话请求路由到错误端点。
     if !is_chat(provider) {
         return Err(
-            "默认服务必须是对话（chat）类模型；图片、视频和语音服务不能设为默认对话模型"
-                .to_owned(),
+            "默认服务必须是对话（chat）类模型；图片、视频和语音服务不能设为默认对话模型".to_owned(),
         );
     }
     store.default_id = id.to_owned();
@@ -356,12 +358,12 @@ pub fn chat_service(root: &Path) -> Option<(String, String, String, String)> {
 }
 
 /// 按 id 查找对话/通用服务及可选密钥，供多模型路由与 DSH 兜底使用。
-pub fn chat_service_by_id(root: &Path, id: &str) -> Option<(String, String, String, Option<String>)> {
+pub fn chat_service_by_id(
+    root: &Path,
+    id: &str,
+) -> Option<(String, String, String, Option<String>)> {
     let store = load_store(root);
-    let provider = store
-        .providers
-        .iter()
-        .find(|p| p.id == id && is_chat(p))?;
+    let provider = store.providers.iter().find(|p| p.id == id && is_chat(p))?;
     let key = yz_kernel::load_secret(&key_target(&provider.id));
     Some((
         provider.name.clone(),
@@ -427,7 +429,10 @@ pub fn vision_chat_models(root: &Path) -> Vec<String> {
 /// 「模型 id」（如 `auto/glm-5.3-flash`），不是服务 id；要让回退链真正切到
 /// 不同端点，需要按 model 在模型中心里找声明的服务，且优先返回已有密钥的条目。
 /// 找不到时返回 None，由调用方如实报错（不假装换过模型）。
-pub fn chat_service_by_model(root: &Path, model_id: &str) -> Option<(String, String, String, Option<String>)> {
+pub fn chat_service_by_model(
+    root: &Path,
+    model_id: &str,
+) -> Option<(String, String, String, Option<String>)> {
     let store = load_store(root);
     let provider = store
         .providers
@@ -437,7 +442,12 @@ pub fn chat_service_by_model(root: &Path, model_id: &str) -> Option<(String, Str
                 && p.model == model_id
                 && yz_kernel::load_secret(&key_target(&p.id)).is_some()
         })
-        .or_else(|| store.providers.iter().find(|p| is_chat(p) && p.model == model_id))?;
+        .or_else(|| {
+            store
+                .providers
+                .iter()
+                .find(|p| is_chat(p) && p.model == model_id)
+        })?;
     let key = yz_kernel::load_secret(&key_target(&provider.id));
     Some((
         provider.name.clone(),
@@ -653,7 +663,8 @@ pub fn test(root: &Path, id: &str) -> Result<Value, String> {
         .iter()
         .find(|p| p.id == id)
         .ok_or_else(|| "没有这个模型服务".to_owned())?;
-    let key = yz_kernel::load_secret(&key_target(id)).ok_or_else(|| "这组服务还没存密钥".to_owned())?;
+    let key =
+        yz_kernel::load_secret(&key_target(id)).ok_or_else(|| "这组服务还没存密钥".to_owned())?;
     let url = format!("{}/models", provider.base_url.trim_end_matches('/'));
     let request = ureq::get(&url).timeout(std::time::Duration::from_secs(20));
     let response = request
@@ -692,7 +703,6 @@ pub fn test(root: &Path, id: &str) -> Result<Value, String> {
     }))
 }
 
-
 /// 拉取某个 base URL 的模型目录（表单还没保存时也能用）。
 /// `key` 为空时先找默认服务的密钥，再退回环境变量 `DEEPSEEK_API_KEY`。
 pub fn catalog(base_url: &str, key: &str) -> Result<Value, String> {
@@ -708,7 +718,8 @@ pub fn catalog(base_url: &str, key: &str) -> Result<Value, String> {
     } else {
         key.trim().to_owned()
     };
-    let mut request = ureq::get(&format!("{base_url}/models")).timeout(std::time::Duration::from_secs(20));
+    let mut request =
+        ureq::get(&format!("{base_url}/models")).timeout(std::time::Duration::from_secs(20));
     if !key.is_empty() {
         request = request.set("Authorization", &format!("Bearer {key}"));
     }
@@ -740,7 +751,6 @@ pub fn catalog(base_url: &str, key: &str) -> Result<Value, String> {
     models.sort();
     Ok(json!({ "count": models.len(), "models": models }))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -787,7 +797,10 @@ mod tests {
         let store = load_store(&root);
         assert_eq!(store.providers.len(), 3, "JSON 应当解析出 3 组服务");
         assert_eq!(store.image_id, img_b);
-        assert!(yz_kernel::load_secret(&key_target(&img_a)).is_some(), "密钥应当读回");
+        assert!(
+            yz_kernel::load_secret(&key_target(&img_a)).is_some(),
+            "密钥应当读回"
+        );
         let picked = image_service(&root).expect("应该挑到有密钥的图片服务");
         assert_eq!(picked.0, "出图甲");
         assert_eq!(picked.2, "paint");
@@ -858,7 +871,10 @@ mod tests {
             }"#,
         );
         let target = default_target(&root).expect("要能回落到对话服务");
-        assert_eq!(target.0, "chatA", "默认必须是对话服务，不能是指向图片的旧 id：{target:?}");
+        assert_eq!(
+            target.0, "chatA",
+            "默认必须是对话服务，不能是指向图片的旧 id：{target:?}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -906,7 +922,10 @@ mod tests {
         .expect("存 edit 服务应当成功");
         let view = state(&root);
         assert_eq!(view["providers"][0]["kind"], "edit", "kind 必须原样保留");
-        assert_eq!(view["imageId"], view["providers"][0]["id"], "edit 服务自动成为出图用");
+        assert_eq!(
+            view["imageId"], view["providers"][0]["id"],
+            "edit 服务自动成为出图用"
+        );
         // 默认必须仍是空：不能把出图服务塞成对话默认
         assert_eq!(view["defaultId"], "");
         // make_default=true 也要拒绝（图片服务）
@@ -1040,7 +1059,10 @@ mod tests {
         assert_eq!(video_service(&root).expect("应路由至 B").2, "video-b");
 
         yz_kernel::delete_secret(&key_b).expect("模拟已选视频服务丢失密钥");
-        assert_eq!(video_service(&root).expect("无密钥时应回退到 A").2, "video-a");
+        assert_eq!(
+            video_service(&root).expect("无密钥时应回退到 A").2,
+            "video-a"
+        );
         yz_kernel::save_secret(&key_target(&chat), "chat-secret").unwrap();
         save(
             &root,
@@ -1055,7 +1077,10 @@ mod tests {
             None,
         )
         .expect("对话服务应保存");
-        assert!(set_video_provider(&root, &chat).is_err(), "不能将聊天服务设为视频默认");
+        assert!(
+            set_video_provider(&root, &chat).is_err(),
+            "不能将聊天服务设为视频默认"
+        );
 
         delete(&root, &video_b).expect("删除当前视频服务应成功");
         assert_eq!(state(&root)["videoId"], video_a);
@@ -1068,11 +1093,36 @@ mod tests {
 
     #[test]
     fn delete_reselects_default_within_same_kind() {
-        let root = std::env::temp_dir().join(format!("yz-models-del-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yz-models-del-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
-        let v1 = save(&root, Some("img1".into()), "Img".into(), "http://127.0.0.1:9/v1".into(), "paint".into(), String::new(), "image".into(), None, false, None).unwrap();
+        let v1 = save(
+            &root,
+            Some("img1".into()),
+            "Img".into(),
+            "http://127.0.0.1:9/v1".into(),
+            "paint".into(),
+            String::new(),
+            "image".into(),
+            None,
+            false,
+            None,
+        )
+        .unwrap();
         assert_eq!(v1["imageId"], "img1");
-        let v2 = save(&root, Some("chat1".into()), "Chat".into(), "http://127.0.0.1:9/v1".into(), "gpt".into(), String::new(), "chat".into(), None, true, None).unwrap();
+        let v2 = save(
+            &root,
+            Some("chat1".into()),
+            "Chat".into(),
+            "http://127.0.0.1:9/v1".into(),
+            "gpt".into(),
+            String::new(),
+            "chat".into(),
+            None,
+            true,
+            None,
+        )
+        .unwrap();
         assert_eq!(v2["defaultId"], "chat1");
 
         // 删除唯一对话模型后，绝不能把 image 服务填进 defaultId
@@ -1088,26 +1138,83 @@ mod tests {
 
     #[test]
     fn vision_chat_models_selects_only_keyed_vision_providers_preserving_text_default() {
-        let root = std::env::temp_dir().join(format!("yz-models-vlm-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yz-models-vlm-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).unwrap();
         let text_id = format!("t-txt-{}", uuid::Uuid::new_v4().simple());
         let sf_id = format!("t-sf-{}", uuid::Uuid::new_v4().simple());
         let bm_id = format!("t-bm-{}", uuid::Uuid::new_v4().simple());
         let nokey_id = format!("t-nk-{}", uuid::Uuid::new_v4().simple());
 
-        save(&root, Some(text_id.clone()), "DeepSeek".into(), "https://api.deepseek.com/v1".into(), "deepseek-flash".into(), String::new(), "chat".into(), Some("sk-txt".into()), true, None).unwrap();
-        save(&root, Some(sf_id.clone()), "SiliconFlow VLM".into(), "https://api.siliconflow.cn/v1".into(), "Qwen/Qwen3-VL-8B-Instruct".into(), String::new(), "chat".into(), Some("sk-sf".into()), false, None).unwrap();
-        save(&root, Some(bm_id.clone()), "BigModel VLM".into(), "https://open.bigmodel.cn/api/paas/v4".into(), "glm-4v-flash".into(), String::new(), "chat".into(), Some("sk-bm".into()), false, None).unwrap();
-        save(&root, Some(nokey_id.clone()), "NoKey Gemini".into(), "https://generativelanguage.googleapis.com/v1beta".into(), "gemini-2.5-flash".into(), String::new(), "chat".into(), None, false, None).unwrap();
+        save(
+            &root,
+            Some(text_id.clone()),
+            "DeepSeek".into(),
+            "https://api.deepseek.com/v1".into(),
+            "deepseek-flash".into(),
+            String::new(),
+            "chat".into(),
+            Some("sk-txt".into()),
+            true,
+            None,
+        )
+        .unwrap();
+        save(
+            &root,
+            Some(sf_id.clone()),
+            "SiliconFlow VLM".into(),
+            "https://api.siliconflow.cn/v1".into(),
+            "Qwen/Qwen3-VL-8B-Instruct".into(),
+            String::new(),
+            "chat".into(),
+            Some("sk-sf".into()),
+            false,
+            None,
+        )
+        .unwrap();
+        save(
+            &root,
+            Some(bm_id.clone()),
+            "BigModel VLM".into(),
+            "https://open.bigmodel.cn/api/paas/v4".into(),
+            "glm-4v-flash".into(),
+            String::new(),
+            "chat".into(),
+            Some("sk-bm".into()),
+            false,
+            None,
+        )
+        .unwrap();
+        save(
+            &root,
+            Some(nokey_id.clone()),
+            "NoKey Gemini".into(),
+            "https://generativelanguage.googleapis.com/v1beta".into(),
+            "gemini-2.5-flash".into(),
+            String::new(),
+            "chat".into(),
+            None,
+            false,
+            None,
+        )
+        .unwrap();
 
         assert_eq!(state(&root)["defaultId"], text_id);
         let vlms = vision_chat_models(&root);
-        assert_eq!(vlms, vec!["Qwen/Qwen3-VL-8B-Instruct".to_owned(), "glm-4v-flash".to_owned()]);
+        assert_eq!(
+            vlms,
+            vec![
+                "Qwen/Qwen3-VL-8B-Instruct".to_owned(),
+                "glm-4v-flash".to_owned()
+            ]
+        );
         assert!(!is_vision_model_id("deepseek-flash"));
         assert!(is_vision_model_id("Qwen/Qwen3-VL-8B-Instruct"));
         assert!(is_vision_model_id("glm-4v-flash"));
         // 严格隔离 kind：chat / image 服务不能被误判为可用视频服务
-        assert!(provider_by_host_with_key(&root, "siliconflow", "Wan-AI/Wan2.2-I2V-A14B").is_none());
+        assert!(
+            provider_by_host_with_key(&root, "siliconflow", "Wan-AI/Wan2.2-I2V-A14B").is_none()
+        );
 
         let _ = delete(&root, &text_id);
         let _ = delete(&root, &sf_id);
@@ -1123,7 +1230,8 @@ mod tests {
     #[ignore = "会真调云端出图并产生费用，手动执行"]
     fn ark_edit_live_via_model_center() {
         let root = std::path::PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()).join("云章");
-        let (label, base_url, model, key) = image_service(&root).expect("模型中心里要有可用的图片服务");
+        let (label, base_url, model, key) =
+            image_service(&root).expect("模型中心里要有可用的图片服务");
         eprintln!("provider={label} model={model} base={base_url}");
         let assets = root.join("assets");
         let source = std::fs::read_dir(&assets)
@@ -1131,7 +1239,11 @@ mod tests {
             .filter_map(|entry| entry.ok())
             .map(|entry| entry.path())
             .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("jpg"))
-            .max_by_key(|path| std::fs::metadata(path).and_then(|meta| meta.modified()).ok())
+            .max_by_key(|path| {
+                std::fs::metadata(path)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+            })
             .expect("至少要有一张 jpg 资产当参考图");
         eprintln!("source={}", source.display());
         use yz_kernel::ImageProvider as _;
@@ -1156,4 +1268,3 @@ mod tests {
         eprintln!("ok bytes={} saved={}", bytes.len(), out.display());
     }
 }
-

@@ -754,7 +754,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
             let folder_name = str_arg(&args, "folderName");
             let items: Vec<crate::exports::ExportBundleItem> =
                 serde_json::from_value(args.get("items").cloned().unwrap_or_else(|| json!([])))
-            .map_err(|e| format!("导出包文件清单格式错误：{e}"))?;
+                    .map_err(|e| format!("导出包文件清单格式错误：{e}"))?;
             to_json(crate::exports::save_export_bundle(
                 root,
                 &folder_name,
@@ -1137,10 +1137,9 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         )),
         "wechat_article_list" => Ok(crate::creator_assets::wechat_article_list(root)),
         "wechat_article_save" => {
-            let record: crate::creator_assets::WechatArticleRecord = serde_json::from_value(
-                args.get("record").cloned().unwrap_or(Value::Null),
-            )
-            .map_err(|e| format!("公众号文稿格式错误：{e}"))?;
+            let record: crate::creator_assets::WechatArticleRecord =
+                serde_json::from_value(args.get("record").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| format!("公众号文稿格式错误：{e}"))?;
             crate::creator_assets::wechat_article_save(
                 root,
                 record,
@@ -1172,13 +1171,11 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
             opt_str_arg(&args, "endpoint").as_deref(),
         )),
         "baoyu_wechat_status" => Ok(crate::creator_assets::baoyu_wechat_status(root)),
-        "save_baoyu_wechat_credentials" => {
-            crate::creator_assets::save_baoyu_wechat_credentials(
-                root,
-                &str_arg(&args, "appId"),
-                &str_arg(&args, "appSecret"),
-            )
-        }
+        "save_baoyu_wechat_credentials" => crate::creator_assets::save_baoyu_wechat_credentials(
+            root,
+            &str_arg(&args, "appId"),
+            &str_arg(&args, "appSecret"),
+        ),
         "push_wechat_draft" => {
             let image_paths: Vec<String> = args
                 .get("imagePaths")
@@ -1212,7 +1209,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         "query_jobs" => {
             let ids: Vec<String> =
                 serde_json::from_value(args.get("ids").cloned().unwrap_or(Value::Null))
-            .map_err(|e| format!("任务 ID 列表格式错误：{e}"))?;
+                    .map_err(|e| format!("任务 ID 列表格式错误：{e}"))?;
             to_json(crate::query_jobs_of(&ctx.app, ids)?)
         }
         "query_job" => {
@@ -1315,7 +1312,10 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         }
         "nle_extract_clip_thumbs" => {
             let source_path = str_arg(&args, "sourcePath");
-            let count = args.get("count").and_then(|v| v.as_u64()).map(|n| n as usize);
+            let count = args
+                .get("count")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as usize);
             to_json(crate::nle::extract_clip_thumbs(root, &source_path, count)?)
         }
         "nle_narrate_tts" => {
@@ -1344,7 +1344,10 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
             let req: crate::local_motion::LocalMotionRenderRequest =
                 serde_json::from_value(args.get("request").cloned().unwrap_or(args))
                     .map_err(|e| format!("局部动效渲染参数错误：{e}"))?;
-            to_json(crate::local_motion::render_local_motion(&ctx.app.data, &req)?)
+            to_json(crate::local_motion::render_local_motion(
+                &ctx.app.data,
+                &req,
+            )?)
         }
         "submit_muse_video" => dispatch_submit_muse_video(root, &args),
         "poll_muse_video" => dispatch_poll_muse_video(root, &args),
@@ -1481,7 +1484,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         "model_router_save" => {
             let chain: Vec<String> =
                 serde_json::from_value(args.get("fallbackChain").cloned().unwrap_or(json!([])))
-            .unwrap_or_default();
+                    .unwrap_or_default();
             dsh_bridge::save_router_preferences(
                 root,
                 str_arg(&args, "primaryModel"),
@@ -1549,8 +1552,8 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         }
         "saios_dialogue_context_overview" => {
             crate::dialogue_agent::dialogue_context_overview_checked(
-            root,
-            opt_str_arg(&args, "projectId").as_deref(),
+                root,
+                opt_str_arg(&args, "projectId").as_deref(),
             )
         }
         "saios_dialogue_bind_context" => crate::dialogue_agent::dialogue_bind_context(
@@ -1570,13 +1573,13 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         ),
         "saios_dialogue_bind_novel_selection" => {
             crate::dialogue_agent::dialogue_bind_novel_selection(
-            root,
-            &str_arg(&args, "threadId"),
-            &str_arg(&args, "projectId"),
-            &str_arg(&args, "workKey"),
-            &str_arg(&args, "bookId"),
-            &str_arg(&args, "chapterId"),
-            &str_arg(&args, "selectedText"),
+                root,
+                &str_arg(&args, "threadId"),
+                &str_arg(&args, "projectId"),
+                &str_arg(&args, "workKey"),
+                &str_arg(&args, "bookId"),
+                &str_arg(&args, "chapterId"),
+                &str_arg(&args, "selectedText"),
             )
         }
         "saios_dialogue_stream_start" => {
@@ -1673,9 +1676,9 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         ),
         "saios_dialogue_retry_video_download" => {
             crate::dialogue_video::retry_dialogue_video_download(
-            root,
-            &str_arg(&args, "threadId"),
-            &str_arg(&args, "mediaId"),
+                root,
+                &str_arg(&args, "threadId"),
+                &str_arg(&args, "mediaId"),
             )
         }
         "saios_dialogue_try_novel" => {
@@ -1701,7 +1704,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         }
         "saios_dialogue_streams_active" => {
             Ok(crate::dialogue_agent::dialogue_agent_streams_active(
-            opt_str_arg(&args, "threadId").as_deref(),
+                opt_str_arg(&args, "threadId").as_deref(),
             ))
         }
         "saios_dialogue_agent_send" => {
@@ -1730,10 +1733,10 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         }
         "saios_dialogue_resolve_approval" => {
             crate::dialogue_agent::dialogue_resolve_approval_with_app(
-            Some(&ctx.app),
-            root,
-            &str_arg(&args, "ticketId"),
-            bool_arg(&args, "approved", false),
+                Some(&ctx.app),
+                root,
+                &str_arg(&args, "ticketId"),
+                bool_arg(&args, "approved", false),
             )
         }
         "saios_dialogue_cancel_run" => crate::dialogue_agent::dialogue_cancel_run_with_app(
@@ -1823,7 +1826,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
                     .cloned()
                     .unwrap_or_else(|| serde_json::json!([])),
             )
-                    .map_err(|e| format!("同步书籍数据结构错误：{e}"))?;
+            .map_err(|e| format!("同步书籍数据结构错误：{e}"))?;
             saios_store::novel_sync_merge(root, remote_books)
         }
         "saios_novel_ai_assist" => saios_store::novel_ai_assist(
@@ -1932,7 +1935,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         "saios_knowledge_add_doc" => {
             let tags: Vec<String> =
                 serde_json::from_value(args.get("tags").cloned().unwrap_or(json!([])))
-            .unwrap_or_default();
+                    .unwrap_or_default();
             saios_store::knowledge_add_doc(
                 root,
                 &str_arg(&args, "title"),
@@ -1944,7 +1947,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         "saios_knowledge_update_doc" => {
             let tags: Vec<String> =
                 serde_json::from_value(args.get("tags").cloned().unwrap_or(json!([])))
-            .unwrap_or_default();
+                    .unwrap_or_default();
             saios_store::knowledge_update_doc(
                 root,
                 &str_arg(&args, "id"),
@@ -1991,7 +1994,8 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         }
         "saios_agent_bots_list" => Ok(saios_store::agent_bots_list(root)),
         "saios_agent_bot_save" => {
-            let routing_keywords: Vec<String> = args.get("routingKeywords")
+            let routing_keywords: Vec<String> = args
+                .get("routingKeywords")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default();
             saios_store::agent_bot_profile_save(
@@ -2011,13 +2015,15 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
             bool_arg(&args, "enabled", true),
         ),
         "saios_agent_bot_set_workflows" => {
-            let allowed: Vec<String> = args.get("allowedWorkflows")
+            let allowed: Vec<String> = args
+                .get("allowedWorkflows")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default();
             saios_store::agent_bot_set_workflows(root, &str_arg(&args, "botId"), &allowed)
         }
         "saios_agent_bot_set_dsh_tools" => {
-            let allowed: Vec<String> = args.get("allowedDshTools")
+            let allowed: Vec<String> = args
+                .get("allowedDshTools")
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default();
             saios_store::agent_bot_set_dsh_tools(root, &str_arg(&args, "botId"), &allowed)
@@ -2028,10 +2034,12 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
             &str_arg(&args, "targetBotId"),
             &str_arg(&args, "task"),
         ),
-        "saios_agent_bot_handoff_status" => crate::dialogue_agent::dialogue_agent_bot_handoff_status(
-            root,
-            &str_arg(&args, "parentRunId"),
-        ),
+        "saios_agent_bot_handoff_status" => {
+            crate::dialogue_agent::dialogue_agent_bot_handoff_status(
+                root,
+                &str_arg(&args, "parentRunId"),
+            )
+        }
         "saios_agent_os_set_supervision" => saios_store::agent_os_set_supervision(
             root,
             &str_arg(&args, "agentId"),
@@ -2131,8 +2139,12 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         "story_video_nkg_snapshot" => crate::story_video_service::nkg_snapshot(
             root,
             &str_arg(&args, "storyId"),
-            args.get("dayIndex").and_then(|v| v.as_i64()).map(|n| n as i32),
-            args.get("clockOrder").and_then(|v| v.as_i64()).map(|n| n as i32),
+            args.get("dayIndex")
+                .and_then(|v| v.as_i64())
+                .map(|n| n as i32),
+            args.get("clockOrder")
+                .and_then(|v| v.as_i64())
+                .map(|n| n as i32),
         ),
         "story_video_nkg_upsert_relation" => {
             let payload: crate::story_video_service::NkgUpsertRelationArgs =
@@ -2154,14 +2166,12 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
                 serde_json::from_value(args).map_err(|e| format!("资产时间态参数错误：{e}"))?;
             crate::story_video_service::asset_upsert_state(root, payload)
         }
-        "story_video_asset_activate_version" => {
-            crate::story_video_service::asset_activate_version(
-                root,
-                &str_arg(&args, "storyId"),
-                &str_arg(&args, "assetId"),
-                &str_arg(&args, "versionId"),
-            )
-        }
+        "story_video_asset_activate_version" => crate::story_video_service::asset_activate_version(
+            root,
+            &str_arg(&args, "storyId"),
+            &str_arg(&args, "assetId"),
+            &str_arg(&args, "versionId"),
+        ),
         "story_video_rollback_shot" => crate::story_video_service::rollback_shot(
             root,
             &str_arg(&args, "storyId"),
@@ -2219,9 +2229,7 @@ pub fn dispatch_rpc(ctx: &ServerContext, method: &str, args: Value) -> Result<Va
         "video_checkup_content_summary" => {
             crate::video_checkup::content_summary(root, &str_arg(&args, "storyId"))
         }
-        "video_checkup_job" => {
-            crate::video_checkup::job_status(root, &str_arg(&args, "jobId"))
-        }
+        "video_checkup_job" => crate::video_checkup::job_status(root, &str_arg(&args, "jobId")),
         "video_checkup_scan_file" => crate::video_checkup::scan_file_to_report(
             root,
             std::path::Path::new(&str_arg(&args, "path")),

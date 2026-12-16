@@ -57,11 +57,11 @@ pub struct VoiceAudio {
 }
 
 /// 从模型中心解析语音服务；没有就如实报错。
-pub fn resolve_config(
-    root: &std::path::Path,
-) -> Result<SpeechConfig, String> {
-    let (label, base_url, model, tts_model, key) = crate::models::speech_service(root)
-        .ok_or_else(|| "模型中心还没有可用的语音服务：请添加类型为「语音」的服务并填写密钥".to_owned())?;
+pub fn resolve_config(root: &std::path::Path) -> Result<SpeechConfig, String> {
+    let (label, base_url, model, tts_model, key) =
+        crate::models::speech_service(root).ok_or_else(|| {
+            "模型中心还没有可用的语音服务：请添加类型为「语音」的服务并填写密钥".to_owned()
+        })?;
     yz_kernel::validate_credential_url(&base_url, false)?;
     Ok(SpeechConfig {
         label,
@@ -136,21 +136,26 @@ pub fn transcribe_blocking(
         return Err("录音为空".to_owned());
     }
     if audio.len() > MAX_AUDIO_BYTES {
-        return Err(format!(
-            "录音太大（{} 字节），单次上限 12MB",
-            audio.len()
-        ));
+        return Err(format!("录音太大（{} 字节），单次上限 12MB", audio.len()));
     }
     yz_kernel::validate_credential_url(&config.base_url, false)?;
 
     let safe_model = sanitize_multipart_value(&config.model);
     let safe_filename = {
         let s = sanitize_multipart_value(filename);
-        if s.is_empty() { "clip.webm".to_owned() } else { s }
+        if s.is_empty() {
+            "clip.webm".to_owned()
+        } else {
+            s
+        }
     };
     let safe_mime = {
         let s = sanitize_multipart_value(mime);
-        if s.is_empty() { "application/octet-stream".to_owned() } else { s }
+        if s.is_empty() {
+            "application/octet-stream".to_owned()
+        } else {
+            s
+        }
     };
 
     let boundary = format!("----yuncai{}", uuid::Uuid::new_v4().simple());
@@ -193,8 +198,8 @@ pub fn transcribe_blocking(
         .take((2 * 1024 * 1024) as u64)
         .read_to_string(&mut raw)
         .map_err(|error| format!("读取转写响应失败：{error}"))?;
-    let value: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("转写响应不是 JSON：{error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|error| format!("转写响应不是 JSON：{error}"))?;
     let text = value
         .get("text")
         .and_then(|item| item.as_str())
@@ -264,11 +269,19 @@ pub fn transcribe_segments_blocking(
     let safe_model = sanitize_multipart_value(&config.model);
     let safe_filename = {
         let s = sanitize_multipart_value(filename);
-        if s.is_empty() { "audio.mp3".to_owned() } else { s }
+        if s.is_empty() {
+            "audio.mp3".to_owned()
+        } else {
+            s
+        }
     };
     let safe_mime = {
         let s = sanitize_multipart_value(mime);
-        if s.is_empty() { "audio/mpeg".to_owned() } else { s }
+        if s.is_empty() {
+            "audio/mpeg".to_owned()
+        } else {
+            s
+        }
     };
 
     let boundary = format!("----yuncai{}", uuid::Uuid::new_v4().simple());
@@ -328,13 +341,17 @@ pub fn transcribe_segments_blocking(
         .take((4 * 1024 * 1024) as u64)
         .read_to_string(&mut raw)
         .map_err(|error| format!("读取转写响应失败：{error}"))?;
-    let value: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("转写响应不是 JSON：{error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|error| format!("转写响应不是 JSON：{error}"))?;
 
     let mut parsed_words: Vec<VoiceWord> = Vec::new();
     if let Some(warr) = value.get("words").and_then(|v| v.as_array()) {
         for item in warr {
-            let start = item.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
+            let start = item
+                .get("start")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+                .max(0.0);
             let end = item.get("end").and_then(|v| v.as_f64()).unwrap_or(start);
             let wtext = item
                 .get("word")
@@ -355,9 +372,17 @@ pub fn transcribe_segments_blocking(
     let mut segments: Vec<VoiceTranscriptSegment> = Vec::new();
     if let Some(arr) = value.get("segments").and_then(|v| v.as_array()) {
         for item in arr {
-            let start = item.get("start").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
+            let start = item
+                .get("start")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0)
+                .max(0.0);
             let end = item.get("end").and_then(|v| v.as_f64()).unwrap_or(start);
-            let seg_text = item.get("text").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let seg_text = item
+                .get("text")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
             let speaker = item
                 .get("speaker")
                 .and_then(|v| v.as_str())
@@ -367,7 +392,11 @@ pub fn transcribe_segments_blocking(
             let mut seg_words: Vec<VoiceWord> = Vec::new();
             if let Some(item_words) = item.get("words").and_then(|v| v.as_array()) {
                 for w in item_words {
-                    let ws = w.get("start").and_then(|v| v.as_f64()).unwrap_or(start).max(0.0);
+                    let ws = w
+                        .get("start")
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(start)
+                        .max(0.0);
                     let we = w.get("end").and_then(|v| v.as_f64()).unwrap_or(ws);
                     let wt = w
                         .get("word")
@@ -430,7 +459,11 @@ pub fn transcribe_segments_blocking(
 
     Ok(VoiceSegmentsTranscript {
         text: if text.is_empty() {
-            segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ")
+            segments
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
         } else {
             text
         },
@@ -507,7 +540,11 @@ pub fn speak_blocking(
     } else {
         let model_id = speech_model(config);
         let resolved_voice = match voice.map(str::trim).filter(|v| !v.is_empty()) {
-            Some(v) if lower_base.contains("siliconflow") && v == DEFAULT_TTS_VOICE && !model_id.is_empty() => {
+            Some(v)
+                if lower_base.contains("siliconflow")
+                    && v == DEFAULT_TTS_VOICE
+                    && !model_id.is_empty() =>
+            {
                 format!("{model_id}:bella")
             }
             Some(v) => v.to_owned(),
@@ -532,15 +569,13 @@ pub fn speak_blocking(
     if let Some(m) = fish_model {
         req = req.set("model", &m);
     }
-    let response = req
-        .send_string(&payload.to_string())
-        .map_err(|error| {
-            let base = http_error("语音朗读", &config.base_url, error);
-            match voice_hint(&base) {
-                Some(hint) => format!("{base}。{hint}"),
-                None => base,
-            }
-        })?;
+    let response = req.send_string(&payload.to_string()).map_err(|error| {
+        let base = http_error("语音朗读", &config.base_url, error);
+        match voice_hint(&base) {
+            Some(hint) => format!("{base}。{hint}"),
+            None => base,
+        }
+    })?;
 
     let mime = response
         .header("content-type")
@@ -597,12 +632,13 @@ fn group_words_into_segments(words: &[VoiceWord]) -> Vec<VoiceTranscriptSegment>
     let mut out = Vec::new();
     let mut buf: Vec<VoiceWord> = Vec::new();
     for w in words {
-        let gap = buf
-            .last()
-            .map(|prev| w.start - prev.end)
-            .unwrap_or(0.0);
+        let gap = buf.last().map(|prev| w.start - prev.end).unwrap_or(0.0);
         if !buf.is_empty() && (gap >= 0.45 || buf.len() >= 14) {
-            let text = buf.iter().map(|x| x.word.as_str()).collect::<Vec<_>>().join(" ");
+            let text = buf
+                .iter()
+                .map(|x| x.word.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
             let start = buf.first().map(|x| x.start).unwrap_or(0.0);
             let end = buf.last().map(|x| x.end).unwrap_or(start + 0.2);
             out.push(VoiceTranscriptSegment {
@@ -620,7 +656,11 @@ fn group_words_into_segments(words: &[VoiceWord]) -> Vec<VoiceTranscriptSegment>
             .is_some_and(|c| matches!(c, '。' | '！' | '？' | '.' | '!' | '?' | '，' | ','));
         buf.push(w.clone());
         if ends_sentence && buf.len() >= 4 {
-            let text = buf.iter().map(|x| x.word.as_str()).collect::<Vec<_>>().join(" ");
+            let text = buf
+                .iter()
+                .map(|x| x.word.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
             let start = buf.first().map(|x| x.start).unwrap_or(0.0);
             let end = buf.last().map(|x| x.end).unwrap_or(start + 0.2);
             out.push(VoiceTranscriptSegment {
@@ -633,7 +673,11 @@ fn group_words_into_segments(words: &[VoiceWord]) -> Vec<VoiceTranscriptSegment>
         }
     }
     if !buf.is_empty() {
-        let text = buf.iter().map(|x| x.word.as_str()).collect::<Vec<_>>().join(" ");
+        let text = buf
+            .iter()
+            .map(|x| x.word.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
         let start = buf.first().map(|x| x.start).unwrap_or(0.0);
         let end = buf.last().map(|x| x.end).unwrap_or(start + 0.2);
         out.push(VoiceTranscriptSegment {
@@ -670,7 +714,11 @@ pub(crate) fn parse_vtt_cues(raw: &str) -> Vec<VoiceTranscriptSegment> {
     let mut cues = Vec::new();
     let normalized = raw.replace("\r\n", "\n");
     for block in normalized.split("\n\n") {
-        let lines: Vec<&str> = block.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let lines: Vec<&str> = block
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
         if lines.is_empty() || lines[0].starts_with("WEBVTT") {
             continue;
         }
@@ -780,10 +828,7 @@ pub fn speak_edge_tts_with_subtitles_blocking(
 }
 
 /// 内置免费微软 Edge 神经语音（无需 API Key，走本机 edge-tts CLI 或 python -m edge_tts）。
-pub fn speak_edge_tts_blocking(
-    text: &str,
-    voice_name: &str,
-) -> Result<(Vec<u8>, String), String> {
+pub fn speak_edge_tts_blocking(text: &str, voice_name: &str) -> Result<(Vec<u8>, String), String> {
     let Some(text) = speech_text(text) else {
         return Err("没有要朗读的内容".to_owned());
     };
@@ -793,10 +838,8 @@ pub fn speak_edge_tts_blocking(
         voice_name.trim()
     };
 
-    let tmp_path = std::env::temp_dir().join(format!(
-        "yuncai-edge-tts-{}.mp3",
-        uuid::Uuid::new_v4()
-    ));
+    let tmp_path =
+        std::env::temp_dir().join(format!("yuncai-edge-tts-{}.mp3", uuid::Uuid::new_v4()));
     let tmp_str = tmp_path.to_string_lossy().to_string();
 
     let run_cmd = |program: &str, args: &[&str]| -> Result<std::process::Output, std::io::Error> {
@@ -810,11 +853,23 @@ pub fn speak_edge_tts_blocking(
         cmd.output()
     };
 
-    let output = match run_cmd("edge-tts", &["--voice", voice, "--text", &text, "--write-media", &tmp_str]) {
+    let output = match run_cmd(
+        "edge-tts",
+        &["--voice", voice, "--text", &text, "--write-media", &tmp_str],
+    ) {
         Ok(out) => out,
         Err(_) => run_cmd(
             "python",
-            &["-m", "edge_tts", "--voice", voice, "--text", &text, "--write-media", &tmp_str],
+            &[
+                "-m",
+                "edge_tts",
+                "--voice",
+                voice,
+                "--text",
+                &text,
+                "--write-media",
+                &tmp_str,
+            ],
         )
         .map_err(|err| format!("未检测到本机 edge-tts（请先运行 pip install edge-tts）：{err}"))?,
     };
@@ -826,8 +881,7 @@ pub fn speak_edge_tts_blocking(
         return Err(format!("微软 Edge 语音合成失败：{detail}"));
     }
 
-    let bytes = std::fs::read(&tmp_path)
-        .map_err(|err| format!("读取 Edge 语音输出失败：{err}"))?;
+    let bytes = std::fs::read(&tmp_path).map_err(|err| format!("读取 Edge 语音输出失败：{err}"))?;
     let _ = std::fs::remove_file(&tmp_path);
 
     if bytes.is_empty() {
@@ -960,7 +1014,10 @@ mod tests {
         assert_eq!(text, "打开画布", "应去掉首尾空白");
         let request = received.recv().expect("应收到请求");
         let as_text = String::from_utf8_lossy(&request);
-        assert!(as_text.starts_with("POST /audio/transcriptions"), "{as_text}");
+        assert!(
+            as_text.starts_with("POST /audio/transcriptions"),
+            "{as_text}"
+        );
         assert!(as_text.contains("name=\"model\""), "应带 model 字段");
         assert!(as_text.contains("name=\"file\""), "应带 file 字段");
         let as_lower = as_text.to_ascii_lowercase();
@@ -985,15 +1042,17 @@ mod tests {
     fn speak_returns_audio_bytes_and_mime() {
         let audio = b"\x49\x44\x33fake-mp3".to_vec();
         let (url, received) = fake_server("audio/mpeg", audio.clone());
-        let (bytes, mime) =
-            speak_blocking(&config(&url), "你好", None).expect("朗读应成功");
+        let (bytes, mime) = speak_blocking(&config(&url), "你好", None).expect("朗读应成功");
         assert_eq!(bytes, audio);
         assert_eq!(mime, "audio/mpeg");
         let request = received.recv().expect("应收到请求");
         let as_text = String::from_utf8_lossy(&request);
         assert!(as_text.starts_with("POST /audio/speech"), "{as_text}");
         assert!(as_text.contains("\"input\":\"你好\""), "应带朗读文本");
-        assert!(as_text.contains("\"voice\":\"alloy\""), "未指定音色时用默认");
+        assert!(
+            as_text.contains("\"voice\":\"alloy\""),
+            "未指定音色时用默认"
+        );
     }
 
     /// 朗读模型与转写模型可以不同：配了 tts_model 就用它，没配就沿用 model（旧行为）。
@@ -1079,12 +1138,16 @@ mod tests {
     #[test]
     fn empty_inputs_are_rejected_with_reasons() {
         let config = config("http://127.0.0.1:9");
-        assert!(transcribe_blocking(&config, b"", "a.webm", "audio/webm")
-            .unwrap_err()
-            .contains("录音为空"));
-        assert!(speak_blocking(&config, "   ", None)
-            .unwrap_err()
-            .contains("没有要朗读的内容"));
+        assert!(
+            transcribe_blocking(&config, b"", "a.webm", "audio/webm")
+                .unwrap_err()
+                .contains("录音为空")
+        );
+        assert!(
+            speak_blocking(&config, "   ", None)
+                .unwrap_err()
+                .contains("没有要朗读的内容")
+        );
     }
 
     #[test]
@@ -1099,10 +1162,8 @@ mod tests {
 
     #[test]
     fn missing_speech_service_is_honest() {
-        let root = std::env::temp_dir().join(format!(
-            "yuncai-voice-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("yuncai-voice-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).expect("temp root");
         let error = match resolve_config(&root) {
             Err(error) => error,

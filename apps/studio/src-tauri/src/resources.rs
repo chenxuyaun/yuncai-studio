@@ -15,9 +15,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// 服务器认可的图库来源（与 `openmuse/apps/server/src/resource-files.ts` 的 RESOURCE_SOURCES 对齐）。
-pub const SOURCES: &[&str] = &[
-    "costume", "pose", "portrait", "depth", "handraw", "gallery",
-];
+pub const SOURCES: &[&str] = &["costume", "pose", "portrait", "depth", "handraw", "gallery"];
 
 /// 单张图片下载上限：原图最大约几 MB，超过这个数说明不对劲，直接放弃。
 const MAX_IMAGE_BYTES: usize = 40 * 1024 * 1024;
@@ -92,21 +90,24 @@ pub fn is_safe_relative_path(value: &str) -> bool {
     if value.starts_with('/') || value.contains("..") || value.contains('\\') {
         return false;
     }
-    value
-        .split('/')
-        .all(|segment| !segment.is_empty() && segment.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | ' ')))
+    value.split('/').all(|segment| {
+        !segment.is_empty()
+            && segment
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | ' '))
+    })
 }
 
 fn get(url: &str, timeout: Duration) -> Result<(u16, String, Vec<u8>), String> {
-    let response = ureq::get(url).timeout(timeout).call().map_err(|error| match error {
-        ureq::Error::Status(code, _) => format!("服务器返回 HTTP {code}"),
-        ureq::Error::Transport(transport) => format!("连不上服务器（{}）", transport.kind()),
-    })?;
+    let response = ureq::get(url)
+        .timeout(timeout)
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::Status(code, _) => format!("服务器返回 HTTP {code}"),
+            ureq::Error::Transport(transport) => format!("连不上服务器（{}）", transport.kind()),
+        })?;
     let status = response.status();
-    let content_type = response
-        .header("content-type")
-        .unwrap_or("")
-        .to_owned();
+    let content_type = response.header("content-type").unwrap_or("").to_owned();
     let mut bytes = Vec::new();
     response
         .into_reader()
@@ -130,11 +131,7 @@ pub fn fetch_index(api_base: &str) -> Result<Vec<ResourceEntry>, String> {
 }
 
 /// 下载一张图到资产目录，返回本地绝对路径。
-pub fn fetch_image(
-    api_base: &str,
-    relative: &str,
-    assets_dir: &Path,
-) -> Result<PathBuf, String> {
+pub fn fetch_image(api_base: &str, relative: &str, assets_dir: &Path) -> Result<PathBuf, String> {
     if !is_safe_resource_url(relative) {
         return Err("这个资源地址不在白名单里，拒绝下载".to_owned());
     }
@@ -150,10 +147,7 @@ pub fn fetch_image(
         return Err("这张图太大了，放弃下载".to_owned());
     }
     let ext = yz_kernel::detect_image_ext(&bytes).unwrap_or("png");
-    let name = format!(
-        "resource-{}.{ext}",
-        uuid::Uuid::new_v4().simple()
-    );
+    let name = format!("resource-{}.{ext}", uuid::Uuid::new_v4().simple());
     std::fs::create_dir_all(assets_dir).map_err(|error| format!("无法创建资产目录：{error}"))?;
     let path = assets_dir.join(name);
     std::fs::write(&path, &bytes).map_err(|error| format!("写文件失败：{error}"))?;
@@ -249,9 +243,8 @@ pub fn fetch_knowledge_search(
         #[serde(default)]
         results: Vec<KnowledgeHit>,
     }
-    let body: SearchBody = serde_json::from_slice(&bytes).map_err(|error| {
-        format!("检索结果不是预期的 JSON：{error}")
-    })?;
+    let body: SearchBody = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("检索结果不是预期的 JSON：{error}"))?;
     Ok(body.results)
 }
 #[cfg(test)]
@@ -260,8 +253,14 @@ mod tests {
 
     #[test]
     fn derives_origin_from_api_base() {
-        assert_eq!(site_origin("https://yuncai.site/muse-api"), "https://yuncai.site");
-        assert_eq!(site_origin("https://yuncai.site/muse-api/"), "https://yuncai.site");
+        assert_eq!(
+            site_origin("https://yuncai.site/muse-api"),
+            "https://yuncai.site"
+        );
+        assert_eq!(
+            site_origin("https://yuncai.site/muse-api/"),
+            "https://yuncai.site"
+        );
         assert_eq!(
             index_url("https://yuncai.site/muse-api"),
             "https://yuncai.site/muse/assets/resources/index.json"
@@ -278,7 +277,9 @@ mod tests {
         ));
         // 其它接口、缺参数、非法来源、越界路径、非法 variant 一律拒绝
         assert!(!is_safe_resource_url("/api/library/prompts?offset=0"));
-        assert!(!is_safe_resource_url("/api/resources/file?source=costume&variant=thumb"));
+        assert!(!is_safe_resource_url(
+            "/api/resources/file?source=costume&variant=thumb"
+        ));
         assert!(!is_safe_resource_url(
             "/api/resources/file?source=secret&variant=thumb&path=a.webp"
         ));
@@ -288,7 +289,9 @@ mod tests {
         assert!(!is_safe_resource_url(
             "/api/resources/file?source=costume&variant=huge&path=a.webp"
         ));
-        assert!(!is_safe_resource_url("https://evil.example.com/api/resources/file?source=costume&variant=thumb&path=a.webp"));
+        assert!(!is_safe_resource_url(
+            "https://evil.example.com/api/resources/file?source=costume&variant=thumb&path=a.webp"
+        ));
     }
 
     #[test]

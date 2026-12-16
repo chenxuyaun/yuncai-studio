@@ -165,8 +165,14 @@ mod tests {
         .expect("保存");
         let text = std::fs::read_to_string(settings_path(&root)).expect("读回");
         assert!(text.contains("\"promptEmail\""), "键名应保持一致：{text}");
-        assert!(text.contains("\"windowSize\""), "窗口尺寸也要写进去：{text}");
-        assert!(text.contains("\"bridgeUrl\""), "桥地址键名也要保持一致：{text}");
+        assert!(
+            text.contains("\"windowSize\""),
+            "窗口尺寸也要写进去：{text}"
+        );
+        assert!(
+            text.contains("\"bridgeUrl\""),
+            "桥地址键名也要保持一致：{text}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -218,7 +224,11 @@ mod tests {
     fn blank_bridge_url_is_treated_as_missing() {
         let root = temp_root("bridge-url-blank");
         std::fs::create_dir_all(&root).expect("建目录");
-        for raw in [r#"{"bridgeUrl":""}"#, r#"{"bridgeUrl":"   "}"#, r#"{"bridgeUrl":1}"#] {
+        for raw in [
+            r#"{"bridgeUrl":""}"#,
+            r#"{"bridgeUrl":"   "}"#,
+            r#"{"bridgeUrl":1}"#,
+        ] {
             std::fs::write(settings_path(&root), raw).expect("写");
             assert_eq!(AppSettings::load(&root).bridge_url, None, "应当忽略：{raw}");
         }
@@ -238,9 +248,12 @@ mod tests {
             r#"{"windowSize":[1200]}"#,
         ] {
             std::fs::write(settings_path(&root), raw).expect("写");
-            assert_eq!(AppSettings::load(&root).window_size, None, "应当忽略：{raw}");
+            assert_eq!(
+                AppSettings::load(&root).window_size,
+                None,
+                "应当忽略：{raw}"
+            );
         }
         let _ = std::fs::remove_dir_all(&root);
     }
 }
-

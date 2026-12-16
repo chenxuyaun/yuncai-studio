@@ -186,8 +186,16 @@ pub fn assemble_reference_pack_with_overrides(
         .slot_budget_override
         .map(|b| b.clamp(1, 8))
         .unwrap_or(default_budget);
-    let pinned_set: HashSet<&str> = overrides.pinned_asset_ids.iter().map(String::as_str).collect();
-    let excluded_set: HashSet<&str> = overrides.excluded_asset_ids.iter().map(String::as_str).collect();
+    let pinned_set: HashSet<&str> = overrides
+        .pinned_asset_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let excluded_set: HashSet<&str> = overrides
+        .excluded_asset_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
     let use_prev_tail = overrides
         .inherit_prev_tail_frame
         .unwrap_or(shot.film_dsl.transition_out.inherits_prev_tail_frame);
@@ -415,7 +423,11 @@ pub fn assemble_reference_pack_with_overrides(
     });
     let pack_hash = format!(
         "sha256:{}",
-        sha256_hex(serde_json::to_string(&hash_seed).unwrap_or_default().as_bytes())
+        sha256_hex(
+            serde_json::to_string(&hash_seed)
+                .unwrap_or_default()
+                .as_bytes()
+        )
     );
     let pack = ReferencePackRecord {
         pack_id: new_prefixed_id("rfp"),
@@ -503,7 +515,11 @@ pub fn assemble_reference_pack_with_overrides(
     }
 
     if bound_prev_tail {
-        if let Some(prev_sid) = overrides.prev_shot_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        if let Some(prev_sid) = overrides
+            .prev_shot_id
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+        {
             conn.execute(
                 "INSERT OR IGNORE INTO asset_dependencies
                  (dependency_id, story_id, upstream_kind, upstream_id, downstream_kind, downstream_id, dependency_type, created_at)
@@ -543,7 +559,13 @@ fn format_state_summary(raw: &str) -> Option<String> {
                     let txt = match v {
                         serde_json::Value::Null => return None,
                         serde_json::Value::String(s) => s.trim().to_owned(),
-                        serde_json::Value::Bool(b) => if *b { "是".to_owned() } else { "否".to_owned() },
+                        serde_json::Value::Bool(b) => {
+                            if *b {
+                                "是".to_owned()
+                            } else {
+                                "否".to_owned()
+                            }
+                        }
                         other => other.to_string(),
                     };
                     if txt.is_empty() {
@@ -642,10 +664,7 @@ pub fn compile_shot_prompts(
             let mut seg = if is_single_or_closeup && dsl.cast.len() == 1 {
                 format!(
                     "{}（{}，单人主体聚焦，视线：{}，起始情绪：{}）",
-                    alias,
-                    resolved.canonical_spec.identity_lock_prompt,
-                    cast.eyeline,
-                    cast.emotion
+                    alias, resolved.canonical_spec.identity_lock_prompt, cast.eyeline, cast.emotion
                 )
             } else {
                 format!(
@@ -676,13 +695,14 @@ pub fn compile_shot_prompts(
         }
     }
     if dsl.cast.is_empty() && !dsl.props.is_empty() {
-        visual_parts.push("本镜为纯道具/局部细节特写插入镜，聚焦核心道具质感与局部动作，不出现无关人物全身像。".to_owned());
+        visual_parts.push(
+            "本镜为纯道具/局部细节特写插入镜，聚焦核心道具质感与局部动作，不出现无关人物全身像。"
+                .to_owned(),
+        );
     }
 
     // 3. 场景与关键道具起始态（同步注入生效时间态文本，确保纯文生图与多参考图引擎均可见）
-    if let Some(loc) =
-        resolve_asset_at_clock(conn, &dsl.location.asset_id, &shot.story_clock)?
-    {
+    if let Some(loc) = resolve_asset_at_clock(conn, &dsl.location.asset_id, &shot.story_clock)? {
         let mut loc_seg = format!(
             "场景：{}（视角：{}，{}）",
             loc.name, dsl.location.view_angle, loc.canonical_spec.identity_lock_prompt
@@ -738,9 +758,12 @@ pub fn compile_shot_prompts(
     motion_parts.push("其余未指定动作的背景建筑、陈设与人物面容保持稳定一致。".to_owned());
 
     // 4.5 P3：注入经作者确认（confirmed）的生产经验记忆提示词避坑规则
-    let confirmed_hints =
-        crate::experience::query_confirmed_prompt_hints(conn, &shot.story_id, &pack.target_model_id)
-            .unwrap_or_default();
+    let confirmed_hints = crate::experience::query_confirmed_prompt_hints(
+        conn,
+        &shot.story_id,
+        &pack.target_model_id,
+    )
+    .unwrap_or_default();
     if !confirmed_hints.visual_hints.is_empty() {
         visual_parts.push(format!(
             "已确认生产经验约束：{}",
@@ -764,7 +787,12 @@ pub fn compile_shot_prompts(
         .audio
         .dialogue
         .iter()
-        .map(|d| format!("{}（{}，@{:.1}s）：{}", d.speaker_asset_id, d.emotion, d.start_offset_sec, d.text))
+        .map(|d| {
+            format!(
+                "{}（{}，@{:.1}s）：{}",
+                d.speaker_asset_id, d.emotion, d.start_offset_sec, d.text
+            )
+        })
         .collect::<Vec<_>>()
         .join(" | ");
     let sfx_text = dsl.audio.sfx.join("；");

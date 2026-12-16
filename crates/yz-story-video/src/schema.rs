@@ -431,8 +431,8 @@ impl StoryVideoDb {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("创建数据库目录失败：{e}"))?;
         }
-        let conn = Connection::open(&path)
-            .map_err(|e| format!("打开 story_video.sqlite 失败：{e}"))?;
+        let conn =
+            Connection::open(&path).map_err(|e| format!("打开 story_video.sqlite 失败：{e}"))?;
         conn.busy_timeout(std::time::Duration::from_secs(5))
             .map_err(|e| format!("设置 SQLite busy_timeout 失败：{e}"))?;
         let mut db = Self {

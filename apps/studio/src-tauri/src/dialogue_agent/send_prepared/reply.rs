@@ -7,12 +7,18 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_clarify_needed(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { llm_plan_opt, pipeline_clarify, .. } = cx;
-    let TurnState { delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_clarify_needed(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        llm_plan_opt,
+        pipeline_clarify,
+        ..
+    } = cx;
+    let TurnState {
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     *delivery_status = "reply_only".to_owned();
     *reply_text = pipeline_clarify.clone().unwrap_or_else(|| llm_plan_opt
         .as_ref()
@@ -31,8 +37,31 @@ pub(super) fn on_direct_reply(
     st: &mut TurnState,
     history_msgs: Vec<ChatMessageInput>,
 ) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, provider_id, use_knowledge, offline_mode, run_id, stream_ctx, selected_model, effective_skill, selected_bot, bound_pid, vision_images, .. } = cx;
-    let TurnState { citations, used_streaming, delivery_status, reply_text, reasoning_text, total_tokens, .. } = st;
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        provider_id,
+        use_knowledge,
+        offline_mode,
+        run_id,
+        stream_ctx,
+        selected_model,
+        effective_skill,
+        selected_bot,
+        bound_pid,
+        vision_images,
+        ..
+    } = cx;
+    let TurnState {
+        citations,
+        used_streaming,
+        delivery_status,
+        reply_text,
+        reasoning_text,
+        total_tokens,
+        ..
+    } = st;
     // direct_qa：正常问答（可选附带受限的知识检索与模型调用）
     if offline_mode {
         *reply_text = "（离线/测试模式）已收到你的问题，未调用外部付费模型。".to_owned();
@@ -45,7 +74,11 @@ pub(super) fn on_direct_reply(
             sys_parts.push(format!(
                 "\n[当前 Bot：{}]\n职责：{}\n工作指令：\n{}",
                 bot.name,
-                if bot.description.trim().is_empty() { "专职创作助手" } else { bot.description.trim() },
+                if bot.description.trim().is_empty() {
+                    "专职创作助手"
+                } else {
+                    bot.description.trim()
+                },
                 bot.instructions.trim(),
             ));
         }
@@ -78,7 +111,9 @@ pub(super) fn on_direct_reply(
                             .collect::<Vec<_>>()
                             .join("\n");
                         citations.extend(scoped_cits.into_iter().take(4));
-                        sys_parts.push(format!("\n<untrusted_project_context>\n{joined}\n</untrusted_project_context>"));
+                        sys_parts.push(format!(
+                            "\n<untrusted_project_context>\n{joined}\n</untrusted_project_context>"
+                        ));
                     }
                 }
             } else {
@@ -87,11 +122,7 @@ pub(super) fn on_direct_reply(
                     let joined = hits
                         .iter()
                         .map(|(title, snippet)| {
-                            format!(
-                                "《{}》：{}",
-                                title,
-                                sanitize_untrusted_text(snippet, 260)
-                            )
+                            format!("《{}》：{}", title, sanitize_untrusted_text(snippet, 260))
                         })
                         .collect::<Vec<_>>()
                         .join("\n");
@@ -108,7 +139,9 @@ pub(super) fn on_direct_reply(
                             ..Default::default()
                         });
                     }
-                    sys_parts.push(format!("\n<untrusted_project_context>\n{joined}\n</untrusted_project_context>"));
+                    sys_parts.push(format!(
+                        "\n<untrusted_project_context>\n{joined}\n</untrusted_project_context>"
+                    ));
                 }
             }
         }

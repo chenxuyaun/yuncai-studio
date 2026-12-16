@@ -7,12 +7,19 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_image_jobs_status(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, bound_pid, bound_wk, .. } = cx;
-    let TurnState { delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_image_jobs_status(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        bound_pid,
+        bound_wk,
+        ..
+    } = cx;
+    let TurnState {
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     'jobs_status_arm: {
         let pid = bound_pid.clone().unwrap_or_default();
         let mut pending = pending_image_jobs(root, &pid);
@@ -82,8 +89,24 @@ pub(super) fn on_image_results_apply_all(
     cx: SendCtx<'_>,
     st: &mut TurnState,
 ) -> Result<(), String> {
-    let SendCtx { root, thread_id, run_id, bound_pid, bound_wk, intent, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+    let SendCtx {
+        root,
+        thread_id,
+        run_id,
+        bound_pid,
+        bound_wk,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     'batch_arm: {
         let pid = bound_pid.clone().unwrap_or_default();
         let mut pending = pending_image_jobs(root, &pid);
@@ -108,7 +131,9 @@ pub(super) fn on_image_results_apply_all(
             .collect();
         if completed.is_empty() {
             *delivery_status = "reply_only".to_owned();
-            *reply_text = "没有「已完成且待回填」的生图任务；可先说「生图任务好了吗」看哪些还在跑或已失败。".to_owned();
+            *reply_text =
+                "没有「已完成且待回填」的生图任务；可先说「生图任务好了吗」看哪些还在跑或已失败。"
+                    .to_owned();
             next_actions.push("查询任务状态".to_owned());
             break 'batch_arm;
         }
@@ -178,12 +203,26 @@ pub(super) fn on_image_results_apply_all(
 }
 
 #[inline(never)]
-pub(super) fn on_image_result_apply(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, run_id, bound_pid, bound_wk, intent, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_image_result_apply(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        run_id,
+        bound_pid,
+        bound_wk,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     'apply_arm: {
         let pid = bound_pid.clone().unwrap_or_default();
         let mut pending = pending_image_jobs(root, &pid);
@@ -393,12 +432,26 @@ pub(super) fn on_image_result_apply(
 }
 
 #[inline(never)]
-pub(super) fn on_image_mask_edit(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, run_id, bound_pid, bound_wk, intent, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_image_mask_edit(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        run_id,
+        bound_pid,
+        bound_wk,
+        intent,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     'mask_arm: {
         let pid = bound_pid.clone().unwrap_or_default();
         let works = scoped_works_for_project(root, &pid);

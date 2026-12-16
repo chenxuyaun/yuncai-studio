@@ -1,20 +1,24 @@
 use super::*;
 
 // 各工作室写工具的执行体。子模块保持私有，不会经 `use write_tools::*` 漏进 dialogue_agent 命名空间。
-mod script;
-mod novel;
-mod comic;
 mod character;
+mod comic;
 mod design;
-mod image_jobs;
-mod project_memory;
 mod drawing;
-mod video;
+mod image_jobs;
 mod music;
+mod novel;
+mod project_memory;
+mod script;
+mod video;
 
 // ── 写工具（需单次作用域审批 + 版本冲突校验 + 可重开核验） ─────────────────
 
-pub(super) fn current_work_version(root: &Path, project_id: &str, work_key: &str) -> Result<String, String> {
+pub(super) fn current_work_version(
+    root: &Path,
+    project_id: &str,
+    work_key: &str,
+) -> Result<String, String> {
     let (work, _) = verify_work_reopenable_impl(root, project_id, work_key)?;
     Ok(work.version_token)
 }
@@ -153,8 +157,11 @@ pub(super) const SKIP_WORK_VERSION_CHECK: &[&str] = &[
 ];
 
 /// 写工具名 → 执行体。**与 `tool_registry()` 里的写工具一一对应**，由 `catalog_tests` 保证。
-pub(super) type WriteHandler =
-    fn(Option<&crate::AppState>, &Path, &DialogueApprovalTicket) -> Result<WriteToolOutcome, String>;
+pub(super) type WriteHandler = fn(
+    Option<&crate::AppState>,
+    &Path,
+    &DialogueApprovalTicket,
+) -> Result<WriteToolOutcome, String>;
 
 pub(super) static WRITE_HANDLERS: &[(&str, WriteHandler)] = &[
     // 剧本
@@ -163,48 +170,105 @@ pub(super) static WRITE_HANDLERS: &[(&str, WriteHandler)] = &[
     ("save_novel_revision", novel::save_novel_revision),
     ("continue_novel_chapter", novel::continue_novel_chapter),
     ("rewrite_novel_selection", novel::rewrite_novel_selection),
-    ("create_novel_outline_draft", novel::create_novel_outline_draft),
-    ("create_novel_chapter_draft", novel::create_novel_chapter_draft),
+    (
+        "create_novel_outline_draft",
+        novel::create_novel_outline_draft,
+    ),
+    (
+        "create_novel_chapter_draft",
+        novel::create_novel_chapter_draft,
+    ),
     // 漫画
     ("export_comic_pages", comic::export_comic_pages),
-    ("generate_comic_panel_image", comic::generate_comic_panel_image),
+    (
+        "generate_comic_panel_image",
+        comic::generate_comic_panel_image,
+    ),
     ("export_comic_storyboard", comic::export_comic_storyboard),
     ("update_comic_panel", comic::update_comic_panel),
-    ("create_comic_storyboard_draft", comic::create_comic_storyboard_draft),
+    (
+        "create_comic_storyboard_draft",
+        comic::create_comic_storyboard_draft,
+    ),
     ("apply_comic_panel_result", comic::apply_comic_panel_result),
-    ("create_comic_from_character", comic::create_comic_from_character),
+    (
+        "create_comic_from_character",
+        comic::create_comic_from_character,
+    ),
     ("create_comic_from_novel", comic::create_comic_from_novel),
     // 角色卡
-    ("generate_character_image", character::generate_character_image),
-    ("apply_character_image_result", character::apply_character_image_result),
+    (
+        "generate_character_image",
+        character::generate_character_image,
+    ),
+    (
+        "apply_character_image_result",
+        character::apply_character_image_result,
+    ),
     ("create_character_card", character::create_character_card),
-    ("update_character_card_draft", character::update_character_card_draft),
+    (
+        "update_character_card_draft",
+        character::update_character_card_draft,
+    ),
     // 设计画布
     ("add_design_shape_node", design::add_design_shape_node),
     ("add_design_text_node", design::add_design_text_node),
-    ("apply_design_image_result", design::apply_design_image_result),
+    (
+        "apply_design_image_result",
+        design::apply_design_image_result,
+    ),
     ("edit_design_image_region", design::edit_design_image_region),
     ("export_design_png", design::export_design_png),
     ("create_design_snapshot", design::create_design_snapshot),
     ("create_design_from_image", design::create_design_from_image),
     // 跨工作室的出图任务与结果回填
-    ("apply_completed_image_results", image_jobs::apply_completed_image_results),
-    ("submit_image_generation_task", image_jobs::submit_image_generation_task),
+    (
+        "apply_completed_image_results",
+        image_jobs::apply_completed_image_results,
+    ),
+    (
+        "submit_image_generation_task",
+        image_jobs::submit_image_generation_task,
+    ),
     // 项目记忆
-    ("confirm_project_memory", project_memory::confirm_project_memory),
-    ("forget_project_memory", project_memory::forget_project_memory),
+    (
+        "confirm_project_memory",
+        project_memory::confirm_project_memory,
+    ),
+    (
+        "forget_project_memory",
+        project_memory::forget_project_memory,
+    ),
     // 绘制动画
-    ("render_drawing_animation", drawing::render_drawing_animation),
-    ("create_drawing_from_image", drawing::create_drawing_from_image),
+    (
+        "render_drawing_animation",
+        drawing::render_drawing_animation,
+    ),
+    (
+        "create_drawing_from_image",
+        drawing::create_drawing_from_image,
+    ),
     // 视频
-    ("create_video_from_character", video::create_video_from_character),
+    (
+        "create_video_from_character",
+        video::create_video_from_character,
+    ),
     ("create_video_from_image", video::create_video_from_image),
     ("render_video_project", video::render_video_project),
     ("update_video_shots", video::update_video_shots),
-    ("update_video_project_settings", video::update_video_project_settings),
+    (
+        "update_video_project_settings",
+        video::update_video_project_settings,
+    ),
     ("create_autocut_project", video::create_autocut_project),
-    ("create_local_motion_project", video::create_local_motion_project),
-    ("create_video_project_draft", video::create_video_project_draft),
+    (
+        "create_local_motion_project",
+        video::create_local_motion_project,
+    ),
+    (
+        "create_video_project_draft",
+        video::create_video_project_draft,
+    ),
     // 音乐
     ("update_music_section", music::update_music_section),
     ("export_music_wav", music::export_music_wav),
@@ -241,7 +305,10 @@ pub(super) fn execute_write_tool(
         }
     }
 
-    match WRITE_HANDLERS.iter().find(|(name, _)| *name == ticket.tool_name) {
+    match WRITE_HANDLERS
+        .iter()
+        .find(|(name, _)| *name == ticket.tool_name)
+    {
         Some((_, handler)) => handler(app, root, ticket),
         None => Err(format!("不支持的写工具: {}", ticket.tool_name)),
     }
@@ -272,7 +339,10 @@ mod catalog_tests {
     fn handler_names<T>(table: &[(&str, T)]) -> BTreeSet<String> {
         let mut seen = BTreeSet::new();
         for (name, _) in table {
-            assert!(seen.insert((*name).to_owned()), "执行体表里重复登记了工具 {name}");
+            assert!(
+                seen.insert((*name).to_owned()),
+                "执行体表里重复登记了工具 {name}"
+            );
         }
         seen
     }
@@ -326,8 +396,14 @@ mod catalog_tests {
         let registered_w = registered(false);
         let handled = handler_names(WRITE_HANDLERS);
         for name in SPECIAL_WRITE_TOOLS {
-            assert!(registered_w.contains(*name), "特例写工具 {name} 不在注册表里");
-            assert!(!handled.contains(*name), "特例写工具 {name} 不应出现在 WRITE_HANDLERS 里");
+            assert!(
+                registered_w.contains(*name),
+                "特例写工具 {name} 不在注册表里"
+            );
+            assert!(
+                !handled.contains(*name),
+                "特例写工具 {name} 不应出现在 WRITE_HANDLERS 里"
+            );
         }
     }
 
@@ -336,8 +412,14 @@ mod catalog_tests {
         let handled = handler_names(WRITE_HANDLERS);
         let mut seen = BTreeSet::new();
         for name in SKIP_WORK_VERSION_CHECK {
-            assert!(seen.insert(*name), "SKIP_WORK_VERSION_CHECK 里重复列了 {name}");
-            assert!(handled.contains(*name), "SKIP_WORK_VERSION_CHECK 里的 {name} 不是已登记的写工具（拼错或已删除？）");
+            assert!(
+                seen.insert(*name),
+                "SKIP_WORK_VERSION_CHECK 里重复列了 {name}"
+            );
+            assert!(
+                handled.contains(*name),
+                "SKIP_WORK_VERSION_CHECK 里的 {name} 不是已登记的写工具（拼错或已删除？）"
+            );
         }
     }
 }

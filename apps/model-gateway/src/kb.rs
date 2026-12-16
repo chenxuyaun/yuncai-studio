@@ -154,7 +154,9 @@ impl Index {
             let dl = chunk_tokens.len() as f64;
             let mut score = 0.0;
             for q in &query_tokens {
-                let Some(&freq) = tf.get(q.as_str()) else { continue };
+                let Some(&freq) = tf.get(q.as_str()) else {
+                    continue;
+                };
                 let df = self.file.df.get(q).copied().unwrap_or(0) as f64;
                 if df == 0.0 {
                     continue;
@@ -171,7 +173,6 @@ impl Index {
         scored.truncate(k);
         scored
     }
-
 }
 
 pub fn index_path(root: &Path) -> PathBuf {
@@ -190,7 +191,8 @@ pub fn load_index(root: &Path) -> Option<Index> {
 
 pub fn save_index(root: &Path, index: &Index) -> Result<(), String> {
     let text = serde_json::to_string(&index.file).map_err(|e| format!("序列化索引失败：{e}"))?;
-    crate::util::write_atomic(&index_path(root), text.as_bytes()).map_err(|e| format!("写入索引失败：{e}"))
+    crate::util::write_atomic(&index_path(root), text.as_bytes())
+        .map_err(|e| format!("写入索引失败：{e}"))
 }
 
 fn resolve_dir(raw: &str) -> Option<PathBuf> {
@@ -221,11 +223,15 @@ fn collect_doc_chunks(dirs: &[String], out: &mut Vec<Chunk>, log: &mut Vec<Strin
         let mut files = Vec::new();
         collect_files(&dir, &mut files, 0);
         for file in files {
-            let Ok(meta) = std::fs::metadata(&file) else { continue };
+            let Ok(meta) = std::fs::metadata(&file) else {
+                continue;
+            };
             if meta.len() > 2 * 1024 * 1024 {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&file) else { continue };
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
             let title = file
                 .file_stem()
                 .and_then(|s| s.to_str())
@@ -246,7 +252,9 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     if depth > 4 {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -270,13 +278,16 @@ fn studio_data_dir() -> Option<PathBuf> {
 }
 
 fn collect_work_chunks(out: &mut Vec<Chunk>, log: &mut Vec<String>) {
-    let Some(data_dir) = studio_data_dir() else { return };
+    let Some(data_dir) = studio_data_dir() else {
+        return;
+    };
     let db_path = data_dir.join("saios").join("novels.db");
     if !db_path.is_file() {
         log.push("未找到云章作品库（saios/novels.db），跳过".to_owned());
         return;
     }
-    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let flags =
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let Ok(conn) = rusqlite::Connection::open_with_flags(&db_path, flags) else {
         log.push("作品库打开失败（忽略）".to_owned());
         return;
@@ -293,14 +304,23 @@ fn collect_work_chunks(out: &mut Vec<Chunk>, log: &mut Vec<String>) {
             for (title, genre, summary, meta) in rows.flatten() {
                 let mut text = format!("《{title}》 {genre}\n{summary}");
                 if let Ok(meta_value) = serde_json::from_str::<serde_json::Value>(&meta) {
-                    for key in ["worldRules", "characterStates", "styleMemory", "foreshadows"] {
+                    for key in [
+                        "worldRules",
+                        "characterStates",
+                        "styleMemory",
+                        "foreshadows",
+                    ] {
                         if let Some(value) = meta_value.get(key) {
                             text.push_str(&format!("\n{key}：{value}"));
                         }
                     }
                 }
                 for (i, piece) in chunk_text(&text, 600, 80).into_iter().enumerate() {
-                    out.push(Chunk { source: "我的作品".to_owned(), title: format!("{title}·设定#{i}"), text: piece });
+                    out.push(Chunk {
+                        source: "我的作品".to_owned(),
+                        title: format!("{title}·设定#{i}"),
+                        text: piece,
+                    });
                 }
             }
         }
@@ -329,7 +349,12 @@ fn collect_work_chunks(out: &mut Vec<Chunk>, log: &mut Vec<String>) {
     }
 }
 
-fn collect_corpus_chunks(root: &Path, config: &KbConfig, out: &mut Vec<Chunk>, log: &mut Vec<String>) {
+fn collect_corpus_chunks(
+    root: &Path,
+    config: &KbConfig,
+    out: &mut Vec<Chunk>,
+    log: &mut Vec<String>,
+) {
     let path = if config.corpus_jsonl.trim().is_empty() {
         root.join("kb").join("corpus.jsonl")
     } else {
@@ -349,14 +374,23 @@ fn collect_corpus_chunks(root: &Path, config: &KbConfig, out: &mut Vec<Chunk>, l
         if line.is_empty() {
             continue;
         }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else { continue };
-        let title = value.get("title").and_then(|v| v.as_str()).unwrap_or("语料");
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let title = value
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("语料");
         let text = value.get("text").and_then(|v| v.as_str()).unwrap_or("");
         if text.chars().count() < 100 {
             continue;
         }
         for (i, piece) in chunk_text(text, 600, 80).into_iter().enumerate() {
-            out.push(Chunk { source: "小说语料".to_owned(), title: format!("{title}#{i}"), text: piece });
+            out.push(Chunk {
+                source: "小说语料".to_owned(),
+                title: format!("{title}#{i}"),
+                text: piece,
+            });
             count += 1;
         }
     }
@@ -404,9 +438,21 @@ mod tests {
     #[test]
     fn bm25_ranks_matching_chunk_first() {
         let chunks = vec![
-            Chunk { source: "s".into(), title: "a".into(), text: "雨天书店的招牌被风吹得作响".into() },
-            Chunk { source: "s".into(), title: "b".into(), text: "机甲驾驶员在废墟中醒来".into() },
-            Chunk { source: "s".into(), title: "c".into(), text: "雨夜巷口的敲门声".into() },
+            Chunk {
+                source: "s".into(),
+                title: "a".into(),
+                text: "雨天书店的招牌被风吹得作响".into(),
+            },
+            Chunk {
+                source: "s".into(),
+                title: "b".into(),
+                text: "机甲驾驶员在废墟中醒来".into(),
+            },
+            Chunk {
+                source: "s".into(),
+                title: "c".into(),
+                text: "雨夜巷口的敲门声".into(),
+            },
         ];
         let index = Index::build(chunks);
         let hits = index.search("雨夜书店", 2);

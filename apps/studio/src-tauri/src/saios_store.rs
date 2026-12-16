@@ -9,12 +9,12 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::dsh_bridge::{
-    self, chat_complete_v2_blocking, load_dsh_models_from_disk, load_skill_prompt_text,
-    load_skill_prompt_text_in, read_json_or, read_json_valid, saios_dir, write_json_atomic,
-    ChatMessageInput,
+    self, ChatMessageInput, chat_complete_v2_blocking, load_dsh_models_from_disk,
+    load_skill_prompt_text, load_skill_prompt_text_in, read_json_or, read_json_valid, saios_dir,
+    write_json_atomic,
 };
 use crate::local_prompts;
 
@@ -32,14 +32,23 @@ pub(crate) fn now_secs() -> u64 {
 }
 
 pub(crate) fn new_id(prefix: &str) -> String {
-    let short: String = uuid::Uuid::new_v4().simple().to_string().chars().take(12).collect();
+    let short: String = uuid::Uuid::new_v4()
+        .simple()
+        .to_string()
+        .chars()
+        .take(12)
+        .collect();
     format!("{prefix}-{short}")
 }
 
 fn clean_filename(raw: &str) -> String {
     raw.chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+            if c.is_ascii_alphanumeric()
+                || c == '-'
+                || c == '_'
+                || ('\u{4e00}'..='\u{9fff}').contains(&c)
+            {
                 c
             } else {
                 '_'
@@ -329,7 +338,11 @@ pub struct DialogueStoreSerialized {
     pub threads: Vec<DialogueThread>,
 }
 
-pub fn dialogue_create(root: &Path, title: Option<&str>, model: Option<&str>) -> Result<Value, String> {
+pub fn dialogue_create(
+    root: &Path,
+    title: Option<&str>,
+    model: Option<&str>,
+) -> Result<Value, String> {
     dialogue_create_for_agent(root, title, model, None)
 }
 
@@ -342,9 +355,11 @@ pub fn dialogue_create_for_agent(
     let clean_agent_id = agent_id.map(str::trim).filter(|id| !id.is_empty());
     let profile = match clean_agent_id {
         Some("auto") => None,
-        Some(id) => Some(agent_bot_profile(root, id)
-            .filter(|profile| profile.enabled)
-            .ok_or_else(|| format!("Bot「{id}」不存在或已停用"))?),
+        Some(id) => Some(
+            agent_bot_profile(root, id)
+                .filter(|profile| profile.enabled)
+                .ok_or_else(|| format!("Bot「{id}」不存在或已停用"))?,
+        ),
         None => None,
     };
     let _guard = store_mutex().lock();
@@ -366,7 +381,9 @@ pub fn dialogue_create_for_agent(
             .unwrap_or("新对话")
             .to_owned(),
         model: chosen_model,
-        skill_id: profile.as_ref().and_then(|profile| profile.skill_id.clone()),
+        skill_id: profile
+            .as_ref()
+            .and_then(|profile| profile.skill_id.clone()),
         agent_id: clean_agent_id.map(str::to_owned),
         routed_bot_id: profile.as_ref().map(|profile| profile.id.clone()),
         handoff_parent_run_id: None,
@@ -410,7 +427,10 @@ pub fn dialogue_create_bot_handoff_thread(
     if !bot_allows_workflow(&profile, "text") {
         return Err(format!("Bot「{}」未获准处理文本对话", profile.name));
     }
-    let chosen_model = profile.model.clone().unwrap_or_else(|| default_model_name(root));
+    let chosen_model = profile
+        .model
+        .clone()
+        .unwrap_or_else(|| default_model_name(root));
 
     let path = dialogue_path(root);
     let _guard = store_mutex().lock();
@@ -424,7 +444,10 @@ pub fn dialogue_create_bot_handoff_thread(
         if existing.agent_id.as_deref() != Some(target_bot_id) {
             return Err("该父运行已经把任务交给另一个 Bot；每个运行只允许一个交接目标".to_owned());
         }
-        let already_started = existing.messages.iter().any(|message| message.role == "user");
+        let already_started = existing
+            .messages
+            .iter()
+            .any(|message| message.role == "user");
         return Ok(json!({
             "createdId": existing.id,
             "thread": existing,
@@ -598,7 +621,8 @@ pub fn dialogue_send(
     // 锁外组装 Skill / RAG 上下文并调用大模型
     let mut wire_messages: Vec<ChatMessageInput> = Vec::new();
     let mut sys_parts = vec![
-        "你是云章 Studio（saiOS）内置的专业创作与研发智能助手。回答应清晰、结构化、直接解决问题。".to_owned(),
+        "你是云章 Studio（saiOS）内置的专业创作与研发智能助手。回答应清晰、结构化、直接解决问题。"
+            .to_owned(),
     ];
     if let Some(ref sid) = effective_skill {
         if let Some(skill_text) = load_skill_prompt_text_in(root, sid) {
@@ -1077,7 +1101,8 @@ pub fn novel_remove_user_word(root: &Path, word: &str) -> Result<Value, String> 
 }
 
 fn merge_revisions(local: &[NovelRevision], remote: &[NovelRevision]) -> Vec<NovelRevision> {
-    let mut map: std::collections::BTreeMap<String, NovelRevision> = std::collections::BTreeMap::new();
+    let mut map: std::collections::BTreeMap<String, NovelRevision> =
+        std::collections::BTreeMap::new();
     for r in local {
         map.insert(r.id.clone(), r.clone());
     }
@@ -1129,7 +1154,11 @@ pub fn novel_sync_merge(root: &Path, remote_books: Vec<NovelBook>) -> Result<Val
                     if r_ch.updated_at > l_ch.updated_at {
                         let mut next_ch = r_ch.clone();
                         next_ch.revisions = merged_revs;
-                        next_ch.words = next_ch.content.chars().filter(|c| !c.is_whitespace()).count();
+                        next_ch.words = next_ch
+                            .content
+                            .chars()
+                            .filter(|c| !c.is_whitespace())
+                            .count();
                         *l_ch = next_ch;
                         changed = true;
                     } else if merged_revs.len() != l_ch.revisions.len() {
@@ -1140,7 +1169,11 @@ pub fn novel_sync_merge(root: &Path, remote_books: Vec<NovelBook>) -> Result<Val
                     }
                 } else {
                     let mut next_ch = r_ch.clone();
-                    next_ch.words = next_ch.content.chars().filter(|c| !c.is_whitespace()).count();
+                    next_ch.words = next_ch
+                        .content
+                        .chars()
+                        .filter(|c| !c.is_whitespace())
+                        .count();
                     local_ch_map.insert(next_ch.id.clone(), local.chapters.len());
                     local.chapters.push(next_ch);
                     changed = true;
@@ -1251,7 +1284,11 @@ pub(crate) fn build_novel_canon_context_for_scene(
     let mut parts = Vec::new();
     let mut sources = Vec::new();
     if !book.summary.trim().is_empty() {
-        parts.push(format!("【全书核心梗概（{}）】{}", book.genre, book.summary.trim()));
+        parts.push(format!(
+            "【全书核心梗概（{}）】{}",
+            book.genre,
+            book.summary.trim()
+        ));
         sources.push(format!("全书总纲：《{}》", book.title));
     }
 
@@ -1296,7 +1333,9 @@ pub(crate) fn build_novel_canon_context_for_scene(
     }
 
     // 人物认知与状态：POV 与本章文本命中人物置顶（解决长篇 10+ 角色吃设定）
-    let pov_lower = cur_ch.map(|c| c.pov.trim().to_lowercase()).unwrap_or_default();
+    let pov_lower = cur_ch
+        .map(|c| c.pov.trim().to_lowercase())
+        .unwrap_or_default();
     let mut scored_chars: Vec<(usize, usize, &NovelCharacterState)> = book
         .character_states
         .iter()
@@ -1356,7 +1395,10 @@ pub(crate) fn build_novel_canon_context_for_scene(
                 }
             })
             .collect();
-        parts.push(format!("【已确认人物认知模型与时间状态】\n{}", chars.join("\n")));
+        parts.push(format!(
+            "【已确认人物认知模型与时间状态】\n{}",
+            chars.join("\n")
+        ));
     }
 
     // 待回收伏笔：本章提及或与当前章节紧邻的伏笔优先
@@ -1364,7 +1406,9 @@ pub(crate) fn build_novel_canon_context_for_scene(
         .foreshadows
         .iter()
         .enumerate()
-        .filter(|(_, f)| is_canon_active(&f.canon_status) && f.status != "payoff" && f.status != "archived")
+        .filter(|(_, f)| {
+            is_canon_active(&f.canon_status) && f.status != "payoff" && f.status != "archived"
+        })
         .map(|(idx, f)| {
             let mut score = 0usize;
             let title_l = f.title.trim().to_lowercase();
@@ -1375,7 +1419,9 @@ pub(crate) fn build_novel_canon_context_for_scene(
                 score += 60;
             }
             if !chapter_title.trim().is_empty()
-                && f.note.to_lowercase().contains(&chapter_title.trim().to_lowercase())
+                && f.note
+                    .to_lowercase()
+                    .contains(&chapter_title.trim().to_lowercase())
             {
                 score += 150;
             }
@@ -1443,9 +1489,17 @@ pub(crate) fn build_novel_canon_context_for_scene(
         parts.push(format!("【前文近期摘要】\n{}", prev_summaries.join("\n")));
     }
     if !book.style_memory.is_empty() {
-        let mem: Vec<String> = book.style_memory.iter().take(8).map(|m| format!("- {m}")).collect();
+        let mem: Vec<String> = book
+            .style_memory
+            .iter()
+            .take(8)
+            .map(|m| format!("- {m}"))
+            .collect();
         sources.push(format!("创作偏好：{} 条文风记忆", book.style_memory.len()));
-        parts.push(format!("【作者隐性文风记忆（必须遵守）】\n{}", mem.join("\n")));
+        parts.push(format!(
+            "【作者隐性文风记忆（必须遵守）】\n{}",
+            mem.join("\n")
+        ));
     }
     if cur_idx + 1 < book.chapters.len() {
         let next_list: Vec<String> = book.chapters[cur_idx + 1..]
@@ -1457,11 +1511,22 @@ pub(crate) fn build_novel_canon_context_for_scene(
                 } else {
                     c.outline.trim()
                 };
-                format!("- {}：{}", c.title, if text.is_empty() { "（暂无细纲）" } else { text })
+                format!(
+                    "- {}：{}",
+                    c.title,
+                    if text.is_empty() {
+                        "（暂无细纲）"
+                    } else {
+                        text
+                    }
+                )
             })
             .collect();
         if !next_list.is_empty() {
-            parts.push(format!("【后续章节列表（供变更影响分析）】\n{}", next_list.join("\n")));
+            parts.push(format!(
+                "【后续章节列表（供变更影响分析）】\n{}",
+                next_list.join("\n")
+            ));
         }
     }
     (parts.join("\n\n"), sources)
@@ -1507,7 +1572,11 @@ pub fn novel_ai_assist(
     // 蛙蛙写作的同类能力是用户级 high-freq-words 接口；这里读本地词表即可。
     let injects_user_words = matches!(
         mode,
-        "continue" | "rewrite_selection" | "deslop" | "polish" | "continue_branches"
+        "continue"
+            | "rewrite_selection"
+            | "deslop"
+            | "polish"
+            | "continue_branches"
             | "character_sim"
     );
     if injects_user_words {
@@ -1529,7 +1598,11 @@ pub fn novel_ai_assist(
                         format!(
                             "- {}{}：{}",
                             m.key,
-                            if m.source == "user_confirmed" { "（作者确认）" } else { "" },
+                            if m.source == "user_confirmed" {
+                                "（作者确认）"
+                            } else {
+                                ""
+                            },
                             m.value
                         )
                     })
@@ -1566,8 +1639,14 @@ pub fn novel_ai_assist(
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys },
-            ChatMessageInput { role: "user".to_owned(), content: user_msg },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys,
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: user_msg,
+            },
         ],
         None,
         model,
@@ -1709,8 +1788,14 @@ pub fn character_ai_persona(root: &Path, seed: &str, model: Option<&str>) -> Res
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
-            ChatMessageInput { role: "user".to_owned(), content: prompt.to_owned() },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: prompt.to_owned(),
+            },
         ],
         None,
         model,
@@ -2001,7 +2086,12 @@ pub fn video_project_delete(root: &Path, id: &str) -> Result<Value, String> {
     Ok(json!({ "projects": store.projects }))
 }
 
-pub fn comic_ai_storyboard(root: &Path, story_idea: &str, style: &str, model: Option<&str>) -> Result<Value, String> {
+pub fn comic_ai_storyboard(
+    root: &Path,
+    story_idea: &str,
+    style: &str,
+    model: Option<&str>,
+) -> Result<Value, String> {
     if story_idea.trim().is_empty() {
         return Err("请输入剧情或场景创意".to_owned());
     }
@@ -2009,8 +2099,14 @@ pub fn comic_ai_storyboard(root: &Path, story_idea: &str, style: &str, model: Op
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
-            ChatMessageInput { role: "user".to_owned(), content: format!("画风：{style}\n剧情：{story_idea}") },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: format!("画风：{style}\n剧情：{story_idea}"),
+            },
         ],
         None,
         model,
@@ -2085,7 +2181,9 @@ fn ensure_music(root: &Path) -> MusicStore {
                 tags: vec!["治愈".to_owned(), "晚风".to_owned(), "钢琴".to_owned()],
                 lyrics: "[Verse]\n微风掠过屋檐的微光\n星轨在咖啡杯沿晃荡".to_owned(),
                 arrangement: "C大调五声音阶钢琴分解和弦 + 柔和环境 Pad".to_owned(),
-                notes: vec![60, 64, 67, 72, 69, 67, 64, 62, 60, 64, 67, 71, 69, 67, 64, 60],
+                notes: vec![
+                    60, 64, 67, 72, 69, 67, 64, 62, 60, 64, 67, 71, 69, 67, 64, 60,
+                ],
                 created_at: now_secs(),
                 audio_path: None,
                 sections: vec![
@@ -2113,7 +2211,9 @@ fn ensure_music(root: &Path) -> MusicStore {
                 tags: vec!["未来".to_owned(), "合成器".to_owned()],
                 lyrics: "[Hook]\n越过霓虹街区的频率边界\n把夜色写入星图坐标页".to_owned(),
                 arrangement: "A小调 Synthwave 脉冲 Bassline + 琶音主音".to_owned(),
-                notes: vec![57, 60, 64, 69, 67, 64, 60, 57, 55, 59, 62, 67, 64, 62, 59, 57],
+                notes: vec![
+                    57, 60, 64, 69, 67, 64, 60, 57, 55, 59, 62, 67, 64, 62, 59, 57,
+                ],
                 created_at: now_secs(),
                 audio_path: None,
                 sections: vec![
@@ -2187,8 +2287,14 @@ pub fn music_ai_compose(
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
-            ChatMessageInput { role: "user".to_owned(), content: format!("曲风：{style}，情绪：{mood}，主题：{theme}") },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: format!("曲风：{style}，情绪：{mood}，主题：{theme}"),
+            },
         ],
         None,
         model,
@@ -2357,7 +2463,10 @@ pub fn knowledge_add_doc(
         },
         summary,
         content: trimmed_content.clone(),
-        words: trimmed_content.chars().filter(|c| !c.is_whitespace()).count(),
+        words: trimmed_content
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .count(),
         tags,
         updated_at: now_secs(),
     };
@@ -2404,7 +2513,10 @@ pub fn knowledge_update_doc(
     };
     doc.summary = trimmed_content.chars().take(120).collect();
     doc.content = trimmed_content.clone();
-    doc.words = trimmed_content.chars().filter(|c| !c.is_whitespace()).count();
+    doc.words = trimmed_content
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .count();
     doc.tags = tags;
     doc.updated_at = now_secs();
     let new_safe = clean_filename(&doc.title);
@@ -2413,7 +2525,10 @@ pub fn knowledge_update_doc(
     let _ = std::fs::create_dir_all(&md_dir);
     if !old_safe.is_empty()
         && old_safe != new_safe
-        && !store.docs.iter().any(|d| clean_filename(&d.title) == old_safe)
+        && !store
+            .docs
+            .iter()
+            .any(|d| clean_filename(&d.title) == old_safe)
     {
         let _ = std::fs::remove_file(md_dir.join(format!("{old_safe}.md")));
     }
@@ -2441,7 +2556,11 @@ pub fn knowledge_delete_doc(root: &Path, id: &str) -> Result<Value, String> {
         store.docs.retain(|d| d.id != id);
         let md_dir = saios_dir(root).join("knowledge");
         for safe_name in removed_safe_names {
-            if !store.docs.iter().any(|d| clean_filename(&d.title) == safe_name) {
+            if !store
+                .docs
+                .iter()
+                .any(|d| clean_filename(&d.title) == safe_name)
+            {
                 let _ = std::fs::remove_file(md_dir.join(format!("{safe_name}.md")));
             }
         }
@@ -2516,12 +2635,17 @@ fn hit_snippet(content: &str, terms: &[String]) -> String {
     }
 }
 
-pub(crate) fn search_knowledge_snippets(root: &Path, query: &str, limit: usize) -> Vec<(String, String)> {
+pub(crate) fn search_knowledge_snippets(
+    root: &Path,
+    query: &str,
+    limit: usize,
+) -> Vec<(String, String)> {
     let terms = search_terms(query);
     let store = ensure_knowledge(root);
     let mut scored: Vec<(usize, String, String)> = Vec::new();
     for doc in store.docs {
-        let hay = format!("{} {} {}", doc.title, doc.tags.join(" "), doc.content).to_ascii_lowercase();
+        let hay =
+            format!("{} {} {}", doc.title, doc.tags.join(" "), doc.content).to_ascii_lowercase();
         let score = if terms.is_empty() {
             1
         } else {
@@ -2533,10 +2657,18 @@ pub(crate) fn search_knowledge_snippets(root: &Path, query: &str, limit: usize) 
         }
     }
     scored.sort_by(|a, b| b.0.cmp(&a.0));
-    scored.into_iter().take(limit).map(|(_, t, s)| (t, s)).collect()
+    scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, t, s)| (t, s))
+        .collect()
 }
 
-pub fn knowledge_ask_rag(root: &Path, question: &str, model: Option<&str>) -> Result<Value, String> {
+pub fn knowledge_ask_rag(
+    root: &Path,
+    question: &str,
+    model: Option<&str>,
+) -> Result<Value, String> {
     if question.trim().is_empty() {
         return Err("请输入检索问题".to_owned());
     }
@@ -2549,11 +2681,15 @@ pub fn knowledge_ask_rag(root: &Path, question: &str, model: Option<&str>) -> Re
             .collect::<Vec<_>>()
             .join("\n\n")
     };
-    let sys = "你是云章知识库检索助手。请优先引用提供的本地知识片段准确作答，在结尾注明引用的文档标题。";
+    let sys =
+        "你是云章知识库检索助手。请优先引用提供的本地知识片段准确作答，在结尾注明引用的文档标题。";
     let res = chat_complete_v2_blocking(
         root,
         &[
-            ChatMessageInput { role: "system".to_owned(), content: sys.to_owned() },
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
             ChatMessageInput {
                 role: "user".to_owned(),
                 content: format!("知识库检索上下文：\n{context}\n\n问题：{question}"),
@@ -2624,7 +2760,14 @@ pub fn knowledge_graph(root: &Path) -> Value {
 
     for d in docs.iter().take(12) {
         let nid = format!("doc:{}", d.id);
-        push_node(&mut nodes, &mut seen_nodes, &nid, &d.title, "Concept", &d.summary);
+        push_node(
+            &mut nodes,
+            &mut seen_nodes,
+            &nid,
+            &d.title,
+            "Concept",
+            &d.summary,
+        );
         edges.push(json!({
             "source": nid,
             "target": "core:saios",
@@ -2634,7 +2777,14 @@ pub fn knowledge_graph(root: &Path) -> Value {
 
     for b in novels.iter().take(6) {
         let nid = format!("book:{}", b.id);
-        push_node(&mut nodes, &mut seen_nodes, &nid, &b.title, "Event", &b.summary);
+        push_node(
+            &mut nodes,
+            &mut seen_nodes,
+            &nid,
+            &b.title,
+            "Event",
+            &b.summary,
+        );
         edges.push(json!({
             "source": nid,
             "target": "core:saios",
@@ -2644,7 +2794,14 @@ pub fn knowledge_graph(root: &Path) -> Value {
 
     for c in chars.iter().take(8) {
         let nid = format!("char:{}", c.id);
-        push_node(&mut nodes, &mut seen_nodes, &nid, &c.name, "Person", &c.role);
+        push_node(
+            &mut nodes,
+            &mut seen_nodes,
+            &nid,
+            &c.name,
+            "Person",
+            &c.role,
+        );
         if let Some(first_book) = novels.first() {
             edges.push(json!({
                 "source": nid,
@@ -2760,14 +2917,24 @@ pub fn resources_overview(root: &Path) -> Value {
 /// 问题 14：资源列表分页读取。统计独立于分页（始终全量聚合）；
 /// `offset/limit` 控制条目窗口，`kind` 过滤类型；不传参数时保持旧行为
 /// （前 200 项），旧调用方零改动。
-pub fn resources_overview_paged(root: &Path, offset: usize, limit: usize, kind: Option<&str>) -> Value {
+pub fn resources_overview_paged(
+    root: &Path,
+    offset: usize,
+    limit: usize,
+    kind: Option<&str>,
+) -> Value {
     sync_knowledge_md_once(root);
     let mut items = Vec::new();
     collect_files_in(&root.join("assets"), "image", true, &mut items);
     collect_files_in(&root.join("videos"), "video", true, &mut items);
     collect_files_in(&saios_dir(root).join("knowledge"), "doc", true, &mut items);
     if let Some(dsh) = dsh_bridge::dsh_home() {
-        collect_files_in(&dsh.join("dsh-imagegen").join("images"), "dsh-image", false, &mut items);
+        collect_files_in(
+            &dsh.join("dsh-imagegen").join("images"),
+            "dsh-image",
+            false,
+            &mut items,
+        );
     }
 
     items.sort_by(|a, b| b.modified_at.cmp(&a.modified_at));
@@ -2846,7 +3013,11 @@ pub fn resources_delete_item(root: &Path, path_str: &str) -> Result<Value, Strin
     }
     let is_knowledge_doc = canonical
         .parent()
-        .map(|parent| std::fs::canonicalize(&docs_dir).map(|c| parent == c).unwrap_or(false))
+        .map(|parent| {
+            std::fs::canonicalize(&docs_dir)
+                .map(|c| parent == c)
+                .unwrap_or(false)
+        })
         .unwrap_or(false);
     std::fs::remove_file(&canonical).map_err(|e| format!("删除失败：{e}"))?;
 
@@ -2942,11 +3113,7 @@ pub(crate) fn agent_bot_handoff_targets(root: &Path, source_bot_id: &str) -> Vec
     store
         .bots
         .into_iter()
-        .filter(|bot| {
-            bot.enabled
-                && bot.id != source_bot_id
-                && bot_allows_workflow(bot, "text")
-        })
+        .filter(|bot| bot.enabled && bot.id != source_bot_id && bot_allows_workflow(bot, "text"))
         .collect()
 }
 
@@ -2989,7 +3156,10 @@ pub fn agent_bot_profile_save(
             return Err("单个专长关键词不能超过 40 个字符".to_owned());
         }
         let normalized = keyword.to_lowercase();
-        if !keywords.iter().any(|existing: &String| existing.to_lowercase() == normalized) {
+        if !keywords
+            .iter()
+            .any(|existing: &String| existing.to_lowercase() == normalized)
+        {
             keywords.push(keyword.to_owned());
         }
     }
@@ -3007,7 +3177,13 @@ pub fn agent_bot_profile_save(
         }
     }
     let id = match bot_id.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(id) if id.starts_with("bot-") && id.len() <= 48 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => id.to_owned(),
+        Some(id)
+            if id.starts_with("bot-")
+                && id.len() <= 48
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') =>
+        {
+            id.to_owned()
+        }
         Some(_) => return Err("Bot ID 格式无效".to_owned()),
         None => new_id("bot"),
     };
@@ -3028,20 +3204,23 @@ pub fn agent_bot_profile_save(
         if bot_id.is_some_and(|value| !value.trim().is_empty()) {
             return Err("要编辑的 Bot 不存在".to_owned());
         }
-        store.bots.insert(0, AgentBotProfile {
-            id,
-            name: name.to_owned(),
-            description: description.to_owned(),
-            instructions: instructions.to_owned(),
-            routing_keywords: keywords,
-            model: model.map(str::to_owned),
-            skill_id: skill_id.map(str::to_owned),
-            allowed_workflows: vec!["text".to_owned(), "image".to_owned(), "video".to_owned()],
-            allowed_dialogue_tools: None,
-            allowed_dsh_tools: Vec::new(),
-            enabled: true,
-            updated_at: now_secs(),
-        });
+        store.bots.insert(
+            0,
+            AgentBotProfile {
+                id,
+                name: name.to_owned(),
+                description: description.to_owned(),
+                instructions: instructions.to_owned(),
+                routing_keywords: keywords,
+                model: model.map(str::to_owned),
+                skill_id: skill_id.map(str::to_owned),
+                allowed_workflows: vec!["text".to_owned(), "image".to_owned(), "video".to_owned()],
+                allowed_dialogue_tools: None,
+                allowed_dsh_tools: Vec::new(),
+                enabled: true,
+                updated_at: now_secs(),
+            },
+        );
     }
     write_json_atomic(&path, &store)?;
     let total = store.bots.len();
@@ -3053,7 +3232,10 @@ pub fn agent_bot_set_enabled(root: &Path, bot_id: &str, enabled: bool) -> Result
     let _guard = store_mutex().lock().unwrap_or_else(|e| e.into_inner());
     let _file = crate::store_lock::FileLock::acquire(&path)?;
     let mut store: AgentOsStore = read_json_or(&path);
-    let bot = store.bots.iter_mut().find(|bot| bot.id == bot_id)
+    let bot = store
+        .bots
+        .iter_mut()
+        .find(|bot| bot.id == bot_id)
         .ok_or_else(|| "Bot 不存在".to_owned())?;
     bot.enabled = enabled;
     bot.updated_at = now_secs();
@@ -3193,7 +3375,10 @@ pub fn agent_bot_auto_route(root: &Path, prompt: &str) -> Option<AgentBotProfile
     agent_bot_auto_route_while_locked(root, prompt)
 }
 
-pub(crate) fn agent_bot_auto_route_while_locked(root: &Path, prompt: &str) -> Option<AgentBotProfile> {
+pub(crate) fn agent_bot_auto_route_while_locked(
+    root: &Path,
+    prompt: &str,
+) -> Option<AgentBotProfile> {
     let prompt = prompt.to_lowercase();
     if prompt.trim().is_empty() {
         return None;
@@ -3201,13 +3386,20 @@ pub(crate) fn agent_bot_auto_route_while_locked(root: &Path, prompt: &str) -> Op
     let path = agent_os_path(root);
     let _file = crate::store_lock::FileLock::acquire(&path).ok();
     let store: AgentOsStore = read_json_or(&path);
-    store.bots.into_iter()
+    store
+        .bots
+        .into_iter()
         .filter(|bot| bot.enabled && !bot.routing_keywords.is_empty())
         .filter_map(|bot| {
-            let matches = bot.routing_keywords.iter()
+            let matches = bot
+                .routing_keywords
+                .iter()
                 .filter(|keyword| prompt.contains(&keyword.to_lowercase()))
                 .collect::<Vec<_>>();
-            let score: usize = matches.iter().map(|keyword| 10 + keyword.chars().count().min(20)).sum();
+            let score: usize = matches
+                .iter()
+                .map(|keyword| 10 + keyword.chars().count().min(20))
+                .sum();
             (score > 0).then_some((score, bot))
         })
         .max_by(|(score_a, bot_a), (score_b, bot_b)| {
@@ -3307,16 +3499,24 @@ pub(crate) fn agent_bot_select_for_workflow_while_locked(
             .map(|bot| bot.name.as_str())
             .collect::<Vec<_>>()
             .join("、");
-        return Err(format!("BOT_HANDOFF_AMBIGUOUS::一条消息只能交给一个 Bot，请只保留一个目标：{names}"));
+        return Err(format!(
+            "BOT_HANDOFF_AMBIGUOUS::一条消息只能交给一个 Bot，请只保留一个目标：{names}"
+        ));
     }
 
     let selected = if let Some(bot) = mentioned.first().copied() {
         if !bot.enabled {
-            return Err(format!("BOT_UNAVAILABLE::Bot「{}」已停用，无法接手本轮", bot.name));
+            return Err(format!(
+                "BOT_UNAVAILABLE::Bot「{}」已停用，无法接手本轮",
+                bot.name
+            ));
         }
         Some(bot.clone())
     } else {
-        match preferred_agent_id.map(str::trim).filter(|id| !id.is_empty()) {
+        match preferred_agent_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
             Some("auto") => store
                 .bots
                 .iter()
@@ -3371,16 +3571,43 @@ pub fn agent_os_overview(root: &Path, runs_value: Option<&Value>) -> Value {
     let runs_count = runs_value
         .and_then(|v| v.get("total").and_then(|x| x.as_u64()))
         .or_else(|| {
-            runs_value
-                .and_then(|v| v.get("runs").and_then(|x| x.as_array()).map(|a| a.len() as u64))
+            runs_value.and_then(|v| {
+                v.get("runs")
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.len() as u64)
+            })
         })
         .unwrap_or(0);
 
     let definitions = [
-        ("decision-agent", "Decision Agent", "L2", "路由与模型策略决策", "MSN-0001"),
-        ("learning-agent", "Learning Agent", "L3", "DSH 技能与工具自愈", "DSH-TN-01"),
-        ("planner-agent", "Planner Agent", "L1", "Harness DAG 长程规划", "HARNESS-DAG"),
-        ("media-agent", "Media Studio Agent", "L2", "图像 / 分镜 / 视频管线", "MEDIA-8792"),
+        (
+            "decision-agent",
+            "Decision Agent",
+            "L2",
+            "路由与模型策略决策",
+            "MSN-0001",
+        ),
+        (
+            "learning-agent",
+            "Learning Agent",
+            "L3",
+            "DSH 技能与工具自愈",
+            "DSH-TN-01",
+        ),
+        (
+            "planner-agent",
+            "Planner Agent",
+            "L1",
+            "Harness DAG 长程规划",
+            "HARNESS-DAG",
+        ),
+        (
+            "media-agent",
+            "Media Studio Agent",
+            "L2",
+            "图像 / 分镜 / 视频管线",
+            "MEDIA-8792",
+        ),
     ];
 
     let agents: Vec<Value> = definitions
@@ -3422,7 +3649,12 @@ pub fn agent_os_overview(root: &Path, runs_value: Option<&Value>) -> Value {
     let pending_approvals: Vec<Value> = store
         .approvals
         .iter()
-        .filter(|a| a.get("status").and_then(|v| v.as_str()).unwrap_or("pending") == "pending")
+        .filter(|a| {
+            a.get("status")
+                .and_then(|v| v.as_str())
+                .unwrap_or("pending")
+                == "pending"
+        })
         .cloned()
         .collect();
 
@@ -3538,7 +3770,9 @@ pub fn agent_os_gate(
     let mut store: AgentOsStore = read_json_or(&path);
 
     if store.paused.contains(agent_id) {
-        return Err(format!("智能体「{agent_id}」已暂停接单，执行被拦截（可到 Agent OS 页恢复）"));
+        return Err(format!(
+            "智能体「{agent_id}」已暂停接单，执行被拦截（可到 Agent OS 页恢复）"
+        ));
     }
     let sup = supervision_of(&store, agent_id);
     let needs_approval = match sup {
@@ -3598,7 +3832,10 @@ pub fn agent_os_audit_disabled_tools(root: &Path, tool_names: &[String]) -> Resu
     }
     Err(format!(
         "本回合记录了已被禁用的 MCP 工具（{}），结果不予交付。",
-        hit.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("、")
+        hit.iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join("、")
     ))
 }
 
@@ -3619,7 +3856,9 @@ pub fn agent_os_set_supervision(
             if !valid {
                 return Err("不支持的监督级别".to_owned());
             }
-            store.supervision.insert(agent_id.to_owned(), sup.to_owned());
+            store
+                .supervision
+                .insert(agent_id.to_owned(), sup.to_owned());
         }
         if let Some(p) = paused {
             if p {
@@ -3638,7 +3877,8 @@ mod tests {
     use super::*;
 
     fn temp_root(tag: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("yz-saios-{tag}-{}", uuid::Uuid::new_v4().simple()));
+        let p =
+            std::env::temp_dir().join(format!("yz-saios-{tag}-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
@@ -3672,13 +3912,25 @@ mod tests {
         .unwrap();
         let other_id = other["items"][0]["id"].as_str().unwrap().to_owned();
 
-        assert_eq!(agent_bot_auto_route(&root, "把这个视频分镜规划一下").unwrap().id, specialist_id);
-        assert_eq!(agent_bot_auto_route(&root, "写一条文案").unwrap().id, other_id);
+        assert_eq!(
+            agent_bot_auto_route(&root, "把这个视频分镜规划一下")
+                .unwrap()
+                .id,
+            specialist_id
+        );
+        assert_eq!(
+            agent_bot_auto_route(&root, "写一条文案").unwrap().id,
+            other_id
+        );
         let listed = agent_bots_list(&root);
         assert_eq!(listed["total"].as_u64(), Some(2));
 
-        let created = dialogue_create_for_agent(&root, Some("分镜 Bot"), None, Some(&specialist_id)).unwrap();
-        let bound = created["threads"].as_array().unwrap().iter()
+        let created =
+            dialogue_create_for_agent(&root, Some("分镜 Bot"), None, Some(&specialist_id)).unwrap();
+        let bound = created["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
             .find(|thread| thread["id"] == created["createdId"])
             .unwrap();
         assert_eq!(bound["agentId"].as_str(), Some(specialist_id.as_str()));
@@ -3719,13 +3971,19 @@ mod tests {
             &["read".to_owned(), "read".to_owned(), "write".to_owned()],
         )
         .unwrap();
-        let bot = configured["items"].as_array().unwrap().iter()
+        let bot = configured["items"]
+            .as_array()
+            .unwrap()
+            .iter()
             .find(|item| item["id"] == bot_id)
             .unwrap();
         assert_eq!(bot["allowedDshTools"], serde_json::json!(["read", "write"]));
 
         let cleared = agent_bot_set_dsh_tools(&root, &bot_id, &[]).unwrap();
-        let bot = cleared["items"].as_array().unwrap().iter()
+        let bot = cleared["items"]
+            .as_array()
+            .unwrap()
+            .iter()
             .find(|item| item["id"] == bot_id)
             .unwrap();
         assert!(bot.get("allowedDshTools").is_none());
@@ -3801,9 +4059,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(books["books"][0]["chapters"][0]["words"].as_u64(), Some(4));
-        assert_eq!(books["books"][0]["chapters"][0]["volume"].as_str(), Some("第一卷"));
-        assert_eq!(books["books"][0]["worldRules"][0]["title"].as_str(), Some("跃迁限制"));
-        assert_eq!(books["books"][0]["styleMemory"][0].as_str(), Some("避免说教腔"));
+        assert_eq!(
+            books["books"][0]["chapters"][0]["volume"].as_str(),
+            Some("第一卷")
+        );
+        assert_eq!(
+            books["books"][0]["worldRules"][0]["title"].as_str(),
+            Some("跃迁限制")
+        );
+        assert_eq!(
+            books["books"][0]["styleMemory"][0].as_str(),
+            Some("避免说教腔")
+        );
 
         let chars = character_list(&root);
         assert!(!chars["items"].as_array().unwrap().is_empty());
@@ -3814,12 +4081,27 @@ mod tests {
         let music = music_list(&root);
         assert!(!music["tracks"].as_array().unwrap().is_empty());
 
-        let k_after = knowledge_add_doc(&root, "部署笔记", "运维", "测试正文内容", vec!["test".to_owned()]).unwrap();
+        let k_after = knowledge_add_doc(
+            &root,
+            "部署笔记",
+            "运维",
+            "测试正文内容",
+            vec!["test".to_owned()],
+        )
+        .unwrap();
         assert!(k_after["totalDocs"].as_u64().unwrap() >= 3);
         let md_dir = saios_dir(&root).join("knowledge");
         assert!(md_dir.join("部署笔记.md").is_file());
         let doc_id = k_after["docs"][0]["id"].as_str().unwrap().to_owned();
-        let k_updated = knowledge_update_doc(&root, &doc_id, "部署笔记 v2", "运维", "更新后正文内容", vec!["v2".to_owned()]).unwrap();
+        let k_updated = knowledge_update_doc(
+            &root,
+            &doc_id,
+            "部署笔记 v2",
+            "运维",
+            "更新后正文内容",
+            vec!["v2".to_owned()],
+        )
+        .unwrap();
         assert_eq!(k_updated["docs"][0]["title"].as_str(), Some("部署笔记 v2"));
         let expected_v2 = format!("{}.md", clean_filename("部署笔记 v2"));
         assert!(!md_dir.join("部署笔记.md").exists());
@@ -3831,7 +4113,10 @@ mod tests {
         assert!(ov["breakdown"]["docBytes"].as_u64().unwrap() > 0);
 
         let fresh_ov = temp_root("ov-seed");
-        assert_eq!(resources_overview(&fresh_ov)["breakdown"]["docsCount"].as_u64(), Some(2));
+        assert_eq!(
+            resources_overview(&fresh_ov)["breakdown"]["docsCount"].as_u64(),
+            Some(2)
+        );
         let _ = std::fs::remove_dir_all(&fresh_ov);
 
         let graph = knowledge_graph(&root);
@@ -3839,7 +4124,13 @@ mod tests {
 
         let tid = dlg["createdId"].as_str().unwrap().to_owned();
         let renamed = dialogue_rename(&root, &tid, "重构命名会话").unwrap();
-        assert!(renamed["threads"].as_array().unwrap().iter().any(|t| t["title"].as_str() == Some("重构命名会话")));
+        assert!(
+            renamed["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t["title"].as_str() == Some("重构命名会话"))
+        );
 
         let comic_id = comics["projects"][0]["id"].as_str().unwrap().to_owned();
         let _ = comic_save(
@@ -3859,7 +4150,8 @@ mod tests {
         let after_del_comic = comic_delete(&root, &comic_id).unwrap();
         assert!(!after_del_comic["projects"].as_array().unwrap().is_empty());
 
-        let apr = agent_os_submit_approval(&root, "planner-agent", "执行自动化流水线", "medium").unwrap();
+        let apr =
+            agent_os_submit_approval(&root, "planner-agent", "执行自动化流水线", "medium").unwrap();
         let pending = apr["pendingApprovals"].as_array().unwrap();
         assert_eq!(pending.len(), 1);
         let aid = pending[0]["id"].as_str().unwrap().to_owned();
@@ -3874,8 +4166,7 @@ mod tests {
     fn agent_os_gate_blocks_paused_and_consumes_approval_once() {
         let root = temp_root("gate");
         // Monitored（默认）：放行。
-        agent_os_gate(&root, "planner-agent", "engine_start", true)
-            .expect("Monitored 默认应放行");
+        agent_os_gate(&root, "planner-agent", "engine_start", true).expect("Monitored 默认应放行");
 
         // 暂停：任何执行被拒。
         agent_os_set_supervision(&root, "planner-agent", None, Some(true)).unwrap();
@@ -3894,8 +4185,7 @@ mod tests {
             .unwrap()
             .to_owned();
         agent_os_resolve_approval(&root, &aid, true).unwrap();
-        agent_os_gate(&root, "planner-agent", "engine_start", true)
-            .expect("批准后应放行");
+        agent_os_gate(&root, "planner-agent", "engine_start", true).expect("批准后应放行");
         let err = agent_os_gate(&root, "planner-agent", "engine_start", true).unwrap_err();
         assert!(err.contains("审批单"), "审批单只能用一次：{err}");
 
@@ -3919,8 +4209,9 @@ mod tests {
         let _ = crate::dsh_bridge::toggle_mcp_tool(&root, "computer", false);
         let ok = agent_os_audit_disabled_tools(&root, &["write_text".to_owned()]);
         assert!(ok.is_ok(), "未禁用工具应放行");
-        let err = agent_os_audit_disabled_tools(&root, &["computer".to_owned(), "read_text".to_owned()])
-            .unwrap_err();
+        let err =
+            agent_os_audit_disabled_tools(&root, &["computer".to_owned(), "read_text".to_owned()])
+                .unwrap_err();
         assert!(err.contains("computer"), "应点名被禁工具：{err}");
         assert!(
             err.contains("不予交付") || err.contains("Unsupported"),
@@ -3932,7 +4223,8 @@ mod tests {
     #[test]
     fn resource_delete_refuses_paths_outside_data_root() {
         let root = temp_root("res-sec");
-        let outside = std::env::temp_dir().join(format!("outside-{}.txt", uuid::Uuid::new_v4().simple()));
+        let outside =
+            std::env::temp_dir().join(format!("outside-{}.txt", uuid::Uuid::new_v4().simple()));
         std::fs::write(&outside, b"keep-me").unwrap();
         let err = resources_delete_item(&root, &outside.display().to_string()).unwrap_err();
         assert!(err.contains("只能删除"));
@@ -3979,9 +4271,9 @@ mod tests {
             .to_owned();
         let docs_after = knowledge_list(&root)["docs"].as_array().unwrap().clone();
         assert!(
-            !docs_after.iter().any(|d| clean_filename(
-                d["title"].as_str().unwrap_or("")
-            ) == stem),
+            !docs_after
+                .iter()
+                .any(|d| clean_filename(d["title"].as_str().unwrap_or("")) == stem),
             "知识库记录应随 md 删除同步清理"
         );
         let ov2 = resources_overview(&root);
@@ -4083,7 +4375,11 @@ mod tests {
                 words: 0,
                 updated_at: 0,
                 volume: format!("第 {} 卷", (i - 1) / 25 + 1),
-                status: if i <= 80 { "canon".to_owned() } else { "draft".to_owned() },
+                status: if i <= 80 {
+                    "canon".to_owned()
+                } else {
+                    "draft".to_owned()
+                },
                 pov: "林澈".to_owned(),
                 summary: format!("第{i}章摘要"),
                 scene_beats: vec![format!("节拍{i}-A"), format!("节拍{i}-B")],
@@ -4096,10 +4392,22 @@ mod tests {
                 id: format!("cs_{i}"),
                 name: format!("角色{i}"),
                 role: "核心角色".to_owned(),
-                current_state: if i == 22 { "待确认状态".to_owned() } else { format!("状态{i}") },
+                current_state: if i == 22 {
+                    "待确认状态".to_owned()
+                } else {
+                    format!("状态{i}")
+                },
                 knowledge_boundary: format!("第15章前不知秘密{i}"),
-                canon_status: if i == 22 { "pending".to_owned() } else { "confirmed".to_owned() },
-                confidence: if i == 22 { "inferred".to_owned() } else { "fact".to_owned() },
+                canon_status: if i == 22 {
+                    "pending".to_owned()
+                } else {
+                    "confirmed".to_owned()
+                },
+                confidence: if i == 22 {
+                    "inferred".to_owned()
+                } else {
+                    "fact".to_owned()
+                },
                 source_chapter: "第 1 章 试炼与伏笔".to_owned(),
                 version: 1,
                 state_timeline: vec![NovelCharacterTimeSlice {
@@ -4120,7 +4428,11 @@ mod tests {
                 setup_chapter: format!("第 {i} 章"),
                 status: "planted".to_owned(),
                 note: "待回收".to_owned(),
-                canon_status: if i == 52 { "deprecated".to_owned() } else { "confirmed".to_owned() },
+                canon_status: if i == 52 {
+                    "deprecated".to_owned()
+                } else {
+                    "confirmed".to_owned()
+                },
                 confidence: "fact".to_owned(),
                 version: 1,
                 ..Default::default()
@@ -4172,12 +4484,18 @@ mod tests {
         )
         .unwrap();
 
-        let loaded = saved["books"].as_array().unwrap().iter().find(|b| b["id"] == "stress_book").unwrap();
+        let loaded = saved["books"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["id"] == "stress_book")
+            .unwrap();
         assert_eq!(loaded["chapters"].as_array().unwrap().len(), 100);
         assert_eq!(loaded["characterStates"].as_array().unwrap().len(), 22);
         assert_eq!(loaded["foreshadows"].as_array().unwrap().len(), 52);
 
-        let (ctx, sources) = build_novel_canon_context(&root, Some("stress_book"), "第 50 章 试炼与伏笔");
+        let (ctx, sources) =
+            build_novel_canon_context(&root, Some("stress_book"), "第 50 章 试炼与伏笔");
         assert!(ctx.contains("已确认铁律"));
         assert!(!ctx.contains("待确认猜测规则"));
         assert!(!ctx.contains("待确认状态"));
@@ -4323,7 +4641,8 @@ mod tests {
 
     #[test]
     fn scene_aware_canon_recalls_character_14_in_15_character_novel() {
-        let root = std::env::temp_dir().join(format!("yuncai_canon_recall_{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("yuncai_canon_recall_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
 
         let mut chars = Vec::new();
@@ -4375,7 +4694,9 @@ mod tests {
             "第 14 号角色墨长青在本章出场，必须优先召回不能被前 10 人截断：\n{ctx}"
         );
         assert!(
-            sources.iter().any(|s| s.contains("出场人物（精准命中）：墨长青")),
+            sources
+                .iter()
+                .any(|s| s.contains("出场人物（精准命中）：墨长青")),
             "来源溯源应标明精准命中：{sources:?}"
         );
 
@@ -4383,7 +4704,8 @@ mod tests {
     }
 
     #[test]
-    fn video_project_save_returns_exact_saved_id_monotonic_revision_and_keeps_duplicate_titles_isolated() {
+    fn video_project_save_returns_exact_saved_id_monotonic_revision_and_keeps_duplicate_titles_isolated()
+     {
         let root = std::env::temp_dir().join(format!("yuncai_vidp_save_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
 
@@ -4424,8 +4746,14 @@ mod tests {
         let res_a2 = video_project_save(&root, update_a).unwrap();
         assert_eq!(res_a2["savedId"].as_str(), Some(id_a.as_str()));
         assert_eq!(res_a2["savedRevision"].as_u64(), Some(2));
-        assert_eq!(res_a2["project"]["sourceProjectId"].as_str(), Some("proj-a"));
-        assert_eq!(res_a2["project"]["sourceWorkKey"].as_str(), Some("novel:n1"));
+        assert_eq!(
+            res_a2["project"]["sourceProjectId"].as_str(),
+            Some("proj-a")
+        );
+        assert_eq!(
+            res_a2["project"]["sourceWorkKey"].as_str(),
+            Some("novel:n1")
+        );
         assert_eq!(res_a2["project"]["sourceHash"].as_str(), Some("hash-a"));
 
         let listed = video_project_list(&root);
@@ -4443,7 +4771,10 @@ mod tests {
         assert_eq!(saved_rt["ok"].as_bool(), Some(true));
         let loaded_rt = daily_roundtable_load(&root);
         assert_eq!(loaded_rt["exists"].as_bool(), Some(true));
-        assert_eq!(loaded_rt["state"]["activeThreadId"].as_str(), Some("rt-test-1"));
+        assert_eq!(
+            loaded_rt["state"]["activeThreadId"].as_str(),
+            Some("rt-test-1")
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::video_tools::ffmpeg_path;
 
@@ -103,7 +103,12 @@ fn equal_split(duration: f64, step: f64) -> Vec<(f64, f64)> {
     let count = ((duration / step).ceil() as usize).max(1).min(MAX_SHOTS);
     let width = duration / count as f64;
     (0..count)
-        .map(|index| (index as f64 * width, ((index + 1) as f64 * width).min(duration)))
+        .map(|index| {
+            (
+                index as f64 * width,
+                ((index + 1) as f64 * width).min(duration),
+            )
+        })
         .collect()
 }
 
@@ -181,8 +186,16 @@ pub(crate) fn grab_frame(ffmpeg: &Path, video: &Path, at: f64, target: &Path) ->
 
 fn timecode(seconds: f64, fps: f64) -> String {
     let total = (seconds.max(0.0) * fps).round() as u64;
-    let frames = if fps > 0.0 { total % fps.round() as u64 } else { 0 };
-    let seconds_total = if fps > 0.0 { total / fps.round() as u64 } else { 0 };
+    let frames = if fps > 0.0 {
+        total % fps.round() as u64
+    } else {
+        0
+    };
+    let seconds_total = if fps > 0.0 {
+        total / fps.round() as u64
+    } else {
+        0
+    };
     format!(
         "{:02}:{:02}:{:02}:{:02}",
         seconds_total / 3600,
@@ -399,13 +412,19 @@ mod tests {
         let Ok(path) = std::env::var("YC_LAPIAN_TEST_VIDEO") else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("yc-lapian-real-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yc-lapian-real-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let data = analyze(std::path::Path::new(&path), &dir, None).unwrap();
         let shots = data["shots"].as_array().unwrap();
         let frames: usize = shots
             .iter()
-            .map(|shot| shot["thumbs"].as_array().map(|list| list.len()).unwrap_or(0))
+            .map(|shot| {
+                shot["thumbs"]
+                    .as_array()
+                    .map(|list| list.len())
+                    .unwrap_or(0)
+            })
             .sum();
         eprintln!(
             "真实视频：{} 镜 / {} 张帧图 / 总长 {:.1}s / fps {}",
@@ -422,11 +441,17 @@ mod tests {
         for shot in shots {
             let start = shot["in"].as_f64().unwrap();
             let end = shot["out"].as_f64().unwrap();
-            assert!((start - cursor).abs() < 0.05, "镜区间要首尾相接：{start} vs {cursor}");
+            assert!(
+                (start - cursor).abs() < 0.05,
+                "镜区间要首尾相接：{start} vs {cursor}"
+            );
             assert!(end > start && end <= duration + 0.05, "出点越界：{end}");
             cursor = end;
         }
-        assert!((cursor - duration).abs() < 0.5, "最后一镜要落到片尾：{cursor} vs {duration}");
+        assert!(
+            (cursor - duration).abs() < 0.5,
+            "最后一镜要落到片尾：{cursor} vs {duration}"
+        );
         // 真实链验证（docs/LAPIAN.md）：把分析结果写盘，配 YC_LAPIAN_KEEP=1 时保留目录，
         // 供 node 侧用**真实前端代码**（src/lib/lapian/import.ts 的 parseSrt/applySrt）
         // 在这份真实数据上验证「SRT 台词按字幕中点落镜」。
@@ -435,7 +460,9 @@ mod tests {
             serde_json::to_string_pretty(&data).unwrap(),
         )
         .unwrap();
-        let keep = std::env::var("YC_LAPIAN_KEEP").map(|value| !value.is_empty()).unwrap_or(false);
+        let keep = std::env::var("YC_LAPIAN_KEEP")
+            .map(|value| !value.is_empty())
+            .unwrap_or(false);
         if keep {
             eprintln!("拉片分析数据目录（已保留）：{}", dir.display());
         } else {

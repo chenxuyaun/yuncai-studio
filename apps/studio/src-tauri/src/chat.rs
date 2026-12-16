@@ -26,8 +26,9 @@ pub struct ChatReply {
 }
 
 pub fn resolve_config(root: &std::path::Path) -> Result<ChatConfig, String> {
-    let (label, base_url, model, key) = crate::models::chat_service(root)
-        .ok_or_else(|| "模型中心还没有可用的对话服务：请添加类型为「对话」的服务并填写密钥".to_owned())?;
+    let (label, base_url, model, key) = crate::models::chat_service(root).ok_or_else(|| {
+        "模型中心还没有可用的对话服务：请添加类型为「对话」的服务并填写密钥".to_owned()
+    })?;
     yz_kernel::validate_credential_url(&base_url, false)?;
     Ok(ChatConfig {
         label,
@@ -68,10 +69,7 @@ fn post_chat_completion(
         "max_tokens": max_tokens,
     });
 
-    let url = format!(
-        "{}/chat/completions",
-        config.base_url.trim_end_matches('/')
-    );
+    let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
     let mut request = ureq::post(&url)
         .set("Content-Type", "application/json")
         .timeout(std::time::Duration::from_secs(60));
@@ -84,8 +82,8 @@ fn post_chat_completion(
     let raw = response
         .into_string()
         .map_err(|error| format!("读取对话响应失败：{error}"))?;
-    let value: serde_json::Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("对话响应不是 JSON：{error}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|error| format!("对话响应不是 JSON：{error}"))?;
     let text = value
         .pointer("/choices/0/message/content")
         .and_then(|item| item.as_str())
@@ -373,7 +371,8 @@ mod tests {
                     break;
                 }
                 buffer.extend_from_slice(&chunk[..read]);
-                if let Some(header_end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
+                if let Some(header_end) = buffer.windows(4).position(|window| window == b"\r\n\r\n")
+                {
                     let head = String::from_utf8_lossy(&buffer[..header_end]).to_ascii_lowercase();
                     let length = head
                         .lines()
@@ -455,7 +454,10 @@ mod tests {
         );
         let error = complete_blocking(&config(&url), None, "你好").expect_err("401 应当失败");
         assert!(error.contains("HTTP 401"), "{error}");
-        assert!(error.contains("Invalid API key"), "必须带服务端原因：{error}");
+        assert!(
+            error.contains("Invalid API key"),
+            "必须带服务端原因：{error}"
+        );
 
         let url2 = fake_error_server("500 Internal Server Error", "");
         let error2 = complete_blocking(&config(&url2), None, "你好").expect_err("500 应当失败");
@@ -464,7 +466,8 @@ mod tests {
 
     #[test]
     fn complete_posts_messages_and_reads_reply() {
-        let body = r#"{"choices":[{"message":{"content":"  {\"kind\":\"creative-short\"}  "}}]}"#.to_owned();
+        let body = r#"{"choices":[{"message":{"content":"  {\"kind\":\"creative-short\"}  "}}]}"#
+            .to_owned();
         let (url, received) = fake_server(body);
         let text = complete_blocking(&config(&url), Some("你是解析器"), "做 15 秒短片")
             .expect("应返回内容");
@@ -472,7 +475,10 @@ mod tests {
         let request = received.recv().expect("应收到请求");
         let as_text = String::from_utf8_lossy(&request).to_ascii_lowercase();
         assert!(as_text.starts_with("post /chat/completions"), "{as_text}");
-        assert!(as_text.contains("authorization: bearer sk-chat"), "应带 Bearer");
+        assert!(
+            as_text.contains("authorization: bearer sk-chat"),
+            "应带 Bearer"
+        );
         assert!(as_text.contains("\"role\":\"system\""), "应带 system 消息");
         assert!(as_text.contains("做 15 秒短片"), "应带用户输入");
     }
@@ -480,13 +486,18 @@ mod tests {
     #[test]
     fn empty_prompt_and_empty_reply_are_rejected() {
         let cfg = config("http://127.0.0.1:9");
-        assert!(complete_blocking(&cfg, None, "  ")
-            .unwrap_err()
-            .contains("没有要问的内容"));
-        let (url, _received) = fake_server(r#"{"choices":[{"message":{"content":"   "}}]}"#.to_owned());
-        assert!(complete_blocking(&config(&url), None, "你好")
-            .unwrap_err()
-            .contains("没有返回内容"));
+        assert!(
+            complete_blocking(&cfg, None, "  ")
+                .unwrap_err()
+                .contains("没有要问的内容")
+        );
+        let (url, _received) =
+            fake_server(r#"{"choices":[{"message":{"content":"   "}}]}"#.to_owned());
+        assert!(
+            complete_blocking(&config(&url), None, "你好")
+                .unwrap_err()
+                .contains("没有返回内容")
+        );
     }
 
     #[test]
@@ -498,10 +509,8 @@ mod tests {
 
     #[test]
     fn missing_chat_service_is_honest() {
-        let root = std::env::temp_dir().join(format!(
-            "yuncai-chat-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("yuncai-chat-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&root).expect("temp root");
         let error = match resolve_config(&root) {
             Err(error) => error,
@@ -513,7 +522,8 @@ mod tests {
 
     #[test]
     fn multimodal_completion_sends_image_url_and_parses_critique() {
-        let img = std::env::temp_dir().join(format!("yuncai-vlm-{}.png", uuid::Uuid::new_v4().simple()));
+        let img =
+            std::env::temp_dir().join(format!("yuncai-vlm-{}.png", uuid::Uuid::new_v4().simple()));
         std::fs::write(&img, b"\x89PNG\r\n\x1a\nfake").expect("write png");
 
         let reply_json = r#"```json
@@ -543,7 +553,13 @@ mod tests {
         assert!(!critique.passed);
         assert_eq!(critique.score, 62);
         assert_eq!(critique.issues, vec!["标题文字模糊"]);
-        assert!(critique.fix_prompt.as_deref().unwrap_or("").contains("清晰锐利"));
+        assert!(
+            critique
+                .fix_prompt
+                .as_deref()
+                .unwrap_or("")
+                .contains("清晰锐利")
+        );
     }
 
     #[test]
@@ -553,4 +569,3 @@ mod tests {
         assert_eq!(brief.layout_notes.as_deref(), Some("这是纯文本建议"));
     }
 }
-

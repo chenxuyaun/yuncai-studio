@@ -66,8 +66,7 @@ pub(super) fn save_novel_revision(
     }
     if canon_version(&book) != canon_hash {
         return Err(
-            "版本冲突：已确认正史在确认前发生变化，已拦截写入。请重新审校生成预览。"
-                .to_owned(),
+            "版本冲突：已确认正史在确认前发生变化，已拦截写入。请重新审校生成预览。".to_owned(),
         );
     }
     // 幂等：同一 revision id 已存在且内容一致 → 视为已保存。
@@ -96,9 +95,7 @@ pub(super) fn save_novel_revision(
                 delivery_status: "artifact_verified".to_owned(),
             });
         }
-        return Err(
-            "结果 ID 已被另一份修订稿占用，已拦截覆盖。请重新审校生成预览。".to_owned(),
-        );
+        return Err("结果 ID 已被另一份修订稿占用，已拦截覆盖。请重新审校生成预览。".to_owned());
     }
     let original_chapter_content = book.chapters[chapter_pos].content.clone();
     book.chapters[chapter_pos].revisions.push(NovelRevision {
@@ -130,9 +127,7 @@ pub(super) fn save_novel_revision(
         .find(|r| r.id == revision_id)
         .ok_or_else(|| "保存后无法从版本记录重新读到修订稿".to_owned())?;
     if reread_rev.content != content || reread_rev.label != label {
-        return Err(
-            "保存后重读的修订稿与已确认预览不一致，已停止并保留现场以便对账".to_owned(),
-        );
+        return Err("保存后重读的修订稿与已确认预览不一致，已停止并保留现场以便对账".to_owned());
     }
     if reread_chapter.content != original_chapter_content {
         return Err("保存后章节正文与确认前不一致，已停止并保留现场以便对账".to_owned());
@@ -218,9 +213,7 @@ pub(super) fn continue_novel_chapter(
         .ok_or_else(|| "目标章节已不存在，已拦截写入".to_owned())?;
     let old_content = book.chapters[pos].content.clone();
     if short_content_hash(&[&old_content]) != base_hash {
-        return Err(
-            "版本冲突：章节正文在确认前被修改，已拦截写入。请重新生成预览。".to_owned(),
-        );
+        return Err("版本冲突：章节正文在确认前被修改，已拦截写入。请重新生成预览。".to_owned());
     }
     if canon_version(&book) != canon_hash {
         return Err(
@@ -372,9 +365,7 @@ pub(super) fn rewrite_novel_selection(
         return Err("版本冲突：章节正文在确认前被修改，已拦截写入。请重新预览。".to_owned());
     }
     if canon_version(&book) != canon_hash {
-        return Err(
-            "版本冲突：已确认正史在确认前发生变化，已拦截写入。请重新预览。".to_owned(),
-        );
+        return Err("版本冲突：已确认正史在确认前发生变化，已拦截写入。请重新预览。".to_owned());
     }
     let paragraphs: Vec<String> = old_content.split("\n\n").map(str::to_owned).collect();
     let target = paragraphs.get(paragraph_index).ok_or_else(|| {
@@ -631,8 +622,7 @@ pub(super) fn create_novel_chapter_draft(
         ..Default::default()
     });
     novel_save(root, book)?;
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
+    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,

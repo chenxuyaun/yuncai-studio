@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use harness_rs::core::{Engine, EventSink};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// 前端事件名：所有引擎事件都走这一条通道，payload 里带 kind 与 dir。
@@ -76,7 +76,10 @@ pub fn engine_dir_of(app: &AppHandle) -> Option<PathBuf> {
         return Some(dir);
     }
     // 开发期：exe 在 target/{debug,release}，往上找仓库根的 engine/harness
-    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
+    if let Some(exe_dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+    {
         let mut current = exe_dir.parent();
         for _ in 0..4 {
             let Some(dir) = current else { break };
@@ -132,7 +135,10 @@ fn pick_harness_exe(exe_dir: Option<&Path>) -> Option<PathBuf> {
     let exe_dir = exe_dir?;
     for candidate in [
         exe_dir.join("harness-rs.exe"),
-        exe_dir.join("engine").join("harness").join("harness-rs.exe"),
+        exe_dir
+            .join("engine")
+            .join("harness")
+            .join("harness-rs.exe"),
         exe_dir
             .join("resources")
             .join("engine")
@@ -243,11 +249,7 @@ pub fn engine_tools_audit(
     label: Option<String>,
     limit: Option<usize>,
 ) -> Value {
-    engine(&state).tools_audit(
-        dir.as_deref(),
-        label.as_deref(),
-        limit.unwrap_or(200),
-    )
+    engine(&state).tools_audit(dir.as_deref(), label.as_deref(), limit.unwrap_or(200))
 }
 
 #[tauri::command]
@@ -442,12 +444,19 @@ pub fn standalone_engine() -> Result<Arc<Engine>, String> {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()));
-    let exe = pick_harness_exe(exe_dir.as_deref()).unwrap_or_else(|| PathBuf::from("harness-rs.exe"));
+    let exe =
+        pick_harness_exe(exe_dir.as_deref()).unwrap_or_else(|| PathBuf::from("harness-rs.exe"));
     let engine_dir = crate::dsh_bridge::workspace_root()
         .map(|w| w.join("engine").join("harness"))
         .filter(|d| d.is_dir());
-    let templates_dir = engine_dir.as_ref().map(|d| d.join("templates")).filter(|d| d.is_dir());
-    let benchmarks_dir = engine_dir.as_ref().map(|d| d.join("benchmarks")).filter(|d| d.is_dir());
+    let templates_dir = engine_dir
+        .as_ref()
+        .map(|d| d.join("templates"))
+        .filter(|d| d.is_dir());
+    let benchmarks_dir = engine_dir
+        .as_ref()
+        .map(|d| d.join("benchmarks"))
+        .filter(|d| d.is_dir());
     Ok(Engine::new(runs_root, exe, templates_dir, benchmarks_dir))
 }
 
@@ -507,7 +516,10 @@ mod tests {
         touch(&exe_dir.join("yuncai-studio.exe"));
         touch(&root.join("target").join("release").join("harness-rs.exe"));
         let found = pick_harness_exe(Some(&exe_dir)).expect("应往上找到仓库 target");
-        assert_eq!(found, root.join("target").join("release").join("harness-rs.exe"));
+        assert_eq!(
+            found,
+            root.join("target").join("release").join("harness-rs.exe")
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

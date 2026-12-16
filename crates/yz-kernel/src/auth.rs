@@ -127,9 +127,7 @@ pub fn verify_token(base_url: &str, token: &str) -> Result<AuthSession, AuthErro
             return Err(AuthError::Message(map_error(code, &body)));
         }
         Err(ureq::Error::Transport(transport)) => {
-            return Err(AuthError::Message(format!(
-                "连不上云章服务：{transport}"
-            )));
+            return Err(AuthError::Message(format!("连不上云章服务：{transport}")));
         }
     };
     let value: serde_json::Value = response
@@ -207,15 +205,13 @@ fn map_error(code: u16, body: &str) -> String {
     let server_message = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|value| {
-            value
-                .get("error")
-                .and_then(|error| {
-                    // 两种形状都出现过：{"error":"文案"} 和 {"error":{"message":"文案"}}
-                    error
-                        .as_str()
-                        .map(str::to_owned)
-                        .or_else(|| error.get("message")?.as_str().map(str::to_owned))
-                })
+            value.get("error").and_then(|error| {
+                // 两种形状都出现过：{"error":"文案"} 和 {"error":{"message":"文案"}}
+                error
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| error.get("message")?.as_str().map(str::to_owned))
+            })
         })
         .filter(|message| !message.trim().is_empty());
     match code {
@@ -543,7 +539,8 @@ mod tests {
                     }
                 }
                 let start = body_start.unwrap_or(buf.len());
-                let head_part = String::from_utf8_lossy(&buf[..start.saturating_sub(4)]).to_string();
+                let head_part =
+                    String::from_utf8_lossy(&buf[..start.saturating_sub(4)]).to_string();
                 let payload = String::from_utf8_lossy(&buf[start.min(buf.len())..]).to_string();
                 let path = head_part
                     .lines()
@@ -607,10 +604,8 @@ mod tests {
 
     #[test]
     fn duplicate_email_surfaces_server_message() {
-        let (base, _) = spawn_auth_server(
-            409,
-            r#"{"error":"这个邮箱已经注册过了，直接登录就好。"}"#,
-        );
+        let (base, _) =
+            spawn_auth_server(409, r#"{"error":"这个邮箱已经注册过了，直接登录就好。"}"#);
         let error = authenticate(&base, AuthMode::Register, "me@example.com", "password8")
             .expect_err("应当失败");
         assert!(error.contains("已经注册"), "{error}");

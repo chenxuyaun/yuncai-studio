@@ -7,12 +7,24 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_character_to_comic(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, run_id, bound_pid, bound_wk, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_character_to_comic(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        run_id,
+        bound_pid,
+        bound_wk,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.clone().unwrap_or_default();
     let wk = bound_wk.clone().unwrap_or_default();
     let card_id = wk.strip_prefix("character:").unwrap_or("").to_owned();
@@ -93,12 +105,25 @@ pub(super) fn on_character_to_comic(
 }
 
 #[inline(never)]
-pub(super) fn on_novel_to_comic(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { root, thread_id, user_text, run_id, bound_pid, bound_wk, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_novel_to_comic(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        root,
+        thread_id,
+        user_text,
+        run_id,
+        bound_pid,
+        bound_wk,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.clone().unwrap_or_default();
     let wk = bound_wk.clone().unwrap_or_default();
     let books = novel_list(root);
@@ -106,10 +131,10 @@ pub(super) fn on_novel_to_comic(
         .get("books")
         .and_then(|v| v.as_array())
         .and_then(|arr| {
-        arr.iter()
-            .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
-            .find(|b| format!("novel:{}", b.id) == wk)
-    });
+            arr.iter()
+                .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
+                .find(|b| format!("novel:{}", b.id) == wk)
+        });
     let chapter = book.as_ref().and_then(|b| pick_novel_chapter(b, user_text));
     if book.is_none() || chapter.is_none() {
         *delivery_status = "reply_only".to_owned();
@@ -164,10 +189,7 @@ pub(super) fn on_novel_to_comic(
                 work_key: wk.clone(),
                 args_digest: canonical_digest(&args_payload),
                 args_payload,
-                target_summary: format!(
-                    "从《{}》{} 生成漫画草稿",
-                    book.title, chapter.title
-                ),
+                target_summary: format!("从《{}》{} 生成漫画草稿", book.title, chapter.title),
                 diff_preview: format!(
                     "+ 新建漫画工程《{title}》\n来源：{} / {}（版本 {}）\n按章节段落生成可编辑分格草稿，不改动小说原文",
                     book.title,
@@ -186,15 +208,9 @@ pub(super) fn on_novel_to_comic(
             *delivery_status = "awaiting_approval".to_owned();
             *plan = Some(DialoguePlan {
                 intent: "novel_to_comic".to_owned(),
-                summary: format!(
-                    "等待确认从《{}》{} 生成漫画草稿",
-                    book.title, chapter.title
-                ),
+                summary: format!("等待确认从《{}》{} 生成漫画草稿", book.title, chapter.title),
                 context_refs: vec![wk.clone()],
-                estimated_impact: format!(
-                    "新建漫画工程，保留来源 {} / {}",
-                    book.id, chapter.id
-                ),
+                estimated_impact: format!("新建漫画工程，保留来源 {} / {}", book.id, chapter.id),
                 steps: vec![
                     DialoguePlanStep {
                         step_id: "step-1".to_owned(),

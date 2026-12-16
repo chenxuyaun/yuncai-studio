@@ -131,11 +131,20 @@ mod tests {
         std::fs::write(ws.join("new.txt"), "created").unwrap();
 
         let rec = restore(&ws, &snap, &disc);
-        assert_eq!(std::fs::read_to_string(ws.join("keep.txt")).unwrap(), "original");
-        assert_eq!(std::fs::read_to_string(ws.join("edit.txt")).unwrap(), "before");
+        assert_eq!(
+            std::fs::read_to_string(ws.join("keep.txt")).unwrap(),
+            "original"
+        );
+        assert_eq!(
+            std::fs::read_to_string(ws.join("edit.txt")).unwrap(),
+            "before"
+        );
         assert!(!ws.join("new.txt").exists(), "新建的文件要离开工作区");
-        assert_eq!(std::fs::read_to_string(disc.join("new.txt")).unwrap(), "created",
-                   "是挪走，不是删除");
+        assert_eq!(
+            std::fs::read_to_string(disc.join("new.txt")).unwrap(),
+            "created",
+            "是挪走，不是删除"
+        );
         assert_eq!(rec.restored, 2);
         assert_eq!(rec.archived, 1);
         let _ = std::fs::remove_dir_all(&base);

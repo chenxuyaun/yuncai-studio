@@ -7,12 +7,24 @@
 use super::*;
 
 #[inline(never)]
-pub(super) fn on_character_create(
-    cx: SendCtx<'_>,
-    st: &mut TurnState,
-) -> Result<(), String> {
-    let SendCtx { thread_id, user_text, run_id, bound_pid, llm_plan_opt, .. } = cx;
-    let TurnState { checkpoints, plan, pending_ticket, delivery_status, reply_text, next_actions, .. } = st;
+pub(super) fn on_character_create(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(), String> {
+    let SendCtx {
+        thread_id,
+        user_text,
+        run_id,
+        bound_pid,
+        llm_plan_opt,
+        ..
+    } = cx;
+    let TurnState {
+        checkpoints,
+        plan,
+        pending_ticket,
+        delivery_status,
+        reply_text,
+        next_actions,
+        ..
+    } = st;
     let pid = bound_pid.clone().unwrap_or_default();
     let name = llm_plan_opt
         .as_ref()

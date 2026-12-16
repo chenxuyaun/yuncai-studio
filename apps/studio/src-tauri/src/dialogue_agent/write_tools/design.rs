@@ -159,8 +159,7 @@ pub(super) fn add_design_shape_node(
         }
     }
     collect_shape_assets(&value, &mut asset_ids);
-    let doc_json =
-        serde_json::to_string(&value).map_err(|e| format!("序列化设计工程失败：{e}"))?;
+    let doc_json = serde_json::to_string(&value).map_err(|e| format!("序列化设计工程失败：{e}"))?;
     design_db::save_document(
         root,
         &doc_id,
@@ -173,8 +172,8 @@ pub(super) fn add_design_shape_node(
     let _ = design_db::create_snapshot(root, &doc_id, "对话添加形状", &doc_json);
     let reread = design_db::load_document(root, &doc_id)?
         .ok_or_else(|| "保存后无法重新读到设计工程".to_owned())?;
-    let reread_value: Value = serde_json::from_str(&reread.doc_json)
-        .map_err(|e| format!("重读设计工程失败：{e}"))?;
+    let reread_value: Value =
+        serde_json::from_str(&reread.doc_json).map_err(|e| format!("重读设计工程失败：{e}"))?;
     let found = reread_value
         .get("children")
         .and_then(|v| v.as_array())
@@ -352,8 +351,7 @@ pub(super) fn add_design_text_node(
         }
     }
     collect(&value, &mut asset_ids);
-    let doc_json =
-        serde_json::to_string(&value).map_err(|e| format!("序列化设计工程失败：{e}"))?;
+    let doc_json = serde_json::to_string(&value).map_err(|e| format!("序列化设计工程失败：{e}"))?;
     design_db::save_document(
         root,
         &doc_id,
@@ -366,8 +364,8 @@ pub(super) fn add_design_text_node(
     let _ = design_db::create_snapshot(root, &doc_id, "对话添加文字", &doc_json);
     let reread = design_db::load_document(root, &doc_id)?
         .ok_or_else(|| "保存后无法重新读到设计工程".to_owned())?;
-    let reread_value: Value = serde_json::from_str(&reread.doc_json)
-        .map_err(|e| format!("重读设计工程失败：{e}"))?;
+    let reread_value: Value =
+        serde_json::from_str(&reread.doc_json).map_err(|e| format!("重读设计工程失败：{e}"))?;
     let found = reread_value
         .get("children")
         .and_then(|v| v.as_array())
@@ -411,8 +409,7 @@ pub(super) fn apply_design_image_result(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state =
-        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
+    let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
     let get_str = |key: &str| -> Result<String, String> {
         ticket
             .args_payload
@@ -486,9 +483,7 @@ pub(super) fn apply_design_image_result(
         })
         .collect();
     if json_object_hash(&children[pos]) != layer_hash {
-        return Err(
-            "版本冲突：目标图层在确认后又被修改，已拦截回填。请重新预览。".to_owned(),
-        );
+        return Err("版本冲突：目标图层在确认后又被修改，已拦截回填。请重新预览。".to_owned());
     }
     let asset = design_db::import_asset_file(root, &result_path)?;
     if let Some(obj) = children[pos].as_object_mut() {
@@ -507,8 +502,7 @@ pub(super) fn apply_design_image_result(
     }
     let mut asset_ids = Vec::new();
     collect_asset_ids_from_value(&value, &mut asset_ids);
-    let doc_json =
-        serde_json::to_string(&value).map_err(|e| format!("序列化设计工程失败：{e}"))?;
+    let doc_json = serde_json::to_string(&value).map_err(|e| format!("序列化设计工程失败：{e}"))?;
     design_db::save_document(
         root,
         &doc_id,
@@ -521,8 +515,8 @@ pub(super) fn apply_design_image_result(
     let _ = design_db::create_snapshot(root, &doc_id, "对话回填重绘", &doc_json);
     let reread = design_db::load_document(root, &doc_id)?
         .ok_or_else(|| "回填后无法重新读到设计工程".to_owned())?;
-    let reread_value: Value = serde_json::from_str(&reread.doc_json)
-        .map_err(|e| format!("重读设计工程失败：{e}"))?;
+    let reread_value: Value =
+        serde_json::from_str(&reread.doc_json).map_err(|e| format!("重读设计工程失败：{e}"))?;
     let reread_children = reread_value
         .get("children")
         .and_then(|v| v.as_array())
@@ -580,8 +574,8 @@ pub(super) fn edit_design_image_region(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let app_state = app
-        .ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交局部重绘任务".to_owned())?;
+    let app_state =
+        app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交局部重绘任务".to_owned())?;
     let get_str = |key: &str| -> Result<String, String> {
         ticket
             .args_payload
@@ -669,9 +663,7 @@ pub(super) fn edit_design_image_region(
         .count() as u64;
     let repaint_ratio = white as f64 / total as f64;
     if repaint_ratio <= 0.0001 || repaint_ratio >= 0.9999 {
-        return Err(
-            "蒙版可重绘区域接近全黑或全白，已拦截；请明确框选要修改的区域".to_owned(),
-        );
+        return Err("蒙版可重绘区域接近全黑或全白，已拦截；请明确框选要修改的区域".to_owned());
     }
     let batch = crate::submit_job_of(
         app_state,
@@ -833,8 +825,7 @@ pub(super) fn create_design_snapshot(
         .trim()
         .to_owned();
     let ver = design_db::create_snapshot(root, doc_id, &label, &doc.doc_json)?;
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
+    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
     Ok(WriteToolOutcome {
         artifact: DialogueArtifactRef {
             work_key: reopened.work_key,
@@ -883,13 +874,11 @@ pub(super) fn create_design_from_image(
     if !doc_id.starts_with("doc-") {
         return Err("设计工程 ID 不合法，已拦截写入".to_owned());
     }
-    let entry =
-        history_image(root, image_id).ok_or_else(|| "来源生图记录已不存在".to_owned())?;
+    let entry = history_image(root, image_id).ok_or_else(|| "来源生图记录已不存在".to_owned())?;
     if !entry.asset_path.exists() {
         return Err("来源生图文件已不存在，已拦截".to_owned());
     }
-    let expected =
-        short_content_hash(&[&entry.asset_path.to_string_lossy(), &entry.created_at]);
+    let expected = short_content_hash(&[&entry.asset_path.to_string_lossy(), &entry.created_at]);
     if expected != source_hash {
         return Err("版本冲突：来源生图在确认前变化，已拦截".to_owned());
     }
@@ -936,8 +925,7 @@ pub(super) fn create_design_from_image(
         "metadata": { "createdAt": now, "updatedAt": now, "revision": 1 },
         "source": { "workKey": source_work_key, "version": source_hash }
     });
-    let doc_json =
-        serde_json::to_string(&doc).map_err(|e| format!("序列化设计工程失败：{e}"))?;
+    let doc_json = serde_json::to_string(&doc).map_err(|e| format!("序列化设计工程失败：{e}"))?;
     design_db::save_document(
         root,
         &doc_id,
@@ -950,16 +938,15 @@ pub(super) fn create_design_from_image(
     let _ = design_db::create_snapshot(root, &doc_id, "对话从生图创建", &doc_json);
     let reread = design_db::load_document(root, &doc_id)?
         .ok_or_else(|| "保存后无法重新读到设计工程".to_owned())?;
-    let value: Value = serde_json::from_str(&reread.doc_json)
-        .map_err(|e| format!("重读设计工程失败：{e}"))?;
+    let value: Value =
+        serde_json::from_str(&reread.doc_json).map_err(|e| format!("重读设计工程失败：{e}"))?;
     let has_image = value
         .get("children")
         .and_then(|v| v.as_array())
         .map(|arr| {
             arr.iter().any(|n| {
                 n.get("type").and_then(|v| v.as_str()) == Some("image")
-                    && n.get("assetId").and_then(|v| v.as_str())
-                        == Some(asset.sha256.as_str())
+                    && n.get("assetId").and_then(|v| v.as_str()) == Some(asset.sha256.as_str())
             })
         })
         .unwrap_or(false);

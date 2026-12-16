@@ -37,7 +37,11 @@ impl UpstreamError {
 }
 
 fn join_url(base: &str, path: &str) -> String {
-    format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'))
+    format!(
+        "{}/{}",
+        base.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    )
 }
 
 pub async fn post_json(
@@ -71,19 +75,30 @@ pub async fn error_from_response(resp: reqwest::Response) -> UpstreamError {
             .as_ref()
             .and_then(|v| v.pointer("/error/message").and_then(|m| m.as_str()))
             .map(|m| format!("上游 HTTP {status}：{m}"))
-            .unwrap_or_else(|| format!("上游 HTTP {status}：{}", text.chars().take(500).collect::<String>()))
+            .unwrap_or_else(|| {
+                format!(
+                    "上游 HTTP {status}：{}",
+                    text.chars().take(500).collect::<String>()
+                )
+            })
     };
     UpstreamError::Status(status, detail)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{join_url, UpstreamError};
+    use super::{UpstreamError, join_url};
 
     #[test]
     fn url_join_handles_slashes() {
-        assert_eq!(join_url("http://127.0.0.1:1/v1/", "chat/completions"), "http://127.0.0.1:1/v1/chat/completions");
-        assert_eq!(join_url("https://api.x.com/v1", "/embeddings"), "https://api.x.com/v1/embeddings");
+        assert_eq!(
+            join_url("http://127.0.0.1:1/v1/", "chat/completions"),
+            "http://127.0.0.1:1/v1/chat/completions"
+        );
+        assert_eq!(
+            join_url("https://api.x.com/v1", "/embeddings"),
+            "https://api.x.com/v1/embeddings"
+        );
     }
 
     #[test]

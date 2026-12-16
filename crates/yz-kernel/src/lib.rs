@@ -8,17 +8,17 @@ mod job;
 mod prompts;
 mod provider;
 mod settings;
-mod user_data;
 #[cfg(feature = "egui")]
 pub mod ui_kit;
+mod user_data;
 
 pub use auth::{
-    AuthError, AuthMode, AuthOutcome, AuthRunner, AuthSession, authenticate,
-    request_password_code, reset_password, verify_token,
+    AuthError, AuthMode, AuthOutcome, AuthRunner, AuthSession, authenticate, request_password_code,
+    reset_password, verify_token,
 };
 pub use credentials::{
-    delete as delete_secret, load as load_secret, save as save_secret,
-    MEDIA_BRIDGE_TARGET, PROMPT_TARGET, delete_prompt_token, load_prompt_token, save_prompt_token,
+    MEDIA_BRIDGE_TARGET, PROMPT_TARGET, delete as delete_secret, delete_prompt_token,
+    load as load_secret, load_prompt_token, save as save_secret, save_prompt_token,
 };
 pub use history::{HistoryDb, HistoryEntry};
 pub use job::{Job, JobQueue, JobStatus};
@@ -26,22 +26,21 @@ pub use prompts::{
     PromptClient, PromptConfig, PromptEntry, PromptLoader, PromptPage, PromptQuery, TokenOrigin,
     api_base_url,
 };
-pub use settings::AppSettings;
 pub use provider::{
     BridgeConfig, BridgeProvider, DEFAULT_BRIDGE_URL, DEFAULT_VOLC_MODEL, DEFAULT_VOLC_URL,
-    DisconnectedProvider, ImageProvider, MockImageProvider,
-    MAX_SOURCE_IMAGE_BYTES, OpenAiImageProvider, VolcengineConfig,
-    VolcengineProvider,
-    active_provider, delete_bridge_config, delete_volcengine_config, resolve_bridge_config,
-    save_bridge_config, save_volcengine_config, validate_credential_url,
+    DisconnectedProvider, ImageProvider, MAX_SOURCE_IMAGE_BYTES, MockImageProvider,
+    OpenAiImageProvider, VolcengineConfig, VolcengineProvider, active_provider,
+    delete_bridge_config, delete_volcengine_config, resolve_bridge_config, save_bridge_config,
+    save_volcengine_config, validate_credential_url,
 };
-pub use user_data::{UserData, default_data_root};
+pub use settings::AppSettings;
 #[cfg(feature = "egui")]
 pub use ui_kit::{
     Glyph, accent_button, field_label, filter_chip, label_with_rule, nav_item, paint_glyph,
     quiet_button, quiet_button_with, ratio_card, section_label, select_value, show_empty_zone,
     show_empty_zone_h, show_image_canvas, tag, text_link,
 };
+pub use user_data::{UserData, default_data_root};
 
 use std::path::PathBuf;
 
@@ -275,38 +274,29 @@ pub fn show_empty_canvas_opt(
         .show(ui, |ui| {
             let inner = size - egui::vec2(48.0, 48.0);
             ui.set_min_size(inner);
-            ui.allocate_ui_with_layout(
-                inner,
-                egui::Layout::top_down(egui::Align::Center),
-                |ui| {
-                    // 插图占上半区，最多 240×170 —— 只做点缀，不铺满整块画布。
-                    let illo_h = (inner.y * 0.42).clamp(80.0, 170.0);
-                    let illo_w = (inner.x * 0.45).clamp(160.0, 240.0);
-                    ui.add_space(((inner.y - illo_h) * 0.30).max(8.0));
-                    let drawn = illustration_rel
-                        .map(|rel| show_asset_image(ui, rel, egui::vec2(illo_w, illo_h)))
-                        .unwrap_or(false);
-                    if !drawn {
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(illo_w, illo_h), egui::Sense::hover());
-                        paint_glyph(
-                            ui.painter(),
-                            Glyph::Sparkle,
-                            rect.center(),
-                            palette::LINE,
-                        );
-                    }
-                    ui.add_space(18.0);
-                    ui.label(
-                        egui::RichText::new(headline)
-                            .size(17.0)
-                            .strong()
-                            .color(palette::TEXT),
-                    );
-                    ui.add_space(6.0);
-                    ui.label(egui::RichText::new(detail).size(13.0).color(palette::MUTED));
-                },
-            );
+            ui.allocate_ui_with_layout(inner, egui::Layout::top_down(egui::Align::Center), |ui| {
+                // 插图占上半区，最多 240×170 —— 只做点缀，不铺满整块画布。
+                let illo_h = (inner.y * 0.42).clamp(80.0, 170.0);
+                let illo_w = (inner.x * 0.45).clamp(160.0, 240.0);
+                ui.add_space(((inner.y - illo_h) * 0.30).max(8.0));
+                let drawn = illustration_rel
+                    .map(|rel| show_asset_image(ui, rel, egui::vec2(illo_w, illo_h)))
+                    .unwrap_or(false);
+                if !drawn {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(illo_w, illo_h), egui::Sense::hover());
+                    paint_glyph(ui.painter(), Glyph::Sparkle, rect.center(), palette::LINE);
+                }
+                ui.add_space(18.0);
+                ui.label(
+                    egui::RichText::new(headline)
+                        .size(17.0)
+                        .strong()
+                        .color(palette::TEXT),
+                );
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(detail).size(13.0).color(palette::MUTED));
+            });
         });
 }
 
@@ -314,9 +304,13 @@ pub fn show_empty_canvas_opt(
 pub fn primary_button(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
     ui.add_sized(
         [width, 46.0],
-        egui::Button::new(egui::RichText::new(label).color(egui::Color32::WHITE).strong())
-            .fill(palette::ACCENT)
-            .corner_radius(egui::CornerRadius::same(5)),
+        egui::Button::new(
+            egui::RichText::new(label)
+                .color(egui::Color32::WHITE)
+                .strong(),
+        )
+        .fill(palette::ACCENT)
+        .corner_radius(egui::CornerRadius::same(5)),
     )
 }
 
@@ -348,15 +342,21 @@ pub fn error_reason(body: &str) -> String {
     if trimmed.is_empty() {
         return String::new();
     }
-    let parsed = serde_json::from_str::<serde_json::Value>(trimmed).ok().and_then(|value| {
-        value
-            .get("message")
-            .and_then(|item| item.as_str())
-            .or_else(|| value.pointer("/error/message").and_then(|item| item.as_str()))
-            .or_else(|| value.get("error").and_then(|item| item.as_str()))
-            .or_else(|| value.get("code").map(|_| ""))
-            .map(|item| item.to_owned())
-    });
+    let parsed = serde_json::from_str::<serde_json::Value>(trimmed)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("message")
+                .and_then(|item| item.as_str())
+                .or_else(|| {
+                    value
+                        .pointer("/error/message")
+                        .and_then(|item| item.as_str())
+                })
+                .or_else(|| value.get("error").and_then(|item| item.as_str()))
+                .or_else(|| value.get("code").map(|_| ""))
+                .map(|item| item.to_owned())
+        });
     let text = parsed.unwrap_or_else(|| trimmed.to_owned());
     text.chars().take(120).collect()
 }
@@ -391,22 +391,30 @@ pub fn asset_path(rel: &str) -> Option<PathBuf> {
 /// 编译期内嵌资源（发行单 EXE 自包含；美术终稿替换后仍以文件优先）。
 pub fn embedded_asset(rel: &str) -> Option<&'static [u8]> {
     match rel.trim_start_matches('/') {
-        "branding/app-logo-horizontal.png" => {
-            Some(include_bytes!("../../../assets/branding/app-logo-horizontal.png"))
+        "branding/app-logo-horizontal.png" => Some(include_bytes!(
+            "../../../assets/branding/app-logo-horizontal.png"
+        )),
+        "branding/app-icon-256.png" => {
+            Some(include_bytes!("../../../assets/branding/app-icon-256.png"))
         }
-        "branding/app-icon-256.png" => Some(include_bytes!("../../../assets/branding/app-icon-256.png")),
-        "modules/generate/nav-icon.png" => Some(include_bytes!("../../../assets/modules/generate/nav-icon.png")),
-        "modules/edit/nav-icon.png" => Some(include_bytes!("../../../assets/modules/edit/nav-icon.png")),
-        "modules/history/nav-icon.png" => Some(include_bytes!("../../../assets/modules/history/nav-icon.png")),
-        "illustrations/empty-canvas.png" => {
-            Some(include_bytes!("../../../assets/illustrations/empty-canvas.png"))
+        "modules/generate/nav-icon.png" => Some(include_bytes!(
+            "../../../assets/modules/generate/nav-icon.png"
+        )),
+        "modules/edit/nav-icon.png" => {
+            Some(include_bytes!("../../../assets/modules/edit/nav-icon.png"))
         }
-        "illustrations/empty-edit.png" => {
-            Some(include_bytes!("../../../assets/illustrations/empty-edit.png"))
-        }
-        "illustrations/empty-history.png" => {
-            Some(include_bytes!("../../../assets/illustrations/empty-history.png"))
-        }
+        "modules/history/nav-icon.png" => Some(include_bytes!(
+            "../../../assets/modules/history/nav-icon.png"
+        )),
+        "illustrations/empty-canvas.png" => Some(include_bytes!(
+            "../../../assets/illustrations/empty-canvas.png"
+        )),
+        "illustrations/empty-edit.png" => Some(include_bytes!(
+            "../../../assets/illustrations/empty-edit.png"
+        )),
+        "illustrations/empty-history.png" => Some(include_bytes!(
+            "../../../assets/illustrations/empty-history.png"
+        )),
         // 设计稿切图（占位素材，美术换图后仍是同名同路径）
         "images/yunzhang_slices/brand-mark.png" => Some(include_bytes!(
             "../../../assets/images/yunzhang_slices/brand-mark.png"
@@ -454,12 +462,7 @@ pub fn apply_app_style(ctx: &egui::Context) {
         let corner = egui::CornerRadius::same(4);
         {
             let w = &mut visuals.widgets;
-            for state in [
-                &mut w.inactive,
-                &mut w.hovered,
-                &mut w.active,
-                &mut w.open,
-            ] {
+            for state in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
                 state.corner_radius = corner;
             }
             w.noninteractive.bg_fill = palette::PANEL;
@@ -582,7 +585,10 @@ pub fn remove_thumbnail(user_data: &UserData, asset: &std::path::Path) {
     let Some(file_name) = asset.file_name().and_then(|name| name.to_str()) else {
         return;
     };
-    let cached = user_data.root().join("thumbs").join(format!("{file_name}.jpg"));
+    let cached = user_data
+        .root()
+        .join("thumbs")
+        .join(format!("{file_name}.jpg"));
     let _ = std::fs::remove_file(cached);
 }
 pub fn ensure_thumbnail(user_data: &UserData, asset: &std::path::Path) -> Option<PathBuf> {
@@ -659,21 +665,19 @@ pub fn show_asset_image(ui: &mut egui::Ui, rel: &str, size: egui::Vec2) -> bool 
 
 /// 把纹理按目标区域等比缩放居中绘制（保持宽高比）。
 #[cfg(feature = "egui")]
-pub fn show_fitted_image(
-    ui: &mut egui::Ui,
-    texture: &egui::TextureHandle,
-    size: egui::Vec2,
-) {
+pub fn show_fitted_image(ui: &mut egui::Ui, texture: &egui::TextureHandle, size: egui::Vec2) {
     let tex_size = texture.size_vec2();
     let scale = (size.x / tex_size.x).min(size.y / tex_size.y).min(1.0);
     let draw_size = tex_size * scale;
     let pos = ui.cursor().min + ((size - draw_size) * 0.5).max(egui::Vec2::ZERO);
     let rect = egui::Rect::from_min_size(pos, draw_size);
-    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    ui.painter().image(
+        texture.id(),
+        rect,
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
 }
-
-
-
 
 #[cfg(test)]
 mod error_reason_tests {
@@ -683,11 +687,21 @@ mod error_reason_tests {
     fn picks_readable_reason_from_common_shapes() {
         assert_eq!(error_reason(""), "");
         assert_eq!(error_reason("   "), "");
-        assert_eq!(error_reason(r#"{"message":"Invalid voice."}"#), "Invalid voice.");
-        assert_eq!(error_reason(r#"{"error":{"message":"余额不足"}}"#), "余额不足");
+        assert_eq!(
+            error_reason(r#"{"message":"Invalid voice."}"#),
+            "Invalid voice."
+        );
+        assert_eq!(
+            error_reason(r#"{"error":{"message":"余额不足"}}"#),
+            "余额不足"
+        );
         assert_eq!(error_reason(r#"{"error":"bad key"}"#), "bad key");
         assert_eq!(error_reason("纯文本"), "纯文本");
         let long = "x".repeat(400);
-        assert_eq!(error_reason(&long).chars().count(), 120, "超长要截断到 120 字");
+        assert_eq!(
+            error_reason(&long).chars().count(),
+            120,
+            "超长要截断到 120 字"
+        );
     }
 }

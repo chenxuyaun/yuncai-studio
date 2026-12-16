@@ -354,7 +354,12 @@ pub(super) fn idem_lookup(root: &Path, thread_id: &str, key: &str) -> Option<Dia
     })
 }
 
-pub(super) fn idem_record(root: &Path, thread_id: &str, key: &str, run_id: &str) -> Result<(), String> {
+pub(super) fn idem_record(
+    root: &Path,
+    thread_id: &str,
+    key: &str,
+    run_id: &str,
+) -> Result<(), String> {
     let path = idem_ledger_path(root);
     let mut ledger: DialogueIdemLedger = read_json_or(&path);
     let now = now_secs();
@@ -425,4 +430,3 @@ pub(super) fn sanitize_untrusted_text(raw: &str, max_chars: usize) -> String {
         .replace("<untrusted_project_context>", "[context]")
         .replace("</untrusted_project_context>", "[/context]")
 }
-
