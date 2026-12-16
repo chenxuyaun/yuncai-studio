@@ -1134,12 +1134,10 @@ pub(super) fn build_srt_text(cues: &[NleSubtitleCueInput]) -> String {
     lines.join("\n")
 }
 
-/// 执行多轨 NLE 成片渲染（带真实进度文件、取消保护与导出后 `ffprobe` 校验）。
-pub fn nle_render_video(
-    data: &UserData,
+#[inline(never)]
+fn validate_and_probe_nle_inputs(
     req: &NleRenderRequest,
-    render_id: Option<&str>,
-) -> Result<NleRenderResult, String> {
+) -> Result<(Option<u32>, Option<u32>, Vec<bool>), String> {
     if req.clips.is_empty() {
         return Err("主视频轨道 V1 至少需要 1 个片段".to_owned());
     }
@@ -1208,6 +1206,266 @@ pub fn nle_render_video(
             ));
         }
     }
+    Ok((first_w, first_h, clip_has_audio))
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn build_nle_ffmpeg_command(
+    ffmpeg: &Path,
+    req: &NleRenderRequest,
+    progress_path: Option<&Path>,
+    filter_graph: &str,
+    v_label: &str,
+    a_label: &str,
+    fps: u32,
+    tmp_mp4: &Path,
+) -> std::process::Command {
+    let mut cmd = run_hidden_cmd(ffmpeg);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    if let Some(pp) = progress_path {
+        cmd.arg("-progress").arg(pp);
+    }
+    for clip in &req.clips {
+        if clip.media_type == "image" {
+            if has_image_motion(clip) {
+                // 单帧输入直接由 zoompan d={frames} 精确生成所需帧数，避免 image2 默认 25fps 与 xfade 偏移错位
+                cmd.arg("-i").arg(clip.source_path.trim());
+            } else {
+                let dur = (clip.source_end - clip.source_start).max(0.2);
+                cmd.args([
+                    "-framerate",
+                    &fps.to_string(),
+                    "-loop",
+                    "1",
+                    "-t",
+                    &format!("{dur:.3}"),
+                    "-i",
+                ])
+                .arg(clip.source_path.trim());
+            }
+        } else {
+            cmd.arg("-i").arg(clip.source_path.trim());
+        }
+        if has_split_companion(clip) {
+            cmd.arg("-i")
+                .arg(clip.companion_source_path.as_deref().unwrap_or("").trim());
+            if has_third_split_clip(clip) {
+                cmd.arg("-i")
+                    .arg(clip.third_source_path.as_deref().unwrap_or("").trim());
+            }
+        }
+    }
+    for vo in &req.voiceover_clips {
+        cmd.arg("-i").arg(vo.source_path.trim());
+    }
+    for bgm in &req.bgm_clips {
+        cmd.arg("-i").arg(bgm.source_path.trim());
+    }
+    for ov in &req.overlays {
+        if ov.media_type == "text" {
+            continue;
+        }
+        let dur = ov.duration_sec.max(0.2);
+        if ov.media_type == "image" {
+            cmd.args([
+                "-framerate",
+                &fps.to_string(),
+                "-loop",
+                "1",
+                "-t",
+                &format!("{dur:.3}"),
+                "-i",
+            ])
+            .arg(ov.source_path.trim());
+        } else {
+            cmd.args(["-stream_loop", "-1", "-t", &format!("{dur:.3}"), "-i"])
+                .arg(ov.source_path.trim());
+        }
+    }
+    cmd.args([
+        "-filter_complex",
+        filter_graph,
+        "-map",
+        v_label,
+        "-map",
+        a_label,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "medium",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-vsync",
+        "cfr",
+        "-r",
+        &fps.to_string(),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        "-movflags",
+        "+faststart",
+    ])
+    .arg(tmp_mp4)
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
+    cmd
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn wait_nle_ffmpeg_with_cancel(
+    child: &mut std::process::Child,
+    cancel_flag: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    clean_rid: Option<&str>,
+    progress_path: Option<&Path>,
+    tmp_mp4: &Path,
+    subtitle_sidecar: Option<&Path>,
+    temp_ass: Option<&Path>,
+) -> Result<std::process::ExitStatus, String> {
+    let start_wait = Instant::now();
+    loop {
+        if cancel_flag.is_some_and(|c| c.load(Ordering::Acquire)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(id) = clean_rid {
+                video_tools::unregister_tracked_render(id);
+            }
+            if let Some(pp) = progress_path {
+                let _ = std::fs::remove_file(pp);
+            }
+            let _ = std::fs::remove_file(tmp_mp4);
+            if let Some(srt) = subtitle_sidecar {
+                let _ = std::fs::remove_file(srt);
+            }
+            if let Some(ass) = temp_ass {
+                let _ = std::fs::remove_file(ass);
+            }
+            return Err("已取消多轨导出并清理半成品文件".to_owned());
+        }
+        if start_wait.elapsed() > NLE_RENDER_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(id) = clean_rid {
+                video_tools::unregister_tracked_render(id);
+            }
+            let _ = std::fs::remove_file(tmp_mp4);
+            if let Some(srt) = subtitle_sidecar {
+                let _ = std::fs::remove_file(srt);
+            }
+            return Err("FFmpeg 多轨渲染超时（10 分钟）已终止".to_owned());
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => return Ok(st),
+            Ok(None) => std::thread::sleep(Duration::from_millis(120)),
+            Err(e) => {
+                if let Some(id) = clean_rid {
+                    video_tools::unregister_tracked_render(id);
+                }
+                let _ = std::fs::remove_file(tmp_mp4);
+                return Err(format!("等待 FFmpeg 进程失败：{e}"));
+            }
+        }
+    }
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn finalize_nle_render_output(
+    root: &Path,
+    req: &NleRenderRequest,
+    tmp_mp4: &Path,
+    out_mp4: &Path,
+    subtitle_sidecar: Option<PathBuf>,
+    expected_dur: f64,
+    width: u32,
+    height: u32,
+    has_expected_audio: bool,
+    vo_end_max: f64,
+) -> Result<NleRenderResult, String> {
+    let verify = verify_rendered_mp4_for_delivery(
+        tmp_mp4,
+        req,
+        expected_dur,
+        width,
+        height,
+        has_expected_audio,
+        vo_end_max,
+    )?;
+
+    if !verify.blocking_defects.is_empty() && !req.allow_draft {
+        let _ = std::fs::remove_file(tmp_mp4);
+        if let Some(srt) = &subtitle_sidecar {
+            let _ = std::fs::remove_file(srt);
+        }
+        append_nle_log(
+            root,
+            "ERROR",
+            "nle_render",
+            &format!(
+                "post-render verification failed: {}",
+                verify.blocking_defects.join(" | ")
+            ),
+        );
+        return Err(format!(
+            "成片核验未通过（已拒绝发布并清理临时文件）：{}",
+            verify.blocking_defects.join("；")
+        ));
+    }
+
+    std::fs::rename(tmp_mp4, out_mp4).map_err(|e| {
+        let _ = std::fs::remove_file(tmp_mp4);
+        format!("原子落盘最终成品失败：{e}")
+    })?;
+    let meta = std::fs::metadata(out_mp4).map_err(|e| format!("读取成品文件信息失败：{e}"))?;
+    append_nle_log(
+        root,
+        "INFO",
+        "nle_render",
+        &format!(
+            "clips={} vo={} bgm={} ratio={} verified={} size={}B path={}",
+            req.clips.len(),
+            req.voiceover_clips.len(),
+            req.bgm_clips.len(),
+            req.ratio,
+            verify.blocking_defects.is_empty(),
+            meta.len(),
+            out_mp4.display()
+        ),
+    );
+
+    Ok(NleRenderResult {
+        output_path: out_mp4.to_string_lossy().to_string(),
+        subtitle_path: subtitle_sidecar.map(|p| p.to_string_lossy().to_string()),
+        file_size: meta.len(),
+        expected_duration_sec: (expected_dur * 1000.0).round() / 1000.0,
+        actual_duration_sec: (verify.actual_duration_sec * 1000.0).round() / 1000.0,
+        width: verify.width.unwrap_or(width),
+        height: verify.height.unwrap_or(height),
+        verified: verify.blocking_defects.is_empty(),
+        warnings: verify.warnings,
+        output_hash: verify.output_hash,
+        blocking_defects: verify.blocking_defects,
+        decode_ok: verify.decode_ok,
+        has_audio: verify.has_audio,
+        video_duration_sec: verify.video_duration_sec,
+        audio_duration_sec: verify.audio_duration_sec,
+        checkup_summary: verify.checkup_summary,
+    })
+}
+
+/// 执行多轨 NLE 成片渲染（带真实进度文件、取消保护与导出后 `ffprobe` 校验）。
+pub fn nle_render_video(
+    data: &UserData,
+    req: &NleRenderRequest,
+    render_id: Option<&str>,
+) -> Result<NleRenderResult, String> {
+    let (first_w, first_h, clip_has_audio) = validate_and_probe_nle_inputs(req)?;
 
     let (width, height) = nle_target_dimensions(&req.ratio, first_w, first_h);
     let fps = req.fps.unwrap_or(30).clamp(15, 60);
@@ -1306,99 +1564,16 @@ pub fn nle_render_video(
         None
     };
 
-    let mut cmd = run_hidden_cmd(&ffmpeg);
-    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
-    if let Some(pp) = &progress_path {
-        cmd.arg("-progress").arg(pp);
-    }
-    for clip in &req.clips {
-        if clip.media_type == "image" {
-            if has_image_motion(clip) {
-                // 单帧输入直接由 zoompan d={frames} 精确生成所需帧数，避免 image2 默认 25fps 与 xfade 偏移错位
-                cmd.arg("-i").arg(clip.source_path.trim());
-            } else {
-                let dur = (clip.source_end - clip.source_start).max(0.2);
-                cmd.args([
-                    "-framerate",
-                    &fps.to_string(),
-                    "-loop",
-                    "1",
-                    "-t",
-                    &format!("{dur:.3}"),
-                    "-i",
-                ])
-                .arg(clip.source_path.trim());
-            }
-        } else {
-            cmd.arg("-i").arg(clip.source_path.trim());
-        }
-        if has_split_companion(clip) {
-            cmd.arg("-i")
-                .arg(clip.companion_source_path.as_deref().unwrap_or("").trim());
-            if has_third_split_clip(clip) {
-                cmd.arg("-i")
-                    .arg(clip.third_source_path.as_deref().unwrap_or("").trim());
-            }
-        }
-    }
-    for vo in &req.voiceover_clips {
-        cmd.arg("-i").arg(vo.source_path.trim());
-    }
-    for bgm in &req.bgm_clips {
-        cmd.arg("-i").arg(bgm.source_path.trim());
-    }
-    for ov in &req.overlays {
-        if ov.media_type == "text" {
-            continue;
-        }
-        let dur = ov.duration_sec.max(0.2);
-        if ov.media_type == "image" {
-            cmd.args([
-                "-framerate",
-                &fps.to_string(),
-                "-loop",
-                "1",
-                "-t",
-                &format!("{dur:.3}"),
-                "-i",
-            ])
-            .arg(ov.source_path.trim());
-        } else {
-            cmd.args(["-stream_loop", "-1", "-t", &format!("{dur:.3}"), "-i"])
-                .arg(ov.source_path.trim());
-        }
-    }
-    cmd.args([
-        "-filter_complex",
+    let mut cmd = build_nle_ffmpeg_command(
+        &ffmpeg,
+        req,
+        progress_path.as_deref(),
         &filter_graph,
-        "-map",
         &v_label,
-        "-map",
         &a_label,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "medium",
-        "-crf",
-        "18",
-        "-pix_fmt",
-        "yuv420p",
-        "-vsync",
-        "cfr",
-        "-r",
-        &fps.to_string(),
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-ar",
-        "48000",
-        "-movflags",
-        "+faststart",
-    ])
-    .arg(&tmp_mp4)
-    .stdout(Stdio::null())
-    .stderr(Stdio::piped());
+        fps,
+        &tmp_mp4,
+    );
 
     let mut child = cmd.spawn().map_err(|e| {
         if let Some(id) = clean_rid {
@@ -1407,53 +1582,15 @@ pub fn nle_render_video(
         format!("启动 FFmpeg 多轨合成失败：{e}")
     })?;
 
-    let start_wait = Instant::now();
-    let status = loop {
-        if cancel_flag
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::Acquire))
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-            if let Some(id) = clean_rid {
-                video_tools::unregister_tracked_render(id);
-            }
-            if let Some(pp) = &progress_path {
-                let _ = std::fs::remove_file(pp);
-            }
-            let _ = std::fs::remove_file(&tmp_mp4);
-            if let Some(srt) = &subtitle_sidecar {
-                let _ = std::fs::remove_file(srt);
-            }
-            if let Some(ass) = &temp_ass {
-                let _ = std::fs::remove_file(ass);
-            }
-            return Err("已取消多轨导出并清理半成品文件".to_owned());
-        }
-        if start_wait.elapsed() > NLE_RENDER_TIMEOUT {
-            let _ = child.kill();
-            let _ = child.wait();
-            if let Some(id) = clean_rid {
-                video_tools::unregister_tracked_render(id);
-            }
-            let _ = std::fs::remove_file(&tmp_mp4);
-            if let Some(srt) = &subtitle_sidecar {
-                let _ = std::fs::remove_file(srt);
-            }
-            return Err("FFmpeg 多轨渲染超时（10 分钟）已终止".to_owned());
-        }
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => std::thread::sleep(Duration::from_millis(120)),
-            Err(e) => {
-                if let Some(id) = clean_rid {
-                    video_tools::unregister_tracked_render(id);
-                }
-                let _ = std::fs::remove_file(&tmp_mp4);
-                return Err(format!("等待 FFmpeg 进程失败：{e}"));
-            }
-        }
-    };
+    let status = wait_nle_ffmpeg_with_cancel(
+        &mut child,
+        cancel_flag.as_ref(),
+        clean_rid,
+        progress_path.as_deref(),
+        &tmp_mp4,
+        subtitle_sidecar.as_deref(),
+        temp_ass.as_deref(),
+    )?;
 
     if let Some(id) = clean_rid {
         video_tools::unregister_tracked_render(id);
@@ -1493,75 +1630,18 @@ pub fn nle_render_video(
         return Err(format!("FFmpeg 多轨合成失败：{tail}"));
     }
 
-    let verify = verify_rendered_mp4_for_delivery(
-        &tmp_mp4,
+    finalize_nle_render_output(
+        data.root(),
         req,
+        &tmp_mp4,
+        &out_mp4,
+        subtitle_sidecar,
         expected_dur,
         width,
         height,
         has_expected_audio,
         vo_end_max,
-    )?;
-
-    if !verify.blocking_defects.is_empty() && !req.allow_draft {
-        let _ = std::fs::remove_file(&tmp_mp4);
-        if let Some(srt) = &subtitle_sidecar {
-            let _ = std::fs::remove_file(srt);
-        }
-        append_nle_log(
-            data.root(),
-            "ERROR",
-            "nle_render",
-            &format!(
-                "post-render verification failed: {}",
-                verify.blocking_defects.join(" | ")
-            ),
-        );
-        return Err(format!(
-            "成片核验未通过（已拒绝发布并清理临时文件）：{}",
-            verify.blocking_defects.join("；")
-        ));
-    }
-
-    std::fs::rename(&tmp_mp4, &out_mp4).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp_mp4);
-        format!("原子落盘最终成品失败：{e}")
-    })?;
-    let meta = std::fs::metadata(&out_mp4).map_err(|e| format!("读取成品文件信息失败：{e}"))?;
-    append_nle_log(
-        data.root(),
-        "INFO",
-        "nle_render",
-        &format!(
-            "clips={} vo={} bgm={} ratio={} verified={} size={}B path={}",
-            req.clips.len(),
-            req.voiceover_clips.len(),
-            req.bgm_clips.len(),
-            req.ratio,
-            verify.blocking_defects.is_empty(),
-            meta.len(),
-            out_mp4.display()
-        ),
-    );
-
-    Ok(NleRenderResult {
-        output_path: out_mp4.to_string_lossy().to_string(),
-        subtitle_path: subtitle_sidecar.map(|p| p.to_string_lossy().to_string()),
-        file_size: meta.len(),
-        expected_duration_sec: (expected_dur * 1000.0).round() / 1000.0,
-        actual_duration_sec: (verify.actual_duration_sec * 1000.0).round() / 1000.0,
-        width: verify.width.unwrap_or(width),
-        height: verify.height.unwrap_or(height),
-        verified: verify.blocking_defects.is_empty(),
-        warnings: verify.warnings,
-        output_hash: verify.output_hash,
-        blocking_defects: verify.blocking_defects,
-        decode_ok: verify.decode_ok,
-        has_audio: verify.has_audio,
-        video_duration_sec: verify.video_duration_sec,
-        audio_duration_sec: verify.audio_duration_sec,
-        checkup_summary: verify.checkup_summary,
-    })
+    )
 }
 
 pub(super) struct DeliveryVerificationOutcome {
