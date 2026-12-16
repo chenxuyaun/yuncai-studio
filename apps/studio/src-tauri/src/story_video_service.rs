@@ -3302,141 +3302,141 @@ pub struct GenerateVideoArgs {
     pub idempotency_key: Option<String>,
 }
 
-/// 9. 提交镜头 AI 视频生成（支持火山 Seedance / 硅基流动 Wan2.2-14B / Muse / 显式演练模式）。
-pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, String> {
-    let (shot, kf_cas, kf_path, ratio, prior_video_attempts) = {
-        let _guard = lock_db();
-        let db = open_db(root)?;
-        let shot = load_shot(db.conn(), &args.shot_id)?;
-        if shot.story_id != args.story_id {
-            return Err("镜头不属于指定剧集".to_owned());
-        }
-        // 取最新已审核或已生成的首帧
-        let kf_cas: Option<String> = db
-            .conn()
-            .query_row(
-                "SELECT keyframe_cas_sha256 FROM takes
-                 WHERE shot_id = ?1 AND stage = 'keyframe' AND keyframe_cas_sha256 IS NOT NULL
-                 ORDER BY created_at DESC LIMIT 1",
-                params![&args.shot_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .unwrap_or(None)
-            .flatten();
-        let kf_path = kf_cas.as_deref().and_then(|h| resolve_cas_path(root, h));
-        let prior: u32 = db
-            .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM takes WHERE shot_id = ?1 AND stage = 'video' AND lifecycle_state = 'rejected'",
-                params![&args.shot_id],
-                |r| r.get::<_, i64>(0),
-            )
-            .unwrap_or(0) as u32;
-        let default_ratio: String = db
-            .conn()
-            .query_row(
-                "SELECT adaptation_policy_json FROM stories WHERE story_id = ?1",
-                params![&args.story_id],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| {
-                v.get("aspectRatio")
-                    .and_then(|r| r.as_str())
-                    .map(str::to_owned)
-            })
-            .unwrap_or_else(|| "16:9".to_owned());
-        let ratio = args
-            .ratio
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&default_ratio)
-            .to_owned();
-        (shot, kf_cas, kf_path, ratio, prior)
-    };
-
-    let motion_prompt = shot
-        .compiled_prompts
-        .as_ref()
-        .map(|p| p.motion_prompt.positive.clone())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| shot.shot_purpose.clone());
-    let negative_prompt = shot
-        .compiled_prompts
-        .as_ref()
-        .map(|p| p.motion_prompt.negative.clone())
-        .filter(|s| !s.trim().is_empty());
-    let duration_sec = args
-        .duration_sec
-        .unwrap_or_else(|| shot.duration_sec.round().clamp(4.0, 10.0) as u32);
-    let idem_key = args
-        .idempotency_key
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("vid:{}:{}", args.shot_id, now_ms()));
-
-    // 显式演练模式：立刻产出带真实运动条纹的 MP4 并走完 Observed → JEV Reviewed 全链路
-    if is_mock_mode(root) {
-        let tmp_mp4 =
-            std::env::temp_dir().join(format!("yz-mock-{}.mp4", uuid::Uuid::new_v4().simple()));
-        render_mock_moving_video_mp4(&tmp_mp4)?;
-        let (vid_sha, cas_video_path) = store_video_cas_from_file(root, &tmp_mp4)?;
-        let _ = std::fs::remove_file(&tmp_mp4);
-        let obs = observe_video_file(root, &cas_video_path)?;
-
-        let (take_id, report) = {
-            let _guard = lock_db();
-            let mut db = open_db(root)?;
-            let take = record_take_generated(
-                &mut db,
-                NewTakeInput {
-                    shot_id: args.shot_id.clone(),
-                    stage: "video".to_owned(),
-                    provider_id: "mock_local".to_owned(),
-                    protocol: PROTOCOL_VOLCENGINE_SEEDANCE.to_owned(),
-                    model_id: "mock-moving-bar-h264".to_owned(),
-                    provider_params: json!({"mock": true, "ratio": ratio, "durationSec": 2}),
-                    upstream_job_id: Some(format!("mock-{}", uuid::Uuid::new_v4().simple())),
-                    idempotency_key: idem_key,
-                    keyframe_cas_sha256: kf_cas,
-                    video_cas_sha256: Some(vid_sha),
-                    end_frame_cas_sha256: obs.last_frame_cas_sha256.clone(),
-                    audio_cas_sha256: None,
-                },
-            )?;
-            let take = record_take_observed(&mut db, &take.take_id, obs)?;
-            let shot_now = load_shot(db.conn(), &args.shot_id)?;
-            let (l2_trace, _esc, l2_findings) = evaluate_l2_tier(
-                root,
-                JevStage::VideoTakeReview,
-                &shot_now,
-                take.observation.as_ref(),
-            );
-            let signals = ExternalTierSignals {
-                l2_trace: Some(l2_trace),
-                l3_trace: None,
-                extra_findings: l2_findings,
-            };
-            let report = review_observed_take_with_tiers(
-                db.conn(),
-                &shot_now,
-                &take,
-                prior_video_attempts,
-                &signals,
-            )?;
-            record_take_reviewed(&mut db, &take.take_id, &report, false)?;
-            let _ = dispatch_outbox(&mut db);
-            (take.take_id, report)
-        };
-        let mut detail = story_detail(root, &args.story_id)?;
-        detail["takeId"] = Value::String(take_id);
-        detail["status"] = Value::String("reviewed".to_owned());
-        detail["jevReport"] = serde_json::to_value(&report).unwrap_or(Value::Null);
-        return Ok(detail);
+#[inline(never)]
+fn load_video_generation_context(
+    root: &Path,
+    args: &GenerateVideoArgs,
+) -> Result<(ShotRecord, Option<String>, Option<String>, String, u32), String> {
+    let _guard = lock_db();
+    let db = open_db(root)?;
+    let shot = load_shot(db.conn(), &args.shot_id)?;
+    if shot.story_id != args.story_id {
+        return Err("镜头不属于指定剧集".to_owned());
     }
+    // 取最新已审核或已生成的首帧
+    let kf_cas: Option<String> = db
+        .conn()
+        .query_row(
+            "SELECT keyframe_cas_sha256 FROM takes
+             WHERE shot_id = ?1 AND stage = 'keyframe' AND keyframe_cas_sha256 IS NOT NULL
+             ORDER BY created_at DESC LIMIT 1",
+            params![&args.shot_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or(None)
+        .flatten();
+    let kf_path = kf_cas.as_deref().and_then(|h| resolve_cas_path(root, h));
+    let prior: u32 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM takes WHERE shot_id = ?1 AND stage = 'video' AND lifecycle_state = 'rejected'",
+            params![&args.shot_id],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap_or(0) as u32;
+    let default_ratio: String = db
+        .conn()
+        .query_row(
+            "SELECT adaptation_policy_json FROM stories WHERE story_id = ?1",
+            params![&args.story_id],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| {
+            v.get("aspectRatio")
+                .and_then(|r| r.as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "16:9".to_owned());
+    let ratio = args
+        .ratio
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_ratio)
+        .to_owned();
+    Ok((shot, kf_cas, kf_path, ratio, prior))
+}
 
+#[inline(never)]
+fn generate_video_mock(
+    root: &Path,
+    args: &GenerateVideoArgs,
+    kf_cas: Option<String>,
+    ratio: &str,
+    idem_key: String,
+    prior_video_attempts: u32,
+) -> Result<Value, String> {
+    let tmp_mp4 =
+        std::env::temp_dir().join(format!("yz-mock-{}.mp4", uuid::Uuid::new_v4().simple()));
+    render_mock_moving_video_mp4(&tmp_mp4)?;
+    let (vid_sha, cas_video_path) = store_video_cas_from_file(root, &tmp_mp4)?;
+    let _ = std::fs::remove_file(&tmp_mp4);
+    let obs = observe_video_file(root, &cas_video_path)?;
+
+    let (take_id, report) = {
+        let _guard = lock_db();
+        let mut db = open_db(root)?;
+        let take = record_take_generated(
+            &mut db,
+            NewTakeInput {
+                shot_id: args.shot_id.clone(),
+                stage: "video".to_owned(),
+                provider_id: "mock_local".to_owned(),
+                protocol: PROTOCOL_VOLCENGINE_SEEDANCE.to_owned(),
+                model_id: "mock-moving-bar-h264".to_owned(),
+                provider_params: json!({"mock": true, "ratio": ratio, "durationSec": 2}),
+                upstream_job_id: Some(format!("mock-{}", uuid::Uuid::new_v4().simple())),
+                idempotency_key: idem_key,
+                keyframe_cas_sha256: kf_cas,
+                video_cas_sha256: Some(vid_sha),
+                end_frame_cas_sha256: obs.last_frame_cas_sha256.clone(),
+                audio_cas_sha256: None,
+            },
+        )?;
+        let take = record_take_observed(&mut db, &take.take_id, obs)?;
+        let shot_now = load_shot(db.conn(), &args.shot_id)?;
+        let (l2_trace, _esc, l2_findings) = evaluate_l2_tier(
+            root,
+            JevStage::VideoTakeReview,
+            &shot_now,
+            take.observation.as_ref(),
+        );
+        let signals = ExternalTierSignals {
+            l2_trace: Some(l2_trace),
+            l3_trace: None,
+            extra_findings: l2_findings,
+        };
+        let report = review_observed_take_with_tiers(
+            db.conn(),
+            &shot_now,
+            &take,
+            prior_video_attempts,
+            &signals,
+        )?;
+        record_take_reviewed(&mut db, &take.take_id, &report, false)?;
+        let _ = dispatch_outbox(&mut db);
+        (take.take_id, report)
+    };
+    let mut detail = story_detail(root, &args.story_id)?;
+    detail["takeId"] = Value::String(take_id);
+    detail["status"] = Value::String("reviewed".to_owned());
+    detail["jevReport"] = serde_json::to_value(&report).unwrap_or(Value::Null);
+    Ok(detail)
+}
+
+#[inline(never)]
+fn submit_commercial_video_job(
+    root: &Path,
+    args: &GenerateVideoArgs,
+    kf_path: Option<&str>,
+    motion_prompt: &str,
+    negative_prompt: Option<String>,
+    ratio: &str,
+    duration_sec: u32,
+) -> Result<(String, String, String, String, String), String> {
     // 真实商业视频提交：按显式选择或自动优先级（火山 Seedance > 硅基流动 Wan2.2 > Muse）
     let engine_choice = args
         .video_engine
@@ -3517,7 +3517,7 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
     };
 
     let mut references = Vec::new();
-    if let Some(ref path_str) = kf_path {
+    if let Some(path_str) = kf_path {
         let data_uri = encode_image_file_as_data_uri(Path::new(path_str))?;
         references.push(VideoReferenceInput {
             role: "first_frame".to_owned(),
@@ -3525,7 +3525,7 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
         });
     }
 
-    let (provider_id, protocol, model_id, base_url, upstream_job_id) = match target {
+    Ok(match target {
         Target::Seedance(rec) => {
             let cfg = VolcengineSeedanceConfig {
                 base_url: rec.base_url.clone(),
@@ -3533,9 +3533,9 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
             };
             let req = VideoGenerateRequest {
                 model: rec.model.clone(),
-                prompt: motion_prompt.clone(),
+                prompt: motion_prompt.to_owned(),
                 negative_prompt,
-                ratio: ratio.clone(),
+                ratio: ratio.to_owned(),
                 duration_sec,
                 generate_audio: args.generate_audio,
                 references,
@@ -3556,9 +3556,9 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
             };
             let req = VideoGenerateRequest {
                 model: rec.model.clone(),
-                prompt: motion_prompt.clone(),
+                prompt: motion_prompt.to_owned(),
                 negative_prompt,
-                ratio: ratio.clone(),
+                ratio: ratio.to_owned(),
                 duration_sec,
                 generate_audio: false,
                 references,
@@ -3576,10 +3576,10 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
             let landscape = ratio != "9:16";
             let res = crate::muse_video::submit(
                 &cfg,
-                &motion_prompt,
+                motion_prompt,
                 duration_sec,
                 landscape,
-                kf_path.as_deref().map(Path::new),
+                kf_path.map(Path::new),
             )?;
             (
                 cfg.provider_id.unwrap_or_else(|| "env:muse".to_owned()),
@@ -3589,51 +3589,121 @@ pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, Str
                 res.id,
             )
         }
-    };
+    })
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn record_pending_video_take(
+    root: &Path,
+    args: &GenerateVideoArgs,
+    provider_id: &str,
+    protocol: &str,
+    model_id: &str,
+    base_url: &str,
+    upstream_job_id: &str,
+    ratio: &str,
+    duration_sec: u32,
+    idem_key: &str,
+    kf_cas: Option<&str>,
+) -> Result<String, String> {
+    let _guard = lock_db();
+    let db = open_db(root)?;
+    let next_take_no: i32 = db
+        .conn()
+        .query_row(
+            "SELECT COALESCE(MAX(take_no), 0) + 1 FROM takes WHERE shot_id = ?1 AND stage = 'video'",
+            params![&args.shot_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let tid = new_prefixed_id("tk");
+    let now = now_ms();
+    db.conn()
+        .execute(
+            "INSERT INTO takes
+             (take_id, shot_id, take_no, stage, provider_id, protocol, model_id, provider_params_json,
+              upstream_job_id, idempotency_key, keyframe_cas_sha256, lifecycle_state, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'video', ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'reconcile_pending', ?11, ?11)",
+            params![
+                tid,
+                args.shot_id,
+                next_take_no,
+                provider_id,
+                protocol,
+                model_id,
+                json!({
+                    "ratio": ratio,
+                    "durationSec": duration_sec,
+                    "baseUrl": base_url,
+                    "generateAudio": args.generate_audio,
+                })
+                .to_string(),
+                upstream_job_id,
+                idem_key,
+                kf_cas,
+                now,
+            ],
+        )
+        .map_err(|e| format!("记录视频异步 Take 失败：{e}"))?;
+    Ok(tid)
+}
+
+/// 9. 提交镜头 AI 视频生成（支持火山 Seedance / 硅基流动 Wan2.2-14B / Muse / 显式演练模式）。
+pub fn generate_video(root: &Path, args: GenerateVideoArgs) -> Result<Value, String> {
+    let (shot, kf_cas, kf_path, ratio, prior_video_attempts) =
+        load_video_generation_context(root, &args)?;
+
+    let motion_prompt = shot
+        .compiled_prompts
+        .as_ref()
+        .map(|p| p.motion_prompt.positive.clone())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| shot.shot_purpose.clone());
+    let negative_prompt = shot
+        .compiled_prompts
+        .as_ref()
+        .map(|p| p.motion_prompt.negative.clone())
+        .filter(|s| !s.trim().is_empty());
+    let duration_sec = args
+        .duration_sec
+        .unwrap_or_else(|| shot.duration_sec.round().clamp(4.0, 10.0) as u32);
+    let idem_key = args
+        .idempotency_key
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("vid:{}:{}", args.shot_id, now_ms()));
+
+    // 显式演练模式：立刻产出带真实运动条纹的 MP4 并走完 Observed → JEV Reviewed 全链路
+    if is_mock_mode(root) {
+        return generate_video_mock(root, &args, kf_cas, &ratio, idem_key, prior_video_attempts);
+    }
+
+    let (provider_id, protocol, model_id, base_url, upstream_job_id) = submit_commercial_video_job(
+        root,
+        &args,
+        kf_path.as_deref(),
+        &motion_prompt,
+        negative_prompt,
+        &ratio,
+        duration_sec,
+    )?;
 
     // 写入 Take（状态为 reconcile_pending 直到上游成片下载完成才进入 generated → observed → reviewed）
-    let take_id = {
-        let _guard = lock_db();
-        let db = open_db(root)?;
-        let next_take_no: i32 = db
-            .conn()
-            .query_row(
-                "SELECT COALESCE(MAX(take_no), 0) + 1 FROM takes WHERE shot_id = ?1 AND stage = 'video'",
-                params![&args.shot_id],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        let tid = new_prefixed_id("tk");
-        let now = now_ms();
-        db.conn()
-            .execute(
-                "INSERT INTO takes
-                 (take_id, shot_id, take_no, stage, provider_id, protocol, model_id, provider_params_json,
-                  upstream_job_id, idempotency_key, keyframe_cas_sha256, lifecycle_state, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, 'video', ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'reconcile_pending', ?11, ?11)",
-                params![
-                    tid,
-                    args.shot_id,
-                    next_take_no,
-                    provider_id,
-                    protocol,
-                    model_id,
-                    json!({
-                        "ratio": ratio,
-                        "durationSec": duration_sec,
-                        "baseUrl": base_url,
-                        "generateAudio": args.generate_audio,
-                    })
-                    .to_string(),
-                    upstream_job_id,
-                    idem_key,
-                    kf_cas,
-                    now,
-                ],
-            )
-            .map_err(|e| format!("记录视频异步 Take 失败：{e}"))?;
-        tid
-    };
+    let take_id = record_pending_video_take(
+        root,
+        &args,
+        &provider_id,
+        &protocol,
+        &model_id,
+        &base_url,
+        &upstream_job_id,
+        &ratio,
+        duration_sec,
+        &idem_key,
+        kf_cas.as_deref(),
+    )?;
 
     let mut detail = story_detail(root, &args.story_id)?;
     detail["takeId"] = Value::String(take_id);
