@@ -786,381 +786,414 @@ fn percent_encode_utf8(input: &str) -> String {
     out
 }
 
-fn fetch_direct_platform(plat_id: &str) -> Vec<HotspotItem> {
+#[inline(never)]
+fn fetch_direct_weibo() -> Vec<HotspotItem> {
     let mut items = Vec::new();
-    match plat_id {
-        "weibo" => {
-            if let Some(v) = fetch_json_url(
-                "https://weibo.com/ajax/statuses/hot_band",
-                Some("https://weibo.com/"),
-            ) {
-                if let Some(arr) = v
-                    .get("data")
-                    .and_then(|d| d.get("band_list"))
-                    .and_then(|l| l.as_array())
-                {
-                    for (idx, row) in arr.iter().take(25).enumerate() {
-                        let word = row
-                            .get("word")
-                            .or_else(|| row.get("note"))
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if word.is_empty() {
-                            continue;
-                        }
-                        let num = row.get("num").and_then(|x| x.as_f64()).unwrap_or(0.0);
-                        let cat = row
-                            .get("category")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        let q = percent_encode_utf8(&word);
-                        items.push(HotspotItem {
-                            id: format!("weibo-{}", idx + 1),
-                            platform: "weibo".to_owned(),
-                            platform_zh: "微博".to_owned(),
-                            title: word,
-                            url: format!("https://s.weibo.com/weibo?q=%23{q}%23"),
-                            hot: format_hot_score(num, idx),
-                            rank: (idx + 1) as u64,
-                            excerpt: if cat.is_empty() {
-                                String::new()
-                            } else {
-                                format!("分类：{cat}")
-                            },
-                            total_score: num,
-                        });
-                    }
+    if let Some(v) = fetch_json_url(
+        "https://weibo.com/ajax/statuses/hot_band",
+        Some("https://weibo.com/"),
+    ) {
+        if let Some(arr) = v
+            .get("data")
+            .and_then(|d| d.get("band_list"))
+            .and_then(|l| l.as_array())
+        {
+            for (idx, row) in arr.iter().take(25).enumerate() {
+                let word = row
+                    .get("word")
+                    .or_else(|| row.get("note"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if word.is_empty() {
+                    continue;
                 }
+                let num = row.get("num").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                let cat = row
+                    .get("category")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let q = percent_encode_utf8(&word);
+                items.push(HotspotItem {
+                    id: format!("weibo-{}", idx + 1),
+                    platform: "weibo".to_owned(),
+                    platform_zh: "微博".to_owned(),
+                    title: word,
+                    url: format!("https://s.weibo.com/weibo?q=%23{q}%23"),
+                    hot: format_hot_score(num, idx),
+                    rank: (idx + 1) as u64,
+                    excerpt: if cat.is_empty() {
+                        String::new()
+                    } else {
+                        format!("分类：{cat}")
+                    },
+                    total_score: num,
+                });
             }
         }
-        "baidu" => {
-            if let Some(v) = fetch_json_url(
-                "https://top.baidu.com/api/board?platform=wise&tab=realtime",
-                Some("https://top.baidu.com/"),
-            ) {
-                if let Some(arr) = v
-                    .get("data")
-                    .and_then(|d| d.get("cards"))
-                    .and_then(|c| c.get(0))
-                    .and_then(|c| c.get("content"))
-                    .and_then(|c| c.get(0))
-                    .and_then(|c| c.get("content"))
-                    .and_then(|c| c.as_array())
-                {
-                    for (idx, row) in arr.iter().take(25).enumerate() {
-                        let title = row
-                            .get("word")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if title.is_empty() {
-                            continue;
-                        }
-                        let score = row
-                            .get("hotScore")
-                            .and_then(|x| x.as_str())
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .or_else(|| row.get("hotScore").and_then(|x| x.as_f64()))
-                            .unwrap_or(0.0);
-                        let excerpt = row
-                            .get("desc")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        let url = row
-                            .get("url")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        items.push(HotspotItem {
-                            id: format!("baidu-{}", idx + 1),
-                            platform: "baidu".to_owned(),
-                            platform_zh: "百度热搜".to_owned(),
-                            title,
-                            url,
-                            hot: format_hot_score(score, idx),
-                            rank: (idx + 1) as u64,
-                            excerpt,
-                            total_score: score,
-                        });
-                    }
-                }
-            }
-        }
-        "toutiao" => {
-            if let Some(v) = fetch_json_url(
-                "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc",
-                Some("https://www.toutiao.com/"),
-            ) {
-                if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
-                    for (idx, row) in arr.iter().take(25).enumerate() {
-                        let title = row
-                            .get("Title")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if title.is_empty() {
-                            continue;
-                        }
-                        let score = row
-                            .get("HotValue")
-                            .and_then(|x| x.as_str())
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .or_else(|| row.get("HotValue").and_then(|x| x.as_f64()))
-                            .unwrap_or(0.0);
-                        let url = row
-                            .get("Url")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        let label = row
-                            .get("LabelDesc")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        items.push(HotspotItem {
-                            id: format!("toutiao-{}", idx + 1),
-                            platform: "toutiao".to_owned(),
-                            platform_zh: "今日头条".to_owned(),
-                            title,
-                            url,
-                            hot: format_hot_score(score, idx),
-                            rank: (idx + 1) as u64,
-                            excerpt: label.to_owned(),
-                            total_score: score,
-                        });
-                    }
-                }
-            }
-        }
-        "zhihu" => {
-            if let Some(v) = fetch_json_url(
-                "https://api.zhihu.com/topstory/hot-lists/total?limit=25",
-                Some("https://www.zhihu.com/hot"),
-            ) {
-                if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
-                    for (idx, row) in arr.iter().take(25).enumerate() {
-                        let Some(target) = row.get("target") else {
-                            continue;
-                        };
-                        let title = target
-                            .get("title")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if title.is_empty() {
-                            continue;
-                        }
-                        let qid = target
-                            .get("id")
-                            .and_then(|x| x.as_u64())
-                            .map(|n| n.to_string())
-                            .unwrap_or_default();
-                        let hot = row
-                            .get("detail_text")
-                            .and_then(|x| x.as_str())
-                            .filter(|s| !s.trim().is_empty())
-                            .map(|s| s.trim().to_owned())
-                            .unwrap_or_else(|| format!("热榜 #{}", idx + 1));
-                        let excerpt = target
-                            .get("excerpt")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        items.push(HotspotItem {
-                            id: format!("zhihu-{}", idx + 1),
-                            platform: "zhihu".to_owned(),
-                            platform_zh: "知乎".to_owned(),
-                            title,
-                            url: if qid.is_empty() {
-                                "https://www.zhihu.com/hot".to_owned()
-                            } else {
-                                format!("https://www.zhihu.com/question/{qid}")
-                            },
-                            hot,
-                            rank: (idx + 1) as u64,
-                            excerpt,
-                            total_score: 0.0,
-                        });
-                    }
-                }
-            }
-        }
-        "bilibili" => {
-            if let Some(v) = fetch_json_url(
-                "https://api.bilibili.com/x/web-interface/popular?ps=25&pn=1",
-                Some("https://www.bilibili.com/"),
-            ) {
-                if let Some(arr) = v
-                    .get("data")
-                    .and_then(|d| d.get("list"))
-                    .and_then(|l| l.as_array())
-                {
-                    for (idx, row) in arr.iter().take(25).enumerate() {
-                        let title = row
-                            .get("title")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if title.is_empty() {
-                            continue;
-                        }
-                        let bvid = row.get("bvid").and_then(|x| x.as_str()).unwrap_or("");
-                        let views = row
-                            .get("stat")
-                            .and_then(|s| s.get("view"))
-                            .and_then(|x| x.as_f64())
-                            .unwrap_or(0.0);
-                        let excerpt = row
-                            .get("desc")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        items.push(HotspotItem {
-                            id: format!("bilibili-{}", idx + 1),
-                            platform: "bilibili".to_owned(),
-                            platform_zh: "B站热门".to_owned(),
-                            title,
-                            url: if bvid.is_empty() {
-                                "https://www.bilibili.com/v/popular/all".to_owned()
-                            } else {
-                                format!("https://www.bilibili.com/video/{bvid}")
-                            },
-                            hot: if views >= 10000.0 {
-                                format!("播放 {:.1}万", views / 10000.0)
-                            } else {
-                                format!("热榜 #{}", idx + 1)
-                            },
-                            rank: (idx + 1) as u64,
-                            excerpt,
-                            total_score: views,
-                        });
-                    }
-                }
-            }
-        }
-        "sspai" => {
-            if let Some(v) = fetch_json_url(
-                "https://sspai.com/api/v1/article/tag/page/get?limit=20&offset=0&tag=%E7%83%AD%E9%97%A8%E6%96%87%E7%AB%A0&released=false",
-                Some("https://sspai.com/"),
-            ) {
-                if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
-                    for (idx, row) in arr.iter().take(20).enumerate() {
-                        let title = row
-                            .get("title")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if title.is_empty() {
-                            continue;
-                        }
-                        let id_num = row.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
-                        let likes = row.get("like_count").and_then(|x| x.as_u64()).unwrap_or(0);
-                        let excerpt = row
-                            .get("summary")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        items.push(HotspotItem {
-                            id: format!("sspai-{}", idx + 1),
-                            platform: "sspai".to_owned(),
-                            platform_zh: "少数派".to_owned(),
-                            title,
-                            url: format!("https://sspai.com/post/{id_num}"),
-                            hot: if likes > 0 {
-                                format!("点赞 {likes}")
-                            } else {
-                                format!("推荐 #{}", idx + 1)
-                            },
-                            rank: (idx + 1) as u64,
-                            excerpt,
-                            total_score: likes as f64,
-                        });
-                    }
-                }
-            }
-        }
-        "thepaper" => {
-            if let Some(v) = fetch_json_url(
-                "https://cache.thepaper.cn/contentapi/wwwIndex/rightSidebar",
-                Some("https://www.thepaper.cn/"),
-            ) {
-                if let Some(arr) = v
-                    .get("data")
-                    .and_then(|d| d.get("hotNews"))
-                    .and_then(|h| h.as_array())
-                {
-                    for (idx, row) in arr.iter().take(20).enumerate() {
-                        let title = row
-                            .get("name")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim()
-                            .to_owned();
-                        if title.is_empty() {
-                            continue;
-                        }
-                        let cont_id = row
-                            .get("contId")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        let pub_time = row
-                            .get("pubTime")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        let praise = row
-                            .get("praiseTimes")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .trim();
-                        items.push(HotspotItem {
-                            id: format!("thepaper-{}", idx + 1),
-                            platform: "thepaper".to_owned(),
-                            platform_zh: "澎湃热榜".to_owned(),
-                            title,
-                            url: if cont_id.is_empty() {
-                                "https://www.thepaper.cn/".to_owned()
-                            } else {
-                                format!("https://www.thepaper.cn/newsDetail_forward_{cont_id}")
-                            },
-                            hot: if !praise.is_empty() {
-                                format!("赞 {praise}")
-                            } else if !pub_time.is_empty() {
-                                pub_time.to_owned()
-                            } else {
-                                format!("热榜 #{}", idx + 1)
-                            },
-                            rank: (idx + 1) as u64,
-                            excerpt: if pub_time.is_empty() {
-                                String::new()
-                            } else {
-                                format!("发布于 {pub_time}")
-                            },
-                            total_score: praise.parse::<f64>().unwrap_or(0.0),
-                        });
-                    }
-                }
-            }
-        }
-        _ => {}
     }
     items
+}
+
+#[inline(never)]
+fn fetch_direct_baidu() -> Vec<HotspotItem> {
+    let mut items = Vec::new();
+    if let Some(v) = fetch_json_url(
+        "https://top.baidu.com/api/board?platform=wise&tab=realtime",
+        Some("https://top.baidu.com/"),
+    ) {
+        if let Some(arr) = v
+            .get("data")
+            .and_then(|d| d.get("cards"))
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("content"))
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("content"))
+            .and_then(|c| c.as_array())
+        {
+            for (idx, row) in arr.iter().take(25).enumerate() {
+                let title = row
+                    .get("word")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let score = row
+                    .get("hotScore")
+                    .and_then(|x| x.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .or_else(|| row.get("hotScore").and_then(|x| x.as_f64()))
+                    .unwrap_or(0.0);
+                let excerpt = row
+                    .get("desc")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                let url = row
+                    .get("url")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                items.push(HotspotItem {
+                    id: format!("baidu-{}", idx + 1),
+                    platform: "baidu".to_owned(),
+                    platform_zh: "百度热搜".to_owned(),
+                    title,
+                    url,
+                    hot: format_hot_score(score, idx),
+                    rank: (idx + 1) as u64,
+                    excerpt,
+                    total_score: score,
+                });
+            }
+        }
+    }
+    items
+}
+
+#[inline(never)]
+fn fetch_direct_toutiao() -> Vec<HotspotItem> {
+    let mut items = Vec::new();
+    if let Some(v) = fetch_json_url(
+        "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc",
+        Some("https://www.toutiao.com/"),
+    ) {
+        if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
+            for (idx, row) in arr.iter().take(25).enumerate() {
+                let title = row
+                    .get("Title")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let score = row
+                    .get("HotValue")
+                    .and_then(|x| x.as_str())
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .or_else(|| row.get("HotValue").and_then(|x| x.as_f64()))
+                    .unwrap_or(0.0);
+                let url = row
+                    .get("Url")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                let label = row
+                    .get("LabelDesc")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                items.push(HotspotItem {
+                    id: format!("toutiao-{}", idx + 1),
+                    platform: "toutiao".to_owned(),
+                    platform_zh: "今日头条".to_owned(),
+                    title,
+                    url,
+                    hot: format_hot_score(score, idx),
+                    rank: (idx + 1) as u64,
+                    excerpt: label.to_owned(),
+                    total_score: score,
+                });
+            }
+        }
+    }
+    items
+}
+
+#[inline(never)]
+fn fetch_direct_zhihu() -> Vec<HotspotItem> {
+    let mut items = Vec::new();
+    if let Some(v) = fetch_json_url(
+        "https://api.zhihu.com/topstory/hot-lists/total?limit=25",
+        Some("https://www.zhihu.com/hot"),
+    ) {
+        if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
+            for (idx, row) in arr.iter().take(25).enumerate() {
+                let Some(target) = row.get("target") else {
+                    continue;
+                };
+                let title = target
+                    .get("title")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let qid = target
+                    .get("id")
+                    .and_then(|x| x.as_u64())
+                    .map(|n| n.to_string())
+                    .unwrap_or_default();
+                let hot = row
+                    .get("detail_text")
+                    .and_then(|x| x.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.trim().to_owned())
+                    .unwrap_or_else(|| format!("热榜 #{}", idx + 1));
+                let excerpt = target
+                    .get("excerpt")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                items.push(HotspotItem {
+                    id: format!("zhihu-{}", idx + 1),
+                    platform: "zhihu".to_owned(),
+                    platform_zh: "知乎".to_owned(),
+                    title,
+                    url: if qid.is_empty() {
+                        "https://www.zhihu.com/hot".to_owned()
+                    } else {
+                        format!("https://www.zhihu.com/question/{qid}")
+                    },
+                    hot,
+                    rank: (idx + 1) as u64,
+                    excerpt,
+                    total_score: 0.0,
+                });
+            }
+        }
+    }
+    items
+}
+
+#[inline(never)]
+fn fetch_direct_bilibili() -> Vec<HotspotItem> {
+    let mut items = Vec::new();
+    if let Some(v) = fetch_json_url(
+        "https://api.bilibili.com/x/web-interface/popular?ps=25&pn=1",
+        Some("https://www.bilibili.com/"),
+    ) {
+        if let Some(arr) = v
+            .get("data")
+            .and_then(|d| d.get("list"))
+            .and_then(|l| l.as_array())
+        {
+            for (idx, row) in arr.iter().take(25).enumerate() {
+                let title = row
+                    .get("title")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let bvid = row.get("bvid").and_then(|x| x.as_str()).unwrap_or("");
+                let views = row
+                    .get("stat")
+                    .and_then(|s| s.get("view"))
+                    .and_then(|x| x.as_f64())
+                    .unwrap_or(0.0);
+                let excerpt = row
+                    .get("desc")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                items.push(HotspotItem {
+                    id: format!("bilibili-{}", idx + 1),
+                    platform: "bilibili".to_owned(),
+                    platform_zh: "B站热门".to_owned(),
+                    title,
+                    url: if bvid.is_empty() {
+                        "https://www.bilibili.com/v/popular/all".to_owned()
+                    } else {
+                        format!("https://www.bilibili.com/video/{bvid}")
+                    },
+                    hot: if views >= 10000.0 {
+                        format!("播放 {:.1}万", views / 10000.0)
+                    } else {
+                        format!("热榜 #{}", idx + 1)
+                    },
+                    rank: (idx + 1) as u64,
+                    excerpt,
+                    total_score: views,
+                });
+            }
+        }
+    }
+    items
+}
+
+#[inline(never)]
+fn fetch_direct_sspai() -> Vec<HotspotItem> {
+    let mut items = Vec::new();
+    if let Some(v) = fetch_json_url(
+        "https://sspai.com/api/v1/article/tag/page/get?limit=20&offset=0&tag=%E7%83%AD%E9%97%A8%E6%96%87%E7%AB%A0&released=false",
+        Some("https://sspai.com/"),
+    ) {
+        if let Some(arr) = v.get("data").and_then(|d| d.as_array()) {
+            for (idx, row) in arr.iter().take(20).enumerate() {
+                let title = row
+                    .get("title")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let id_num = row.get("id").and_then(|x| x.as_u64()).unwrap_or(0);
+                let likes = row.get("like_count").and_then(|x| x.as_u64()).unwrap_or(0);
+                let excerpt = row
+                    .get("summary")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                items.push(HotspotItem {
+                    id: format!("sspai-{}", idx + 1),
+                    platform: "sspai".to_owned(),
+                    platform_zh: "少数派".to_owned(),
+                    title,
+                    url: format!("https://sspai.com/post/{id_num}"),
+                    hot: if likes > 0 {
+                        format!("点赞 {likes}")
+                    } else {
+                        format!("推荐 #{}", idx + 1)
+                    },
+                    rank: (idx + 1) as u64,
+                    excerpt,
+                    total_score: likes as f64,
+                });
+            }
+        }
+    }
+    items
+}
+
+#[inline(never)]
+fn fetch_direct_thepaper() -> Vec<HotspotItem> {
+    let mut items = Vec::new();
+    if let Some(v) = fetch_json_url(
+        "https://cache.thepaper.cn/contentapi/wwwIndex/rightSidebar",
+        Some("https://www.thepaper.cn/"),
+    ) {
+        if let Some(arr) = v
+            .get("data")
+            .and_then(|d| d.get("hotNews"))
+            .and_then(|h| h.as_array())
+        {
+            for (idx, row) in arr.iter().take(20).enumerate() {
+                let title = row
+                    .get("name")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned();
+                if title.is_empty() {
+                    continue;
+                }
+                let cont_id = row
+                    .get("contId")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let pub_time = row
+                    .get("pubTime")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let praise = row
+                    .get("praiseTimes")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim();
+                items.push(HotspotItem {
+                    id: format!("thepaper-{}", idx + 1),
+                    platform: "thepaper".to_owned(),
+                    platform_zh: "澎湃热榜".to_owned(),
+                    title,
+                    url: if cont_id.is_empty() {
+                        "https://www.thepaper.cn/".to_owned()
+                    } else {
+                        format!("https://www.thepaper.cn/newsDetail_forward_{cont_id}")
+                    },
+                    hot: if !praise.is_empty() {
+                        format!("赞 {praise}")
+                    } else if !pub_time.is_empty() {
+                        pub_time.to_owned()
+                    } else {
+                        format!("热榜 #{}", idx + 1)
+                    },
+                    rank: (idx + 1) as u64,
+                    excerpt: if pub_time.is_empty() {
+                        String::new()
+                    } else {
+                        format!("发布于 {pub_time}")
+                    },
+                    total_score: praise.parse::<f64>().unwrap_or(0.0),
+                });
+            }
+        }
+    }
+    items
+}
+
+fn fetch_direct_platform(plat_id: &str) -> Vec<HotspotItem> {
+    match plat_id {
+        "weibo" => fetch_direct_weibo(),
+        "baidu" => fetch_direct_baidu(),
+        "toutiao" => fetch_direct_toutiao(),
+        "zhihu" => fetch_direct_zhihu(),
+        "bilibili" => fetch_direct_bilibili(),
+        "sspai" => fetch_direct_sspai(),
+        "thepaper" => fetch_direct_thepaper(),
+        _ => Vec::new(),
+    }
 }
 
 fn fetch_direct_live_hotspots() -> (Vec<HotspotItem>, Vec<HotspotPlatform>, usize) {
