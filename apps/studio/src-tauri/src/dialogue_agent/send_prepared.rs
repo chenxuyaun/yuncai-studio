@@ -90,6 +90,144 @@ pub(super) fn dialogue_agent_send_prepared(
     let mut audit_log: Vec<DialogueAuditEntry> = Vec::new();
     let mut checkpoints: Vec<String> = vec!["intent_classified".to_owned()];
 
+    let Classified {
+        llm_plan_opt,
+        intent,
+        pipeline_clarify,
+    } = classify_turn(
+        root,
+        user_text,
+        provider_id,
+        offline_mode,
+        &selected_model,
+        &selected_bot,
+        handoff_depth,
+        &bound_pid,
+        &bound_wk,
+        &history_msgs,
+        &vision_images,
+        &mut checkpoints,
+        &mut audit_log,
+    );
+
+    let mut turn = TurnState {
+        tool_calls,
+        citations,
+        audit_log,
+        checkpoints,
+        task_opt: None,
+        plan: None,
+        pending_ticket: None,
+        used_streaming: false,
+        delivery_status: "reply_only".to_owned(),
+        reply_text: String::new(),
+        reasoning_text: String::new(),
+        total_tokens: 0,
+        run_error: None,
+        next_actions: Vec::new(),
+    };
+
+    // 按意图分发。各分支的执行体在 send_prepared/ 子模块里；这里只负责路由。
+    {
+        let cx = SendCtx {
+            root,
+            thread_id,
+            user_text,
+            provider_id,
+            use_knowledge,
+            offline_mode,
+            run_id: &run_id,
+            msg_id: &msg_id,
+            stream_ctx,
+            started,
+            selected_model: &selected_model,
+            effective_skill: &effective_skill,
+            selected_bot: &selected_bot,
+            handoff_parent_run_id: &handoff_parent_run_id,
+            handoff_depth,
+            bound_pid: &bound_pid,
+            bound_wk: &bound_wk,
+            vision_images: &vision_images,
+            llm_plan_opt: &llm_plan_opt,
+            intent: &intent,
+            pipeline_clarify: &pipeline_clarify,
+        };
+        let st = &mut turn;
+        match intent.as_str() {
+            "bot_handoff" => handoff::on_bot_handoff(cx, st)?,
+            "character_to_comic" => cross_studio::on_character_to_comic(cx, st)?,
+            "novel_to_comic" => cross_studio::on_novel_to_comic(cx, st)?,
+            "image_jobs_status" => image_results::on_image_jobs_status(cx, st)?,
+            "image_results_apply_all" => image_results::on_image_results_apply_all(cx, st)?,
+            "image_result_apply" => image_results::on_image_result_apply(cx, st)?,
+            "image_mask_edit" => image_results::on_image_mask_edit(cx, st)?,
+            "novel_continue" | "novel_rewrite" | "novel_outline" => novel::on_novel_write(cx, st)?,
+            "memory_manage" => project_memory::on_memory_manage(cx, st)?,
+            "character_create" => character_card::on_character_create(cx, st)?,
+            "novel_review" => novel::on_novel_review(cx, st)?,
+            "script_pipeline" => script::on_script_pipeline(cx, st)?,
+            "clarify_needed" => reply::on_clarify_needed(cx, st)?,
+            "locate_object" => workspace_query::on_locate_object(cx, st)?,
+            "project_query" => workspace_query::on_project_query(cx, st)?,
+            "creative_plan" => workspace_query::on_creative_plan(cx, st)?,
+            "execute_task" => execute_task::on_execute_task(cx, st)?,
+            "result_check" => workspace_query::on_result_check(cx, st)?,
+            _ => reply::on_direct_reply(cx, st, history_msgs)?,
+        }
+    }
+
+    // 组装回复与运行记录并落盘（runs + 审批票据、对话线程）。
+    persist_turn(
+        TurnMeta {
+            root,
+            thread_id,
+            user_text,
+            run_id,
+            msg_id,
+            started,
+            dlg_path,
+            selected_model,
+            effective_skill,
+            selected_bot,
+            handoff_from_bot_id,
+            handoff_parent_run_id,
+            handoff_depth,
+            transient_bot_handoff,
+            bound_pid,
+            bound_wk,
+            clean_idem,
+            intent,
+        },
+        turn,
+    )
+}
+
+/// 意图分类的结果：后续分发只用到这三项。
+struct Classified {
+    llm_plan_opt: Option<LlmPlanOutput>,
+    intent: String,
+    pipeline_clarify: Option<String>,
+}
+
+/// 意图分类：模型结构化规划（可跳过或降级）→ 本地规则路由 → Bot 交接覆盖。
+/// 过程记录写进 `checkpoints` / `audit_log`；不落盘、不产生副作用。
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn classify_turn(
+    root: &Path,
+    user_text: &str,
+    provider_id: Option<&str>,
+    offline_mode: bool,
+    selected_model: &str,
+    selected_bot: &Option<saios_store::AgentBotProfile>,
+    handoff_depth: u32,
+    bound_pid: &Option<String>,
+    bound_wk: &Option<String>,
+    history_msgs: &[ChatMessageInput],
+    vision_images: &[std::path::PathBuf],
+    checkpoints: &mut Vec<String>,
+    audit_log: &mut Vec<DialogueAuditEntry>,
+) -> Classified {
     let skip_planning = !offline_mode
         && (!vision_images.is_empty()
             || should_skip_intent_planning(user_text, bound_pid.is_some())
@@ -258,71 +396,58 @@ pub(super) fn dialogue_agent_send_prepared(
         intent = "bot_handoff".to_owned();
         pipeline_clarify = None;
     }
-    let mut turn = TurnState {
-        tool_calls,
-        citations,
-        audit_log,
-        checkpoints,
-        task_opt: None,
-        plan: None,
-        pending_ticket: None,
-        used_streaming: false,
-        delivery_status: "reply_only".to_owned(),
-        reply_text: String::new(),
-        reasoning_text: String::new(),
-        total_tokens: 0,
-        run_error: None,
-        next_actions: Vec::new(),
-    };
-
-    // 按意图分发。各分支的执行体在 send_prepared/ 子模块里；这里只负责路由。
-    {
-        let cx = SendCtx {
-            root,
-            thread_id,
-            user_text,
-            provider_id,
-            use_knowledge,
-            offline_mode,
-            run_id: &run_id,
-            msg_id: &msg_id,
-            stream_ctx,
-            started,
-            selected_model: &selected_model,
-            effective_skill: &effective_skill,
-            selected_bot: &selected_bot,
-            handoff_parent_run_id: &handoff_parent_run_id,
-            handoff_depth,
-            bound_pid: &bound_pid,
-            bound_wk: &bound_wk,
-            vision_images: &vision_images,
-            llm_plan_opt: &llm_plan_opt,
-            intent: &intent,
-            pipeline_clarify: &pipeline_clarify,
-        };
-        let st = &mut turn;
-        match intent.as_str() {
-            "bot_handoff" => handoff::on_bot_handoff(cx, st)?,
-            "character_to_comic" => cross_studio::on_character_to_comic(cx, st)?,
-            "novel_to_comic" => cross_studio::on_novel_to_comic(cx, st)?,
-            "image_jobs_status" => image_results::on_image_jobs_status(cx, st)?,
-            "image_results_apply_all" => image_results::on_image_results_apply_all(cx, st)?,
-            "image_result_apply" => image_results::on_image_result_apply(cx, st)?,
-            "image_mask_edit" => image_results::on_image_mask_edit(cx, st)?,
-            "novel_continue" | "novel_rewrite" | "novel_outline" => novel::on_novel_write(cx, st)?,
-            "memory_manage" => project_memory::on_memory_manage(cx, st)?,
-            "character_create" => character_card::on_character_create(cx, st)?,
-            "novel_review" => novel::on_novel_review(cx, st)?,
-            "script_pipeline" => script::on_script_pipeline(cx, st)?,
-            "clarify_needed" => reply::on_clarify_needed(cx, st)?,
-            "locate_object" => workspace_query::on_locate_object(cx, st)?,
-            "project_query" => workspace_query::on_project_query(cx, st)?,
-            "creative_plan" => workspace_query::on_creative_plan(cx, st)?,
-            "execute_task" => execute_task::on_execute_task(cx, st)?,
-            "result_check" => workspace_query::on_result_check(cx, st)?,
-            _ => reply::on_direct_reply(cx, st, history_msgs)?,
-        }
+    Classified {
+        llm_plan_opt,
+        intent,
+        pipeline_clarify,
     }
+}
+
+/// 收尾阶段需要的、由主流程移交所有权的上下文。字段与原局部变量一一对应。
+struct TurnMeta<'a> {
+    root: &'a Path,
+    thread_id: &'a str,
+    user_text: &'a str,
+    run_id: String,
+    msg_id: String,
+    started: std::time::Instant,
+    dlg_path: PathBuf,
+    selected_model: String,
+    effective_skill: Option<String>,
+    selected_bot: Option<saios_store::AgentBotProfile>,
+    handoff_from_bot_id: Option<String>,
+    handoff_parent_run_id: Option<String>,
+    handoff_depth: u32,
+    transient_bot_handoff: bool,
+    bound_pid: Option<String>,
+    bound_wk: Option<String>,
+    clean_idem: Option<String>,
+    intent: String,
+}
+
+/// 收尾：Bot 工具授权复核 → 组装 `DialogueMessage` / `DialogueRunRecord` → 落盘 runs 与线程 → 返回给前端的 JSON。
+#[inline(never)]
+fn persist_turn(meta: TurnMeta<'_>, turn: TurnState) -> Result<Value, String> {
+    let TurnMeta {
+        root,
+        thread_id,
+        user_text,
+        run_id,
+        msg_id,
+        started,
+        dlg_path,
+        selected_model,
+        effective_skill,
+        selected_bot,
+        handoff_from_bot_id,
+        handoff_parent_run_id,
+        handoff_depth,
+        transient_bot_handoff,
+        bound_pid,
+        bound_wk,
+        clean_idem,
+        intent,
+    } = meta;
     let TurnState {
         tool_calls,
         citations,
