@@ -1305,6 +1305,434 @@ pub fn set_active_novel_target(
     }))
 }
 
+#[inline(never)]
+fn chat_novel_deconstruct(
+    root: &Path,
+    args: &ChatNovelSubmitArgs,
+    user_text: &str,
+    has_raw: bool,
+    chosen_model: &str,
+) -> Result<Value, String> {
+    let sample = args
+        .raw_text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(user_text);
+    let res = deconstruct_novel_text(
+        root,
+        args.source_title.as_deref(),
+        args.source_kind.as_deref(),
+        sample,
+        Some(chosen_model),
+    )?;
+    let tpl = res.get("template").cloned().unwrap_or(Value::Null);
+    let tpl_name = tpl
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("拆书骨架");
+    let user_display = if has_raw {
+        if user_text.is_empty() {
+            format!(
+                "请帮我拆解参考文本「{}」的爆款结构骨架",
+                args.source_title.as_deref().unwrap_or("上传文稿")
+            )
+        } else {
+            user_text.to_owned()
+        }
+    } else {
+        user_text.chars().take(240).collect::<String>()
+    };
+    let card = json!({
+        "kind": "deconstruct_report",
+        "template": tpl,
+    });
+    let assistant_text = format!(
+        "已完成结构拆解并沉淀至模板库《{tpl_name}》（仅提炼钩子、节奏曲线、节拍骨架与文风指纹，未复制原文）。你可以直接点击下方「按此骨架开新书」生成 100% 原创作品。"
+    );
+    append_chat_novel_turn(
+        root,
+        &args.thread_id,
+        &user_display,
+        &assistant_text,
+        chosen_model,
+        "chat_novel_deconstruct",
+        card,
+        None,
+    )
+}
+
+#[inline(never)]
+fn chat_novel_open_book(
+    root: &Path,
+    thread_id: &str,
+    user_text: &str,
+    chosen_model: &str,
+) -> Result<Value, String> {
+    let sys = "你是资深中文网文与小说总策划。用户想直接通过对话开一本新书，请根据用户需求输出一套完整、可执行、有强开篇钩子的开书方案。\n\
+        严格输出纯 JSON 对象（不要带 Markdown 代码块外多余文字），格式：\
+        {\"title\": \"书名\", \"genre\": \"题材分类\", \"summary\": \"120字以内核心梗概与主线冲突\", \"worldRules\": [{\"category\": \"规则\", \"title\": \"世界规则名\", \"content\": \"硬性规则描述\"}], \"characters\": [{\"name\": \"角色名\", \"role\": \"身份定位\", \"desire\": \"核心欲望\", \"fear\": \"最大恐惧\", \"belief\": \"核心信念\", \"secret\": \"隐秘底牌\", \"currentState\": \"开局状态\", \"knowledgeBoundary\": \"开局未知信息\"}], \"styleRules\": [\"文风规则1\", \"文风规则2\"], \"chapters\": [{\"title\": \"第 1 章 标题\", \"pov\": \"视角角色\", \"outline\": \"因果细纲（触发→选择→后果）\", \"sceneBeats\": [\"节拍1\", \"节拍2\", \"节拍3\"]}]}（规划 3 章起步）。";
+    let res = chat_complete_v2_blocking(
+        root,
+        &[
+            ChatMessageInput {
+                role: "system".to_owned(),
+                content: sys.to_owned(),
+            },
+            ChatMessageInput {
+                role: "user".to_owned(),
+                content: user_text.to_owned(),
+            },
+        ],
+        None,
+        Some(chosen_model),
+        Some(3200),
+        Some(0.75),
+    )?;
+    let mut proposal = extract_json_object(&res.content).unwrap_or_else(|| {
+        json!({
+            "title": "未命名新书",
+            "genre": "原创小说",
+            "summary": user_text,
+            "worldRules": [],
+            "characters": [],
+            "styleRules": ["注重画面细节与人物动作，避免抽象空话"],
+            "chapters": [{
+                "title": "第 1 章 初露端倪",
+                "pov": "主角",
+                "outline": user_text,
+                "sceneBeats": ["开场钩子", "冲突升级", "尾声悬念"]
+            }]
+        })
+    });
+    // 补齐兜底标题/章节
+    if proposal
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("")
+        .is_empty()
+    {
+        proposal["title"] = json!("未命名新书");
+    }
+    let title = proposal["title"]
+        .as_str()
+        .unwrap_or("未命名新书")
+        .to_owned();
+    let genre = proposal
+        .get("genre")
+        .and_then(|v| v.as_str())
+        .unwrap_or("原创小说");
+    let card = json!({
+        "kind": "book_proposal",
+        "status": "pending",
+        "committed": false,
+        "proposal": proposal,
+    });
+    let assistant_text = format!(
+        "已为你拟好《{title}》（{genre}）的开书方案，包含核心世界规则、主角档案与前几章细纲。确认后点下方「一键建书并写第 1 章」即可直接开写，后续在对话里一句话就能追改。"
+    );
+    append_chat_novel_turn(
+        root,
+        thread_id,
+        user_text,
+        &assistant_text,
+        &res.model,
+        "chat_novel",
+        card,
+        None,
+    )
+}
+
+#[inline(never)]
+fn chat_novel_to_script(
+    root: &Path,
+    thread_id: &str,
+    user_text: &str,
+    chosen_model: &str,
+    active_target: Option<DialogueNovelTarget>,
+) -> Result<Value, String> {
+    let target = active_target
+        .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+    let res = novel_chapter_to_script(
+        root,
+        &target.book_id,
+        &target.chapter_id,
+        Some(30),
+        Some(user_text),
+        Some(chosen_model),
+    )?;
+    let sb = res.get("storyboard").cloned().unwrap_or(Value::Null);
+    let scene_count = sb
+        .get("scenes")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let card = json!({
+        "kind": "script_storyboard",
+        "storyboard": sb,
+    });
+    let assistant_text = format!(
+        "已将《{}》{} 改编为 {scene_count} 镜标准漫剧剧本分镜（单镜 ≤ 10 秒）。你可以直接点任意镜头的「画这镜关键帧」在对话里出图，或一键送入视频/漫画编辑器。",
+        target.book_title, target.chapter_title
+    );
+    append_chat_novel_turn(
+        root,
+        thread_id,
+        user_text,
+        &assistant_text,
+        chosen_model,
+        "chat_novel_script",
+        card,
+        None,
+    )
+}
+
+#[inline(never)]
+fn chat_novel_continue_branches(
+    root: &Path,
+    thread_id: &str,
+    user_text: &str,
+    chosen_model: &str,
+    active_target: Option<DialogueNovelTarget>,
+) -> Result<Value, String> {
+    let target = active_target
+        .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+    let (book, chapter) = resolve_active_book_chapter(root, &target)?;
+    let res = novel_ai_assist(
+        root,
+        "continue_branches",
+        &book.title,
+        &chapter.title,
+        &chapter.outline,
+        &chapter.content,
+        Some(user_text),
+        Some(chosen_model),
+        Some(&book.id),
+    )?;
+    let generated = res.get("generated").and_then(|v| v.as_str()).unwrap_or("");
+    let branches = parse_branches_json(generated);
+    let card = json!({
+        "kind": "continue_branches",
+        "bookId": book.id,
+        "bookTitle": book.title,
+        "chapterId": chapter.id,
+        "chapterTitle": chapter.title,
+        "branches": branches,
+        "adoptedBranchId": Value::Null,
+        "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
+    });
+    let assistant_text = format!(
+        "已围绕《{}》{} 构思了 3 条不同后续走向（爽点推进 / 意外反转 / 暗线深化）。选中一条点「采纳此走向续写」，写入前会自动为原稿建版本快照。",
+        book.title, chapter.title
+    );
+    append_chat_novel_turn(
+        root,
+        thread_id,
+        user_text,
+        &assistant_text,
+        res.get("model")
+            .and_then(|v| v.as_str())
+            .unwrap_or(chosen_model),
+        "chat_novel",
+        card,
+        None,
+    )
+}
+
+#[inline(never)]
+fn chat_novel_write_next_chapter(
+    root: &Path,
+    thread_id: &str,
+    user_text: &str,
+    chosen_model: &str,
+    active_target: Option<DialogueNovelTarget>,
+) -> Result<Value, String> {
+    let target = active_target
+        .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+    let books = load_novels_books(root);
+    let mut book = books
+        .into_iter()
+        .find(|b| b.id == target.book_id)
+        .ok_or_else(|| "找不到当前激活的小说，请重新选择。".to_owned())?;
+    let cur_idx = book
+        .chapters
+        .iter()
+        .position(|c| c.id == target.chapter_id)
+        .unwrap_or(0);
+    let next_chapter = if cur_idx + 1 < book.chapters.len() {
+        book.chapters[cur_idx + 1].clone()
+    } else {
+        let next_no = book.chapters.len() + 1;
+        let prev_pov = book
+            .chapters
+            .last()
+            .map(|c| c.pov.clone())
+            .unwrap_or_else(|| "主角".to_owned());
+        let ch = NovelChapter {
+            id: new_id("ch"),
+            title: format!("第 {next_no} 章 新章"),
+            outline: format!("承接上一章剧情继续推进：{user_text}"),
+            content: String::new(),
+            words: 0,
+            updated_at: now_secs(),
+            volume: book
+                .chapters
+                .last()
+                .map(|c| c.volume.clone())
+                .unwrap_or_else(|| "第一卷".to_owned()),
+            status: "draft".to_owned(),
+            pov: prev_pov,
+            summary: String::new(),
+            scene_beats: Vec::new(),
+            revisions: Vec::new(),
+        };
+        book.chapters.push(ch.clone());
+        novel_save(root, book.clone())?;
+        ch
+    };
+
+    let res = novel_ai_assist(
+        root,
+        "continue",
+        &book.title,
+        &next_chapter.title,
+        &next_chapter.outline,
+        &next_chapter.content,
+        Some(user_text),
+        Some(chosen_model),
+        Some(&book.id),
+    )?;
+    let proposed = res
+        .get("generated")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let new_target = DialogueNovelTarget {
+        book_id: book.id.clone(),
+        book_title: book.title.clone(),
+        chapter_id: next_chapter.id.clone(),
+        chapter_title: next_chapter.title.clone(),
+        updated_at: now_secs(),
+    };
+    let card = json!({
+        "kind": "chapter_draft",
+        "mode": "next_chapter",
+        "applyMode": if next_chapter.content.trim().is_empty() { "replace" } else { "append" },
+        "bookId": book.id,
+        "bookTitle": book.title,
+        "chapterId": next_chapter.id,
+        "chapterTitle": next_chapter.title,
+        "instruction": user_text,
+        "previousContent": next_chapter.content,
+        "proposedContent": proposed,
+        "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
+        "adopted": false,
+    });
+    let assistant_text = format!(
+        "已为你起草《{}》{} 的初稿，并将对话焦点切换到该章。确认无误后点「采纳写入章节」即可落盘。",
+        book.title, next_chapter.title
+    );
+    append_chat_novel_turn(
+        root,
+        thread_id,
+        user_text,
+        &assistant_text,
+        res.get("model")
+            .and_then(|v| v.as_str())
+            .unwrap_or(chosen_model),
+        "chat_novel",
+        card,
+        Some(new_target),
+    )
+}
+
+#[inline(never)]
+fn chat_novel_edit_or_deslop_chapter(
+    root: &Path,
+    thread_id: &str,
+    user_text: &str,
+    chosen_model: &str,
+    active_target: Option<DialogueNovelTarget>,
+    is_deslop: bool,
+) -> Result<Value, String> {
+    let target = active_target
+        .ok_or_else(|| "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned())?;
+    let (book, chapter) = resolve_active_book_chapter(root, &target)?;
+    let wants_append = !is_deslop
+        && ["续写", "接着写", "继续写", "加一段", "往后写"]
+            .iter()
+            .any(|k| user_text.contains(k));
+    let mode = if is_deslop {
+        "deslop"
+    } else if wants_append || chapter.content.trim().is_empty() {
+        "continue"
+    } else {
+        "polish"
+    };
+    let apply_mode = if wants_append && !chapter.content.trim().is_empty() {
+        "append"
+    } else {
+        "replace"
+    };
+
+    let res = novel_ai_assist(
+        root,
+        mode,
+        &book.title,
+        &chapter.title,
+        &chapter.outline,
+        &chapter.content,
+        Some(user_text),
+        Some(chosen_model),
+        Some(&book.id),
+    )?;
+    let proposed = res
+        .get("generated")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let card = json!({
+        "kind": "chapter_draft",
+        "mode": mode,
+        "applyMode": apply_mode,
+        "bookId": book.id,
+        "bookTitle": book.title,
+        "chapterId": chapter.id,
+        "chapterTitle": chapter.title,
+        "instruction": user_text,
+        "previousContent": chapter.content,
+        "proposedContent": proposed,
+        "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
+        "adopted": false,
+    });
+    let action_label = if is_deslop {
+        "去 AI 味精修稿"
+    } else if apply_mode == "append" {
+        "续写片段"
+    } else {
+        "修订稿"
+    };
+    let assistant_text = format!(
+        "已基于《{}》{}（附带正史人物与设定上下文）生成{action_label}。确认后点「采纳写入章节」，原稿会自动保存为历史快照。",
+        book.title, chapter.title
+    );
+    append_chat_novel_turn(
+        root,
+        thread_id,
+        user_text,
+        &assistant_text,
+        res.get("model")
+            .and_then(|v| v.as_str())
+            .unwrap_or(chosen_model),
+        "chat_novel",
+        card,
+        None,
+    )
+}
+
 /// 对话优先小说入口：若当前输入命中开书/追改/去AI味/3走向/转剧本/拆书，
 /// 直接在本会话落盘用户消息 + 带 `novelCard` 的助手回复并返回 `{ handled: true, ... }`；
 /// 若未命中，返回 `{ handled: false }` 交回普通对话/智能体流处理，绝不误抢。
@@ -1354,393 +1782,36 @@ pub fn try_chat_novel(root: &Path, args: ChatNovelSubmitArgs) -> Result<Value, S
 
     match intent {
         NovelChatIntent::DeconstructText => {
-            let sample = args
-                .raw_text
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(user_text);
-            let res = deconstruct_novel_text(
-                root,
-                args.source_title.as_deref(),
-                args.source_kind.as_deref(),
-                sample,
-                Some(&chosen_model),
-            )?;
-            let tpl = res.get("template").cloned().unwrap_or(Value::Null);
-            let tpl_name = tpl
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("拆书骨架");
-            let user_display = if has_raw {
-                if user_text.is_empty() {
-                    format!(
-                        "请帮我拆解参考文本「{}」的爆款结构骨架",
-                        args.source_title.as_deref().unwrap_or("上传文稿")
-                    )
-                } else {
-                    user_text.to_owned()
-                }
-            } else {
-                user_text.chars().take(240).collect::<String>()
-            };
-            let card = json!({
-                "kind": "deconstruct_report",
-                "template": tpl,
-            });
-            let assistant_text = format!(
-                "已完成结构拆解并沉淀至模板库《{tpl_name}》（仅提炼钩子、节奏曲线、节拍骨架与文风指纹，未复制原文）。你可以直接点击下方「按此骨架开新书」生成 100% 原创作品。"
-            );
-            append_chat_novel_turn(
-                root,
-                &args.thread_id,
-                &user_display,
-                &assistant_text,
-                &chosen_model,
-                "chat_novel_deconstruct",
-                card,
-                None,
-            )
+            chat_novel_deconstruct(root, &args, user_text, has_raw, &chosen_model)
         }
-
         NovelChatIntent::OpenBook => {
-            let sys = "你是资深中文网文与小说总策划。用户想直接通过对话开一本新书，请根据用户需求输出一套完整、可执行、有强开篇钩子的开书方案。\n\
-                严格输出纯 JSON 对象（不要带 Markdown 代码块外多余文字），格式：\
-                {\"title\": \"书名\", \"genre\": \"题材分类\", \"summary\": \"120字以内核心梗概与主线冲突\", \"worldRules\": [{\"category\": \"规则\", \"title\": \"世界规则名\", \"content\": \"硬性规则描述\"}], \"characters\": [{\"name\": \"角色名\", \"role\": \"身份定位\", \"desire\": \"核心欲望\", \"fear\": \"最大恐惧\", \"belief\": \"核心信念\", \"secret\": \"隐秘底牌\", \"currentState\": \"开局状态\", \"knowledgeBoundary\": \"开局未知信息\"}], \"styleRules\": [\"文风规则1\", \"文风规则2\"], \"chapters\": [{\"title\": \"第 1 章 标题\", \"pov\": \"视角角色\", \"outline\": \"因果细纲（触发→选择→后果）\", \"sceneBeats\": [\"节拍1\", \"节拍2\", \"节拍3\"]}]}（规划 3 章起步）。";
-            let res = chat_complete_v2_blocking(
-                root,
-                &[
-                    ChatMessageInput {
-                        role: "system".to_owned(),
-                        content: sys.to_owned(),
-                    },
-                    ChatMessageInput {
-                        role: "user".to_owned(),
-                        content: user_text.to_owned(),
-                    },
-                ],
-                None,
-                Some(&chosen_model),
-                Some(3200),
-                Some(0.75),
-            )?;
-            let mut proposal = extract_json_object(&res.content).unwrap_or_else(|| {
-                json!({
-                    "title": "未命名新书",
-                    "genre": "原创小说",
-                    "summary": user_text,
-                    "worldRules": [],
-                    "characters": [],
-                    "styleRules": ["注重画面细节与人物动作，避免抽象空话"],
-                    "chapters": [{
-                        "title": "第 1 章 初露端倪",
-                        "pov": "主角",
-                        "outline": user_text,
-                        "sceneBeats": ["开场钩子", "冲突升级", "尾声悬念"]
-                    }]
-                })
-            });
-            // 补齐兜底标题/章节
-            if proposal
-                .get("title")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("")
-                .is_empty()
-            {
-                proposal["title"] = json!("未命名新书");
-            }
-            let title = proposal["title"]
-                .as_str()
-                .unwrap_or("未命名新书")
-                .to_owned();
-            let genre = proposal
-                .get("genre")
-                .and_then(|v| v.as_str())
-                .unwrap_or("原创小说");
-            let card = json!({
-                "kind": "book_proposal",
-                "status": "pending",
-                "committed": false,
-                "proposal": proposal,
-            });
-            let assistant_text = format!(
-                "已为你拟好《{title}》（{genre}）的开书方案，包含核心世界规则、主角档案与前几章细纲。确认后点下方「一键建书并写第 1 章」即可直接开写，后续在对话里一句话就能追改。"
-            );
-            append_chat_novel_turn(
-                root,
-                &args.thread_id,
-                user_text,
-                &assistant_text,
-                &res.model,
-                "chat_novel",
-                card,
-                None,
-            )
+            chat_novel_open_book(root, &args.thread_id, user_text, &chosen_model)
         }
-
         NovelChatIntent::ToScript => {
-            let target = active_target.ok_or_else(|| {
-                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
-            })?;
-            let res = novel_chapter_to_script(
-                root,
-                &target.book_id,
-                &target.chapter_id,
-                Some(30),
-                Some(user_text),
-                Some(&chosen_model),
-            )?;
-            let sb = res.get("storyboard").cloned().unwrap_or(Value::Null);
-            let scene_count = sb
-                .get("scenes")
-                .and_then(|v| v.as_array())
-                .map(|a| a.len())
-                .unwrap_or(0);
-            let card = json!({
-                "kind": "script_storyboard",
-                "storyboard": sb,
-            });
-            let assistant_text = format!(
-                "已将《{}》{} 改编为 {scene_count} 镜标准漫剧剧本分镜（单镜 ≤ 10 秒）。你可以直接点任意镜头的「画这镜关键帧」在对话里出图，或一键送入视频/漫画编辑器。",
-                target.book_title, target.chapter_title
-            );
-            append_chat_novel_turn(
-                root,
-                &args.thread_id,
-                user_text,
-                &assistant_text,
-                &chosen_model,
-                "chat_novel_script",
-                card,
-                None,
-            )
+            chat_novel_to_script(root, &args.thread_id, user_text, &chosen_model, active_target)
         }
-
-        NovelChatIntent::ContinueBranches => {
-            let target = active_target.ok_or_else(|| {
-                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
-            })?;
-            let (book, chapter) = resolve_active_book_chapter(root, &target)?;
-            let res = novel_ai_assist(
-                root,
-                "continue_branches",
-                &book.title,
-                &chapter.title,
-                &chapter.outline,
-                &chapter.content,
-                Some(user_text),
-                Some(&chosen_model),
-                Some(&book.id),
-            )?;
-            let generated = res.get("generated").and_then(|v| v.as_str()).unwrap_or("");
-            let branches = parse_branches_json(generated);
-            let card = json!({
-                "kind": "continue_branches",
-                "bookId": book.id,
-                "bookTitle": book.title,
-                "chapterId": chapter.id,
-                "chapterTitle": chapter.title,
-                "branches": branches,
-                "adoptedBranchId": Value::Null,
-                "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
-            });
-            let assistant_text = format!(
-                "已围绕《{}》{} 构思了 3 条不同后续走向（爽点推进 / 意外反转 / 暗线深化）。选中一条点「采纳此走向续写」，写入前会自动为原稿建版本快照。",
-                book.title, chapter.title
-            );
-            append_chat_novel_turn(
-                root,
-                &args.thread_id,
-                user_text,
-                &assistant_text,
-                res.get("model")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(&chosen_model),
-                "chat_novel",
-                card,
-                None,
-            )
-        }
-
-        NovelChatIntent::WriteNextChapter => {
-            let target = active_target.ok_or_else(|| {
-                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
-            })?;
-            let books = load_novels_books(root);
-            let mut book = books
-                .into_iter()
-                .find(|b| b.id == target.book_id)
-                .ok_or_else(|| "找不到当前激活的小说，请重新选择。".to_owned())?;
-            let cur_idx = book
-                .chapters
-                .iter()
-                .position(|c| c.id == target.chapter_id)
-                .unwrap_or(0);
-            let next_chapter = if cur_idx + 1 < book.chapters.len() {
-                book.chapters[cur_idx + 1].clone()
-            } else {
-                let next_no = book.chapters.len() + 1;
-                let prev_pov = book
-                    .chapters
-                    .last()
-                    .map(|c| c.pov.clone())
-                    .unwrap_or_else(|| "主角".to_owned());
-                let ch = NovelChapter {
-                    id: new_id("ch"),
-                    title: format!("第 {next_no} 章 新章"),
-                    outline: format!("承接上一章剧情继续推进：{user_text}"),
-                    content: String::new(),
-                    words: 0,
-                    updated_at: now_secs(),
-                    volume: book
-                        .chapters
-                        .last()
-                        .map(|c| c.volume.clone())
-                        .unwrap_or_else(|| "第一卷".to_owned()),
-                    status: "draft".to_owned(),
-                    pov: prev_pov,
-                    summary: String::new(),
-                    scene_beats: Vec::new(),
-                    revisions: Vec::new(),
-                };
-                book.chapters.push(ch.clone());
-                novel_save(root, book.clone())?;
-                ch
-            };
-
-            let res = novel_ai_assist(
-                root,
-                "continue",
-                &book.title,
-                &next_chapter.title,
-                &next_chapter.outline,
-                &next_chapter.content,
-                Some(user_text),
-                Some(&chosen_model),
-                Some(&book.id),
-            )?;
-            let proposed = res
-                .get("generated")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            let new_target = DialogueNovelTarget {
-                book_id: book.id.clone(),
-                book_title: book.title.clone(),
-                chapter_id: next_chapter.id.clone(),
-                chapter_title: next_chapter.title.clone(),
-                updated_at: now_secs(),
-            };
-            let card = json!({
-                "kind": "chapter_draft",
-                "mode": "next_chapter",
-                "applyMode": if next_chapter.content.trim().is_empty() { "replace" } else { "append" },
-                "bookId": book.id,
-                "bookTitle": book.title,
-                "chapterId": next_chapter.id,
-                "chapterTitle": next_chapter.title,
-                "instruction": user_text,
-                "previousContent": next_chapter.content,
-                "proposedContent": proposed,
-                "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
-                "adopted": false,
-            });
-            let assistant_text = format!(
-                "已为你起草《{}》{} 的初稿，并将对话焦点切换到该章。确认无误后点「采纳写入章节」即可落盘。",
-                book.title, next_chapter.title
-            );
-            append_chat_novel_turn(
-                root,
-                &args.thread_id,
-                user_text,
-                &assistant_text,
-                res.get("model")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(&chosen_model),
-                "chat_novel",
-                card,
-                Some(new_target),
-            )
-        }
-
+        NovelChatIntent::ContinueBranches => chat_novel_continue_branches(
+            root,
+            &args.thread_id,
+            user_text,
+            &chosen_model,
+            active_target,
+        ),
+        NovelChatIntent::WriteNextChapter => chat_novel_write_next_chapter(
+            root,
+            &args.thread_id,
+            user_text,
+            &chosen_model,
+            active_target,
+        ),
         NovelChatIntent::DeslopChapter | NovelChatIntent::EditActiveChapter => {
-            let target = active_target.ok_or_else(|| {
-                "当前对话尚未绑定正在创作的小说，请先开书或选择一本小说。".to_owned()
-            })?;
-            let (book, chapter) = resolve_active_book_chapter(root, &target)?;
-            let is_deslop = intent == NovelChatIntent::DeslopChapter;
-            let wants_append = !is_deslop
-                && ["续写", "接着写", "继续写", "加一段", "往后写"]
-                    .iter()
-                    .any(|k| user_text.contains(k));
-            let mode = if is_deslop {
-                "deslop"
-            } else if wants_append || chapter.content.trim().is_empty() {
-                "continue"
-            } else {
-                "polish"
-            };
-            let apply_mode = if wants_append && !chapter.content.trim().is_empty() {
-                "append"
-            } else {
-                "replace"
-            };
-
-            let res = novel_ai_assist(
-                root,
-                mode,
-                &book.title,
-                &chapter.title,
-                &chapter.outline,
-                &chapter.content,
-                Some(user_text),
-                Some(&chosen_model),
-                Some(&book.id),
-            )?;
-            let proposed = res
-                .get("generated")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_owned();
-            let card = json!({
-                "kind": "chapter_draft",
-                "mode": mode,
-                "applyMode": apply_mode,
-                "bookId": book.id,
-                "bookTitle": book.title,
-                "chapterId": chapter.id,
-                "chapterTitle": chapter.title,
-                "instruction": user_text,
-                "previousContent": chapter.content,
-                "proposedContent": proposed,
-                "usedContextSources": res.get("usedContextSources").cloned().unwrap_or_else(|| json!([])),
-                "adopted": false,
-            });
-            let action_label = if is_deslop {
-                "去 AI 味精修稿"
-            } else if apply_mode == "append" {
-                "续写片段"
-            } else {
-                "修订稿"
-            };
-            let assistant_text = format!(
-                "已基于《{}》{}（附带正史人物与设定上下文）生成{action_label}。确认后点「采纳写入章节」，原稿会自动保存为历史快照。",
-                book.title, chapter.title
-            );
-            append_chat_novel_turn(
+            chat_novel_edit_or_deslop_chapter(
                 root,
                 &args.thread_id,
                 user_text,
-                &assistant_text,
-                res.get("model")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(&chosen_model),
-                "chat_novel",
-                card,
-                None,
+                &chosen_model,
+                active_target,
+                intent == NovelChatIntent::DeslopChapter,
             )
         }
     }
