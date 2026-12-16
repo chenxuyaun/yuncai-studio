@@ -334,57 +334,15 @@ fn normalized_even_dims(src_w: u32, src_h: u32) -> (u32, u32) {
     (w.max(64), h.max(64))
 }
 
-/// 执行确定性局部对象动效渲染：锁定原底图，仅对启用的局部对象层施加透明/遮罩运动。
-pub fn render_local_motion(
-    data: &UserData,
-    req: &LocalMotionRenderRequest,
-) -> Result<LocalMotionRenderResult, String> {
-    let source = Path::new(req.source_path.trim());
-    if !source.is_file() {
-        return Err(format!("找不到底图素材：{}", req.source_path));
-    }
-    let active_layers: Vec<&LocalMotionLayer> = req
-        .layers
-        .iter()
-        .filter(|l| l.enabled)
-        .take(MAX_LAYERS)
-        .collect();
-    if active_layers.is_empty() {
-        return Err("请至少添加并启用 1 个局部动效对象区域后再渲染".to_owned());
-    }
-
-    let duration_sec = req.duration_sec.unwrap_or(4.0).clamp(2.0, 15.0);
-    let fps = match req.fps.unwrap_or(24) {
-        25 => 25,
-        30 => 30,
-        _ => 24,
-    };
-
-    let decoded = image::open(source).map_err(|e| format!("无法解码底图素材：{e}"))?;
-    let (src_w, src_h) = decoded.dimensions();
-    let (out_w, out_h) = normalized_even_dims(src_w, src_h);
-    let base_rgba: RgbaImage = if src_w != out_w || src_h != out_h {
-        decoded
-            .resize_exact(out_w, out_h, image::imageops::FilterType::Lanczos3)
-            .to_rgba8()
-    } else {
-        decoded.to_rgba8()
-    };
-
-    let ffmpeg = ffmpeg_path()?;
-    let videos_dir = data.root().join("videos");
-    std::fs::create_dir_all(&videos_dir).map_err(|e| format!("创建视频目录失败：{e}"))?;
-
-    let uid = &uuid::Uuid::new_v4().simple().to_string()[..8];
-    let tmp_dir = std::env::temp_dir().join(format!("yc-local-motion-{uid}"));
-    std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("创建临时工作目录失败：{e}"))?;
-
-    let base_png = tmp_dir.join("base.png");
-    base_rgba
-        .save(&base_png)
-        .map_err(|e| format!("写入锁定底图失败：{e}"))?;
-
-    let mut inputs: Vec<PathBuf> = vec![base_png];
+#[inline(never)]
+fn build_local_motion_filter_graph(
+    active_layers: &[&LocalMotionLayer],
+    base_rgba: &RgbaImage,
+    tmp_dir: &Path,
+    out_w: u32,
+    out_h: u32,
+    inputs: &mut Vec<PathBuf>,
+) -> Result<String, String> {
     let mut filter_parts: Vec<String> = vec![format!("[0:v]format=rgba,setsar=1[v0]")];
     let mut cur_label = "[v0]".to_owned();
 
@@ -483,7 +441,7 @@ pub fn render_local_motion(
                 let patch_png = tmp_dir.join(format!("patch_{idx}.png"));
                 let infill_png = tmp_dir.join(format!("infill_{idx}.png"));
                 write_object_patch_assets(
-                    &base_rgba,
+                    base_rgba,
                     &patch_png,
                     &infill_png,
                     px,
@@ -524,7 +482,7 @@ pub fn render_local_motion(
                 cur_label = next_label;
             }
             other => {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
+                let _ = std::fs::remove_dir_all(tmp_dir);
                 return Err(format!(
                     "不支持的局部动效类型：{other}（支持 pulse_glow / steam_rise / path_dot / sway / float / pan_drift）"
                 ));
@@ -533,16 +491,24 @@ pub fn render_local_motion(
     }
 
     filter_parts.push(format!("{cur_label}format=yuv420p[vout]"));
-    let filter_complex = filter_parts.join(";");
+    Ok(filter_parts.join(";"))
+}
 
-    let stem = sanitize_stem(req.output_name.as_deref());
-    let output_mp4 = videos_dir.join(format!("{stem}-{uid}.mp4"));
-
-    let mut cmd = Command::new(&ffmpeg);
+#[inline(never)]
+fn run_local_motion_ffmpeg(
+    ffmpeg: &Path,
+    inputs: &[PathBuf],
+    filter_complex: &str,
+    fps: u32,
+    duration_sec: f64,
+    tmp_dir: &Path,
+    output_mp4: &Path,
+) -> Result<(), String> {
+    let mut cmd = Command::new(ffmpeg);
     cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
     let fps_str = fps.to_string();
     let dur_str = format!("{duration_sec:.3}");
-    for input_path in &inputs {
+    for input_path in inputs {
         cmd.args([
             "-loop",
             "1",
@@ -556,7 +522,7 @@ pub fn render_local_motion(
     }
     cmd.args([
         "-filter_complex",
-        &filter_complex,
+        filter_complex,
         "-map",
         "[vout]",
         "-c:v",
@@ -572,7 +538,7 @@ pub fn render_local_motion(
         "-movflags",
         "+faststart",
     ]);
-    cmd.arg(&output_mp4);
+    cmd.arg(output_mp4);
 
     let err_path = tmp_dir.join("ffmpeg.log");
     let err_file =
@@ -583,7 +549,7 @@ pub fn render_local_motion(
         .stderr(Stdio::from(err_file))
         .spawn()
         .map_err(|e| {
-            let _ = std::fs::remove_dir_all(&tmp_dir);
+            let _ = std::fs::remove_dir_all(tmp_dir);
             format!("启动 ffmpeg 局部动效合成失败：{e}")
         })?;
 
@@ -595,30 +561,105 @@ pub fn render_local_motion(
                 if Instant::now() > deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    let _ = std::fs::remove_file(&output_mp4);
-                    let _ = std::fs::remove_dir_all(&tmp_dir);
+                    let _ = std::fs::remove_file(output_mp4);
+                    let _ = std::fs::remove_dir_all(tmp_dir);
                     return Err("局部动效合成超时，已中止并清理半成品".to_owned());
                 }
                 std::thread::sleep(Duration::from_millis(120));
             }
             Err(e) => {
-                let _ = std::fs::remove_file(&output_mp4);
-                let _ = std::fs::remove_dir_all(&tmp_dir);
+                let _ = std::fs::remove_file(output_mp4);
+                let _ = std::fs::remove_dir_all(tmp_dir);
                 return Err(format!("等待 ffmpeg 失败：{e}"));
             }
         }
     };
 
     let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
-    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let _ = std::fs::remove_dir_all(tmp_dir);
 
     if !status.success() {
-        let _ = std::fs::remove_file(&output_mp4);
+        let _ = std::fs::remove_file(output_mp4);
         return Err(format!(
             "局部动效合成失败：{}",
             stderr.lines().last().unwrap_or(stderr.trim())
         ));
     }
+    Ok(())
+}
+
+/// 执行确定性局部对象动效渲染：锁定原底图，仅对启用的局部对象层施加透明/遮罩运动。
+pub fn render_local_motion(
+    data: &UserData,
+    req: &LocalMotionRenderRequest,
+) -> Result<LocalMotionRenderResult, String> {
+    let source = Path::new(req.source_path.trim());
+    if !source.is_file() {
+        return Err(format!("找不到底图素材：{}", req.source_path));
+    }
+    let active_layers: Vec<&LocalMotionLayer> = req
+        .layers
+        .iter()
+        .filter(|l| l.enabled)
+        .take(MAX_LAYERS)
+        .collect();
+    if active_layers.is_empty() {
+        return Err("请至少添加并启用 1 个局部动效对象区域后再渲染".to_owned());
+    }
+
+    let duration_sec = req.duration_sec.unwrap_or(4.0).clamp(2.0, 15.0);
+    let fps = match req.fps.unwrap_or(24) {
+        25 => 25,
+        30 => 30,
+        _ => 24,
+    };
+
+    let decoded = image::open(source).map_err(|e| format!("无法解码底图素材：{e}"))?;
+    let (src_w, src_h) = decoded.dimensions();
+    let (out_w, out_h) = normalized_even_dims(src_w, src_h);
+    let base_rgba: RgbaImage = if src_w != out_w || src_h != out_h {
+        decoded
+            .resize_exact(out_w, out_h, image::imageops::FilterType::Lanczos3)
+            .to_rgba8()
+    } else {
+        decoded.to_rgba8()
+    };
+
+    let ffmpeg = ffmpeg_path()?;
+    let videos_dir = data.root().join("videos");
+    std::fs::create_dir_all(&videos_dir).map_err(|e| format!("创建视频目录失败：{e}"))?;
+
+    let uid = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let tmp_dir = std::env::temp_dir().join(format!("yc-local-motion-{uid}"));
+    std::fs::create_dir_all(&tmp_dir).map_err(|e| format!("创建临时工作目录失败：{e}"))?;
+
+    let base_png = tmp_dir.join("base.png");
+    base_rgba
+        .save(&base_png)
+        .map_err(|e| format!("写入锁定底图失败：{e}"))?;
+
+    let mut inputs: Vec<PathBuf> = vec![base_png];
+    let filter_complex = build_local_motion_filter_graph(
+        &active_layers,
+        &base_rgba,
+        &tmp_dir,
+        out_w,
+        out_h,
+        &mut inputs,
+    )?;
+
+    let stem = sanitize_stem(req.output_name.as_deref());
+    let output_mp4 = videos_dir.join(format!("{stem}-{uid}.mp4"));
+
+    run_local_motion_ffmpeg(
+        &ffmpeg,
+        &inputs,
+        &filter_complex,
+        fps,
+        duration_sec,
+        &tmp_dir,
+        &output_mp4,
+    )?;
 
     let probe = autocut::probe_media(&output_mp4)?;
     let verified = probe.has_video
