@@ -1723,6 +1723,239 @@ pub fn set_active_edit_target(
 
 // ── 对话原生生图/改图提交入口 ───────────────────────────────────────────────
 
+#[inline(never)]
+fn claim_or_dedupe_image_idempotency(
+    root: &Path,
+    all_threads: &[crate::saios_store::DialogueThread],
+    thread: &crate::saios_store::DialogueThread,
+    thread_id: &str,
+    idem: &str,
+) -> Result<Option<Value>, String> {
+    // 若会话内已有同 key 消息（兼容旧会话），直接幂等返回
+    if let Some(existing_msg) = thread
+        .messages
+        .iter()
+        .find(|m| m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem))
+    {
+        return Ok(Some(json!({
+            "handled": true,
+            "deduped": true,
+            "threadId": thread_id,
+            "messageId": existing_msg.id,
+            "jobIds": existing_msg.media.iter().map(|it| it.id.clone()).collect::<Vec<_>>(),
+            "threads": all_threads,
+        })));
+    }
+
+    match claim_media_idempotency(root, thread_id, idem, "image")? {
+        IdempotencyClaim::Claimed => Ok(None),
+        IdempotencyClaim::AlreadySubmitted(entry) => {
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "deduped": true,
+                "threadId": thread_id,
+                "messageId": entry.message_id,
+                "jobIds": entry.job_ids,
+                "threads": latest,
+            })))
+        }
+        IdempotencyClaim::InFlight(_) => {
+            // 并发到达：短等首请求写盘，拿到同一个权威回执
+            let waited =
+                wait_for_inflight_idempotency(root, thread_id, idem, Duration::from_millis(1500));
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "deduped": true,
+                "inFlight": waited.as_ref().map(|e| e.status == "claiming").unwrap_or(true),
+                "threadId": thread_id,
+                "messageId": waited.as_ref().and_then(|e| e.message_id.clone()),
+                "jobIds": waited.map(|e| e.job_ids).unwrap_or_default(),
+                "threads": latest,
+            })))
+        }
+        IdempotencyClaim::ReconcileNeeded(entry) => {
+            // 上次提交中途进程崩溃：先从 dialogues.json 对账，绝不盲目重复扣费
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            if let Some(msg) = latest
+                .iter()
+                .find(|t| t.id == thread_id)
+                .and_then(|t| {
+                    t.messages.iter().find(|m| {
+                        m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem)
+                    })
+                })
+            {
+                let jids: Vec<String> = msg.media.iter().map(|it| it.id.clone()).collect();
+                let _ = finish_media_idempotency_submitted(
+                    root,
+                    thread_id,
+                    idem,
+                    &msg.id,
+                    &jids,
+                    &[],
+                );
+                return Ok(Some(json!({
+                    "handled": true,
+                    "deduped": true,
+                    "reconciled": true,
+                    "threadId": thread_id,
+                    "messageId": msg.id,
+                    "jobIds": jids,
+                    "threads": latest,
+                })));
+            }
+            Ok(Some(json!({
+                "handled": true,
+                "reconcilePending": true,
+                "deduped": true,
+                "threadId": thread_id,
+                "message": format!(
+                    "检测到上次请求（{}）在提交中途发生中断，后端已拦截自动重发以防重复扣费。请刷新会话核对结果，如需重新生成请修改描述或重新发起。",
+                    entry.idempotency_key
+                ),
+                "threads": latest,
+            })))
+        }
+    }
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn persist_chat_image_submission(
+    root: &Path,
+    thread: &crate::saios_store::DialogueThread,
+    args: &ChatImageSubmitArgs,
+    plan: &ChatImagePlan,
+    batch_ids: Vec<String>,
+    routed_bot_id: Option<String>,
+    handoff_from_bot_id: Option<String>,
+    idem_clean: Option<String>,
+) -> Result<Value, String> {
+    let now = now_secs();
+    let batch_no = next_batch_no(thread, "image");
+    let initiated_rev = thread.target_revision;
+
+    let user_msg = DialogueMessage {
+        id: new_msg_id("msg-u"),
+        role: "user".to_owned(),
+        content: args.content.trim().to_owned(),
+        created_at: now,
+        idempotency_key: idem_clean.clone(),
+        attached_images: plan.source_images.clone(),
+        ..Default::default()
+    };
+
+    let media_items: Vec<DialogueMediaItem> = batch_ids
+        .iter()
+        .enumerate()
+        .map(|(i, job_id)| DialogueMediaItem {
+            id: job_id.clone(),
+            index: (i + 1) as u32,
+            kind: "image".to_owned(),
+            status: "pending".to_owned(),
+            file_path: None,
+            prompt: plan.prompt.clone(),
+            ratio: plan.ratio.clone(),
+            long_edge: plan.long_edge,
+            source_image_path: plan.source_images.first().cloned(),
+            source_label: plan.source_label.clone(),
+            source_message_id: plan.source_message_id.clone(),
+            source_media_id: plan.source_media_id.clone(),
+            edit_instruction: plan.edit_instruction.clone(),
+            batch_no,
+            initiated_target_revision: initiated_rev,
+            mime_type: Some("image/png".to_owned()),
+            ..Default::default()
+        })
+        .collect();
+
+    let reply_text = if plan.is_edit {
+        format!(
+            "已引用{}发起改图（{} · {} 张），原图已保留，改图完成后会直接展示在这里。",
+            plan.source_label.as_deref().unwrap_or("所选图片"),
+            plan.ratio,
+            media_items.len()
+        )
+    } else {
+        format!(
+            "正在为你生成 {} 张图片（{} · 长边 {}px），完成后直接展示在这里，可随时点选或说「改第 1/2 张」。",
+            media_items.len(),
+            plan.ratio,
+            plan.long_edge
+        )
+    };
+
+    let assistant_msg_id = new_msg_id("msg-a");
+    let assistant_msg = DialogueMessage {
+        id: assistant_msg_id.clone(),
+        role: "assistant".to_owned(),
+        content: reply_text,
+        model: "image-worker".to_owned(),
+        bot_id: routed_bot_id.clone(),
+        handoff_from_bot_id,
+        created_at: now,
+        intent: Some(
+            if plan.is_edit {
+                "chat_image_edit"
+            } else {
+                "chat_image_gen"
+            }
+            .to_owned(),
+        ),
+        delivery_status: Some("running".to_owned()),
+        idempotency_key: idem_clean.clone(),
+        media: media_items,
+        ..Default::default()
+    };
+
+    // 先把已提交的 job_ids 记入权威幂等账本，再落 dialogues.json（即便后者受阻也不会重复下单）
+    if let Some(ref idem) = idem_clean {
+        let _ = finish_media_idempotency_submitted(
+            root,
+            &args.thread_id,
+            idem,
+            &assistant_msg_id,
+            &batch_ids,
+            &[],
+        );
+    }
+
+    let updated_threads = update_dialogue_store(root, |store| {
+        let Some(t) = store.threads.iter_mut().find(|t| t.id == args.thread_id) else {
+            return Err(format!("THREAD_NOT_FOUND::找不到会话：{}", args.thread_id));
+        };
+        if t.title == "新对话" || t.title.contains("默认工作会话") {
+            let short: String = args.content.trim().chars().take(22).collect();
+            if !short.is_empty() {
+                t.title = short;
+            }
+        }
+        // 如果是全新生成多张图（非改图），不强行锁定某一张，等用户选定
+        if !plan.is_edit && batch_ids.len() > 1 {
+            t.active_edit_target = None;
+        }
+        t.routed_bot_id = routed_bot_id;
+        t.messages.push(user_msg);
+        t.messages.push(assistant_msg);
+        t.updated_at = now;
+        Ok(store.threads.clone())
+    })?;
+
+    Ok(json!({
+        "handled": true,
+        "threadId": args.thread_id,
+        "messageId": assistant_msg_id,
+        "jobIds": batch_ids,
+        "isEdit": plan.is_edit,
+        "sourceLabel": plan.source_label,
+        "sourceMessageId": plan.source_message_id,
+        "sourceMediaId": plan.source_media_id,
+        "threads": updated_threads,
+    }))
+}
+
 pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Result<Value, String> {
     let root = app.data.root();
 
@@ -1842,98 +2075,10 @@ pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Resul
         .map(str::to_owned);
 
     if let Some(ref idem) = idem_clean {
-        // 若会话内已有同 key 消息（兼容旧会话），直接幂等返回
-        if let Some(existing_msg) = thread
-            .messages
-            .iter()
-            .find(|m| m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem.as_str()))
+        if let Some(early) =
+            claim_or_dedupe_image_idempotency(root, &all_threads, &thread, &args.thread_id, idem)?
         {
-            return Ok(json!({
-                "handled": true,
-                "deduped": true,
-                "threadId": args.thread_id,
-                "messageId": existing_msg.id,
-                "jobIds": existing_msg.media.iter().map(|it| it.id.clone()).collect::<Vec<_>>(),
-                "threads": all_threads,
-            }));
-        }
-
-        match claim_media_idempotency(root, &args.thread_id, idem, "image")? {
-            IdempotencyClaim::Claimed => {}
-            IdempotencyClaim::AlreadySubmitted(entry) => {
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "deduped": true,
-                    "threadId": args.thread_id,
-                    "messageId": entry.message_id,
-                    "jobIds": entry.job_ids,
-                    "threads": latest,
-                }));
-            }
-            IdempotencyClaim::InFlight(_) => {
-                // 并发到达：短等首请求写盘，拿到同一个权威回执
-                let waited = wait_for_inflight_idempotency(
-                    root,
-                    &args.thread_id,
-                    idem,
-                    Duration::from_millis(1500),
-                );
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "deduped": true,
-                    "inFlight": waited.as_ref().map(|e| e.status == "claiming").unwrap_or(true),
-                    "threadId": args.thread_id,
-                    "messageId": waited.as_ref().and_then(|e| e.message_id.clone()),
-                    "jobIds": waited.map(|e| e.job_ids).unwrap_or_default(),
-                    "threads": latest,
-                }));
-            }
-            IdempotencyClaim::ReconcileNeeded(entry) => {
-                // 上次提交中途进程崩溃：先从 dialogues.json 对账，绝不盲目重复扣费
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                if let Some(msg) = latest
-                    .iter()
-                    .find(|t| t.id == args.thread_id)
-                    .and_then(|t| {
-                        t.messages.iter().find(|m| {
-                            m.role == "assistant"
-                                && m.idempotency_key.as_deref() == Some(idem.as_str())
-                        })
-                    })
-                {
-                    let jids: Vec<String> = msg.media.iter().map(|it| it.id.clone()).collect();
-                    let _ = finish_media_idempotency_submitted(
-                        root,
-                        &args.thread_id,
-                        idem,
-                        &msg.id,
-                        &jids,
-                        &[],
-                    );
-                    return Ok(json!({
-                        "handled": true,
-                        "deduped": true,
-                        "reconciled": true,
-                        "threadId": args.thread_id,
-                        "messageId": msg.id,
-                        "jobIds": jids,
-                        "threads": latest,
-                    }));
-                }
-                return Ok(json!({
-                    "handled": true,
-                    "reconcilePending": true,
-                    "deduped": true,
-                    "threadId": args.thread_id,
-                    "message": format!(
-                        "检测到上次请求（{}）在提交中途发生中断，后端已拦截自动重发以防重复扣费。请刷新会话核对结果，如需重新生成请修改描述或重新发起。",
-                        entry.idempotency_key
-                    ),
-                    "threads": latest,
-                }));
-            }
+            return Ok(early);
         }
     }
 
@@ -1981,128 +2126,16 @@ pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Resul
         return Err(err);
     }
 
-    let now = now_secs();
-    let batch_no = next_batch_no(&thread, "image");
-    let initiated_rev = thread.target_revision;
-
-    let user_msg = DialogueMessage {
-        id: new_msg_id("msg-u"),
-        role: "user".to_owned(),
-        content: args.content.trim().to_owned(),
-        created_at: now,
-        idempotency_key: idem_clean.clone(),
-        attached_images: plan.source_images.clone(),
-        ..Default::default()
-    };
-
-    let media_items: Vec<DialogueMediaItem> = batch
-        .ids
-        .iter()
-        .enumerate()
-        .map(|(i, job_id)| DialogueMediaItem {
-            id: job_id.clone(),
-            index: (i + 1) as u32,
-            kind: "image".to_owned(),
-            status: "pending".to_owned(),
-            file_path: None,
-            prompt: plan.prompt.clone(),
-            ratio: plan.ratio.clone(),
-            long_edge: plan.long_edge,
-            source_image_path: plan.source_images.first().cloned(),
-            source_label: plan.source_label.clone(),
-            source_message_id: plan.source_message_id.clone(),
-            source_media_id: plan.source_media_id.clone(),
-            edit_instruction: plan.edit_instruction.clone(),
-            batch_no,
-            initiated_target_revision: initiated_rev,
-            mime_type: Some("image/png".to_owned()),
-            ..Default::default()
-        })
-        .collect();
-
-    let reply_text = if plan.is_edit {
-        format!(
-            "已引用{}发起改图（{} · {} 张），原图已保留，改图完成后会直接展示在这里。",
-            plan.source_label.as_deref().unwrap_or("所选图片"),
-            plan.ratio,
-            media_items.len()
-        )
-    } else {
-        format!(
-            "正在为你生成 {} 张图片（{} · 长边 {}px），完成后直接展示在这里，可随时点选或说「改第 1/2 张」。",
-            media_items.len(),
-            plan.ratio,
-            plan.long_edge
-        )
-    };
-
-    let assistant_msg_id = new_msg_id("msg-a");
-    let assistant_msg = DialogueMessage {
-        id: assistant_msg_id.clone(),
-        role: "assistant".to_owned(),
-        content: reply_text,
-        model: "image-worker".to_owned(),
-        bot_id: routed_bot_id.clone(),
+    persist_chat_image_submission(
+        root,
+        &thread,
+        &args,
+        &plan,
+        batch.ids,
+        routed_bot_id,
         handoff_from_bot_id,
-        created_at: now,
-        intent: Some(
-            if plan.is_edit {
-                "chat_image_edit"
-            } else {
-                "chat_image_gen"
-            }
-            .to_owned(),
-        ),
-        delivery_status: Some("running".to_owned()),
-        idempotency_key: idem_clean.clone(),
-        media: media_items,
-        ..Default::default()
-    };
-
-    // 先把已提交的 job_ids 记入权威幂等账本，再落 dialogues.json（即便后者受阻也不会重复下单）
-    if let Some(ref idem) = idem_clean {
-        let _ = finish_media_idempotency_submitted(
-            root,
-            &args.thread_id,
-            idem,
-            &assistant_msg_id,
-            &batch.ids,
-            &[],
-        );
-    }
-
-    let updated_threads = update_dialogue_store(root, |store| {
-        let Some(t) = store.threads.iter_mut().find(|t| t.id == args.thread_id) else {
-            return Err(format!("THREAD_NOT_FOUND::找不到会话：{}", args.thread_id));
-        };
-        if t.title == "新对话" || t.title.contains("默认工作会话") {
-            let short: String = args.content.trim().chars().take(22).collect();
-            if !short.is_empty() {
-                t.title = short;
-            }
-        }
-        // 如果是全新生成多张图（非改图），不强行锁定某一张，等用户选定
-        if !plan.is_edit && batch.ids.len() > 1 {
-            t.active_edit_target = None;
-        }
-        t.routed_bot_id = routed_bot_id;
-        t.messages.push(user_msg);
-        t.messages.push(assistant_msg);
-        t.updated_at = now;
-        Ok(store.threads.clone())
-    })?;
-
-    Ok(json!({
-        "handled": true,
-        "threadId": args.thread_id,
-        "messageId": assistant_msg_id,
-        "jobIds": batch.ids,
-        "isEdit": plan.is_edit,
-        "sourceLabel": plan.source_label,
-        "sourceMessageId": plan.source_message_id,
-        "sourceMediaId": plan.source_media_id,
-        "threads": updated_threads,
-    }))
+        idem_clean,
+    )
 }
 
 fn map_job_status(raw: &str) -> &'static str {
