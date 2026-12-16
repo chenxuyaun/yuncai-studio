@@ -1,0 +1,30 @@
+  Lines                  Copies               Function name
+  -----                  ------               -------------
+  2621731                83393                (TOTAL)
+    47721 (1.8%,  1.8%)    148 (0.2%,  0.2%)  yuncai_studio_lib::run::{{closure}}::{{closure}}::{{closure}}
+    47666 (1.8%,  3.6%)      1 (0.0%,  0.2%)  yuncai_studio_lib::run::inner::{{closure}}
+    44540 (1.7%,  5.3%)    113 (0.1%,  0.3%)  <&mut serde_json::de::Deserializer<R> as serde_core::de::Deserializer>::deserialize_struct
+    43747 (1.7%,  7.0%)    401 (0.5%,  0.8%)  yuncai_studio_lib::run::{{closure}}::{{closure}}
+    36126 (1.4%,  8.4%)   1574 (1.9%,  2.7%)  core::option::Option<T>::and_then
+    30465 (1.2%,  9.5%)    365 (0.4%,  3.1%)  serde_core::ser::Serializer::collect_seq
+    30148 (1.1%, 10.7%)    616 (0.7%,  3.9%)  core::iter::traits::iterator::Iterator::try_fold
+    29820 (1.1%, 11.8%)    253 (0.3%,  4.2%)  tauri::ipc::command::private::ResultFutureTag::future::{{closure}}
+    26218 (1.0%, 12.8%)   1290 (1.5%,  5.7%)  core::result::Result<T,E>::map_err
+    22733 (0.9%, 13.7%)    671 (0.8%,  6.5%)  std::panic::catch_unwind
+    21636 (0.8%, 14.5%)   1110 (1.3%,  7.8%)  <core::result::Result<T,E> as core::ops::try_trait::Try>::branch
+    20498 (0.8%, 15.3%)    134 (0.2%,  8.0%)  tokio::runtime::task::core::Cell<T,S>::new
+    19289 (0.7%, 16.0%)     76 (0.1%,  8.1%)  tauri::window::plugin::init::{{closure}}::{{closure}}::{{closure}}
+    18139 (0.7%, 16.7%)    286 (0.3%,  8.4%)  <alloc::vec::Vec<T> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<T,I>>::from_iter
+    15820 (0.6%, 17.3%)    122 (0.1%,  8.6%)  tokio::runtime::blocking::pool::Spawner::spawn_blocking
+    15471 (0.6%, 17.9%)     65 (0.1%,  8.7%)  <&mut serde_json::de::Deserializer<R> as serde_core::de::Deserializer>::deserialize_seq
+    14133 (0.5%, 18.5%)    240 (0.3%,  9.0%)  std::sync::mpmc::context::Context::with::{{closure}}
+    13341 (0.5%, 19.0%)    122 (0.1%,  9.1%)  tokio::runtime::blocking::pool::Spawner::spawn_blocking_inner
+    12918 (0.5%, 19.5%)    332 (0.4%,  9.5%)  core::option::Option<T>::filter
+    12392 (0.5%, 19.9%)    604 (0.7%, 10.2%)  core::option::Option<T>::map
+    11709 (0.4%, 20.4%)    188 (0.2%, 10.4%)  <serde_json::de::SeqAccess<R> as serde_core::de::SeqAccess>::next_element_seed
+    11106 (0.4%, 20.8%)    153 (0.2%, 10.6%)  <core::slice::iter::Iter<T> as core::iter::traits::iterator::Iterator>::fold
+    10780 (0.4%, 21.2%)      1 (0.0%, 10.6%)  yuncai_studio_lib::http_bridge::dispatch_rpc
+    10455 (0.4%, 21.6%)    134 (0.2%, 10.8%)  tokio::runtime::task::harness::poll_future
+    10452 (0.4%, 22.0%)    670 (0.8%, 11.6%)  tokio::loom::std::unsafe_cell::UnsafeCell<T>::with_mut
+     9960 (0.4%, 22.4%)    157 (0.2%, 11.8%)  alloc::vec::Vec<T,A>::extend_desugared
+     8966 (0.3%, 22.7%)   1035 (1.2%, 13.0%)  core::ops::function::FnOnce::call_once
