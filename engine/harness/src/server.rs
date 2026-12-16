@@ -29,7 +29,7 @@
 //! 引框架只会让"单文件可执行"这件事变复杂。
 
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -4981,9 +4981,11 @@ pub(crate) fn resume_run(
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::io::Write;
     #[cfg(feature = "http")]
     use std::net::TcpStream;
 
+    #[cfg(feature = "http")]
     use crate::server_events::tail_lines_start;
 
     /// 造一个装满便宜占位项的队列，不碰磁盘、不联网。
@@ -8283,11 +8285,14 @@ mod tests {
         assert!(batches > 1, "大文件必须分批，不能一次读完");
 
         // 末尾 N 行：omitted 与 start 都要能如实核对。
-        let (start, omitted) = tail_lines_start(&path, 100).unwrap();
-        assert_eq!(omitted, 1100, "1200 行取末尾 100 行应省略 1100 行");
-        let (tail, _, _) = read_new_lines_bounded(&path, start).unwrap();
-        assert_eq!(tail.len(), 100, "从 start 起应正好读到末尾 100 行");
-        assert_eq!(tail[0], line(1100).trim_end().to_owned());
+        #[cfg(feature = "http")]
+        {
+            let (start, omitted) = tail_lines_start(&path, 100).unwrap();
+            assert_eq!(omitted, 1100, "1200 行取末尾 100 行应省略 1100 行");
+            let (tail, _, _) = read_new_lines_bounded(&path, start).unwrap();
+            assert_eq!(tail.len(), 100, "从 start 起应正好读到末尾 100 行");
+            assert_eq!(tail[0], line(1100).trim_end().to_owned());
+        }
     }
 
     #[test]

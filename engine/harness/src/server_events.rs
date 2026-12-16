@@ -13,6 +13,7 @@ pub(crate) const MAX_EVENT_BATCH_BYTES: usize = 256 * 1024;
 /// 单次事件读取的行数上限（500 行）。
 pub(crate) const MAX_EVENT_BATCH_LINES: usize = 500;
 /// SSE 初次重放最多补发的历史行数（默认 2000 行，前端 UI 上限一致）。
+#[cfg(feature = "http")]
 pub(crate) const SSE_TAIL_LINES: usize = 2000;
 
 /// 有界增量读：从 `offset` 起最多读 [`MAX_EVENT_BATCH_BYTES`] 字节、
@@ -79,6 +80,7 @@ pub(crate) fn count_complete_lines(path: &Path) -> std::io::Result<u64> {
 /// 从文件末尾取最多 `tail` 行的起始字节 offset（按块倒读，不载入整份文件）。
 /// 返回 `(start_offset, omitted)`：`omitted` 是被省略的最早完整行数，供 SSE
 /// 首帧如实标注，前端不编数字。
+#[cfg(feature = "http")]
 pub(crate) fn tail_lines_start(path: &Path, tail: usize) -> std::io::Result<(u64, u64)> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
