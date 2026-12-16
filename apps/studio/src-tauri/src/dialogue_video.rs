@@ -787,6 +787,698 @@ fn find_latest_video_in_thread(
 
 // ── 对话图生视频提交入口 ────────────────────────────────────────────────────
 
+struct VideoSubmitSource {
+    generation_mode: String,
+    effective_prompt: String,
+    source_image_path: String,
+    source_label: String,
+    source_message_id: Option<String>,
+    source_media_id: Option<String>,
+    source_ratio_hint: Option<String>,
+}
+
+enum VideoSubmitSourceOutcome {
+    EarlyReturn(Value),
+    Ready(VideoSubmitSource),
+}
+
+enum VideoBackendOutcome {
+    EarlyReturn(Value),
+    Ready {
+        backend: ResolvedVideoBackend,
+        requested_duration: u32,
+        ratio: String,
+        landscape: bool,
+    },
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn resolve_video_submit_source(
+    root: &Path,
+    all_threads: &[crate::saios_store::DialogueThread],
+    thread: &crate::saios_store::DialogueThread,
+    args: &ChatVideoSubmitArgs,
+    trimmed: &str,
+    is_video_followup: bool,
+    selected_bot: Option<&crate::saios_store::AgentBotProfile>,
+) -> Result<VideoSubmitSourceOutcome, String> {
+    // 1. 校验显式附带图片的会话隔离
+    if !args.attached_images.is_empty() {
+        if let Err(err) =
+            validate_attached_images_for_thread(root, all_threads, thread, &args.attached_images)
+        {
+            if err.starts_with("FILE_MISSING::") {
+                return Ok(VideoSubmitSourceOutcome::EarlyReturn(json!({
+                    "handled": true,
+                    "needsClarification": true,
+                    "fileMissing": true,
+                    "message": err.trim_start_matches("FILE_MISSING::"),
+                    "candidates": collect_thread_candidates(thread, "image", true)
+                        .into_iter()
+                        .filter(|c| !c.file_missing && c.status == "done")
+                        .collect::<Vec<_>>(),
+                    "threads": all_threads,
+                })));
+            }
+            return Err(err);
+        }
+    }
+
+    // 2. 锁定源图（区分「从图片做视频 i2v」与「基于已有视频继续修改 i2v_redo」）
+    let mut generation_mode = "i2v".to_owned();
+    let mut effective_prompt = trimmed.to_owned();
+    let source_image_path: String;
+    let source_label: String;
+    let source_message_id: Option<String>;
+    let source_media_id: Option<String>;
+    let mut source_ratio_hint: Option<String> = None;
+
+    let ordinal = parse_ordinal_reference(trimmed);
+    let wants_explicit_image = ordinal.is_some_and(|o| o >= 1) || !args.attached_images.is_empty();
+
+    if is_video_followup && !wants_explicit_image {
+        if let Some((prev_msg, prev_vid)) = find_latest_video_in_thread(thread) {
+            let Some(ref orig_img) = prev_vid.source_image_path else {
+                return Ok(VideoSubmitSourceOutcome::EarlyReturn(json!({
+                    "handled": true,
+                    "needsClarification": true,
+                    "message": "原视频未记录源图路径，请先点选一张图片再重新生成视频。",
+                    "candidates": collect_thread_candidates(thread, "image", true),
+                    "threads": all_threads,
+                })));
+            };
+            if !Path::new(orig_img).is_file() {
+                return Ok(VideoSubmitSourceOutcome::EarlyReturn(json!({
+                    "handled": true,
+                    "needsClarification": true,
+                    "fileMissing": true,
+                    "message": "原视频引用的源图文件已不在本地磁盘，请重新选择一张可用图片再生成新版本。",
+                    "candidates": collect_thread_candidates(thread, "image", true)
+                        .into_iter()
+                        .filter(|c| !c.file_missing && c.status == "done")
+                        .collect::<Vec<_>>(),
+                    "threads": all_threads,
+                })));
+            }
+            generation_mode = "i2v_redo".to_owned();
+            source_image_path = orig_img.clone();
+            let prev_lbl = prev_vid
+                .source_label
+                .clone()
+                .unwrap_or_else(|| format_media_label(prev_msg, prev_vid, prev_vid.batch_no));
+            source_label = format!("原图重做（{}）", prev_lbl);
+            source_message_id = Some(prev_msg.id.clone());
+            source_media_id = Some(prev_vid.id.clone());
+            source_ratio_hint = Some(prev_vid.ratio.clone());
+            // 保留上一版运镜上下文并叠加本轮新指令
+            effective_prompt = format!("{}；本轮修改：{}", prev_vid.prompt, trimmed);
+        } else {
+            return Ok(VideoSubmitSourceOutcome::EarlyReturn(
+                json!({ "handled": false }),
+            ));
+        }
+    } else if !args.attached_images.is_empty() && ordinal.filter(|&o| o >= 1).is_none() {
+        source_image_path = args.attached_images[0].clone();
+        source_label = args
+            .attached_label
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "所选参考图".to_owned());
+        source_message_id = args.attached_message_id.clone();
+        source_media_id = args.attached_media_id.clone();
+    } else {
+        match resolve_image_target_in_thread(thread, trimmed, ordinal, true) {
+            TargetLookup::Found(tgt) => {
+                source_image_path = tgt.file_path;
+                source_label = tgt.label;
+                source_message_id = Some(tgt.message_id);
+                source_media_id = Some(tgt.media_id);
+                source_ratio_hint = Some(tgt.ratio);
+            }
+            TargetLookup::Ambiguous {
+                reason,
+                candidates,
+                file_missing,
+            } => {
+                return Ok(VideoSubmitSourceOutcome::EarlyReturn(json!({
+                    "handled": true,
+                    "needsClarification": true,
+                    "fileMissing": file_missing,
+                    "pendingVideo": true,
+                    "message": reason,
+                    "candidates": candidates,
+                    "threads": all_threads,
+                })));
+            }
+            TargetLookup::Missing => {
+                return Ok(VideoSubmitSourceOutcome::EarlyReturn(json!({
+                    "handled": true,
+                    "needsClarification": true,
+                    "pendingVideo": true,
+                    "message": "当前对话里还没有可转成视频的图片。请先让我画一张图，或左下角传一张参考图，再说「把这张做成 5 秒视频」。",
+                    "candidates": [],
+                    "threads": all_threads,
+                })));
+            }
+        }
+    }
+
+    if let Some(bot) = selected_bot {
+        effective_prompt =
+            crate::saios_store::agent_bot_apply_media_guidance(bot, "video", &effective_prompt);
+    }
+
+    Ok(VideoSubmitSourceOutcome::Ready(VideoSubmitSource {
+        generation_mode,
+        effective_prompt,
+        source_image_path,
+        source_label,
+        source_message_id,
+        source_media_id,
+        source_ratio_hint,
+    }))
+}
+
+#[inline(never)]
+fn validate_video_backend_and_params(
+    root: &Path,
+    all_threads: &[crate::saios_store::DialogueThread],
+    args: &ChatVideoSubmitArgs,
+    trimmed: &str,
+    src: &VideoSubmitSource,
+) -> VideoBackendOutcome {
+    // 3. 核对视频服务配置（支持 Muse 与 SCNet Wan2.2 / Cosmos3 / SVD-XT；未配置时给明确入口）
+    let backend = match resolve_submit_backend(root, trimmed, args.video_engine.as_deref()) {
+        Ok(b) => b,
+        Err(msg) => {
+            return VideoBackendOutcome::EarlyReturn(json!({
+                "handled": true,
+                "needsConfig": true,
+                "configTarget": "settings",
+                "sourceImagePath": src.source_image_path,
+                "sourceLabel": src.source_label,
+                "message": msg,
+                "threads": all_threads,
+            }));
+        }
+    };
+
+    // 4. 按真实能力核对时长与比例（超范围先返回可选值等用户确认，绝不静默截断扣费）
+    let (mut requested_duration, explicit_duration) =
+        parse_requested_video_duration(trimmed, args.duration_secs);
+    if !backend.is_scnet() {
+        if requested_duration == 0 || requested_duration > muse_video::MAX_DURATION_SECS {
+            return VideoBackendOutcome::EarlyReturn(json!({
+                "handled": true,
+                "needsConfirmation": true,
+                "unsupportedParam": "duration",
+                "requestedDuration": requested_duration,
+                "maxDuration": muse_video::MAX_DURATION_SECS,
+                "supportedDurations": [5, 10],
+                "providerLabel": backend.label(),
+                "sourceImagePath": src.source_image_path,
+                "sourceLabel": src.source_label,
+                "sourceMessageId": src.source_message_id,
+                "sourceMediaId": src.source_media_id,
+                "message": format!(
+                    "当前视频服务（{}）支持 1–{} 秒，暂不支持 {} 秒。请确认改为 5 秒或 {} 秒后再提交。",
+                    backend.label(),
+                    muse_video::MAX_DURATION_SECS,
+                    requested_duration,
+                    muse_video::MAX_DURATION_SECS
+                ),
+                "threads": all_threads,
+            }));
+        }
+
+        if let Some(bad_ratio) = detect_unsupported_video_ratio(trimmed, args.ratio.as_deref()) {
+            return VideoBackendOutcome::EarlyReturn(json!({
+                "handled": true,
+                "needsConfirmation": true,
+                "unsupportedParam": "ratio",
+                "requestedRatio": bad_ratio,
+                "supportedRatios": ["16:9", "9:16"],
+                "providerLabel": backend.label(),
+                "sourceImagePath": src.source_image_path,
+                "sourceLabel": src.source_label,
+                "sourceMessageId": src.source_message_id,
+                "sourceMediaId": src.source_media_id,
+                "message": format!(
+                    "当前视频服务（{}）仅支持 16:9 横屏与 9:16 竖屏，暂不支持 {}。请选择 16:9 或 9:16 后确认提交。",
+                    backend.label(), bad_ratio
+                ),
+                "threads": all_threads,
+            }));
+        }
+    } else if !explicit_duration {
+        requested_duration = match backend.protocol() {
+            PROTOCOL_SCNET_COSMOS3 => 5,
+            PROTOCOL_SCNET_SVD => 2,
+            _ => 2, // Wan2.2 TI2V-5B 49f@24fps ≈ 2.04s
+        };
+    }
+
+    let (ratio, landscape) =
+        resolve_video_ratio(trimmed, args.ratio.as_deref(), src.source_ratio_hint.as_deref());
+
+    // 5. 遵循已启用的 Agent OS 监督/暂停/审批闸门（默认 Monitored 放行；Supervised/Manual 或已暂停时拦住并提示）
+    if let Err(gate_err) =
+        crate::saios_store::agent_os_gate(root, "video-agent", "dialogue_video_submit", true)
+    {
+        return VideoBackendOutcome::EarlyReturn(json!({
+            "handled": true,
+            "needsApproval": true,
+            "providerLabel": backend.label(),
+            "sourceImagePath": src.source_image_path,
+            "sourceLabel": src.source_label,
+            "durationSecs": requested_duration,
+            "ratio": ratio,
+            "message": format!("视频生成已受监督策略保护：{gate_err}"),
+            "threads": all_threads,
+        }));
+    }
+
+    VideoBackendOutcome::Ready {
+        backend,
+        requested_duration,
+        ratio,
+        landscape,
+    }
+}
+
+#[inline(never)]
+fn claim_or_dedupe_video_idempotency(
+    root: &Path,
+    all_threads: &[crate::saios_store::DialogueThread],
+    thread: &crate::saios_store::DialogueThread,
+    thread_id: &str,
+    idem: &str,
+) -> Result<Option<Value>, String> {
+    if let Some(existing_msg) = thread
+        .messages
+        .iter()
+        .find(|m| m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem))
+    {
+        return Ok(Some(json!({
+            "handled": true,
+            "deduped": true,
+            "threadId": thread_id,
+            "messageId": existing_msg.id,
+            "jobIds": existing_msg.media.iter().map(|it| it.id.clone()).collect::<Vec<_>>(),
+            "upstreamJobIds": existing_msg.media.iter().filter_map(|it| it.upstream_job_id.clone()).collect::<Vec<_>>(),
+            "threads": all_threads,
+        })));
+    }
+
+    match claim_media_idempotency(root, thread_id, idem, "video")? {
+        IdempotencyClaim::Claimed => Ok(None),
+        IdempotencyClaim::AlreadySubmitted(entry) => {
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "deduped": true,
+                "threadId": thread_id,
+                "messageId": entry.message_id,
+                "jobIds": entry.job_ids,
+                "upstreamJobIds": entry.upstream_job_ids,
+                "threads": latest,
+            })))
+        }
+        IdempotencyClaim::InFlight(_) => {
+            let waited =
+                wait_for_inflight_idempotency(root, thread_id, idem, Duration::from_millis(2000));
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "deduped": true,
+                "inFlight": waited.as_ref().map(|e| e.status == "claiming").unwrap_or(true),
+                "threadId": thread_id,
+                "messageId": waited.as_ref().and_then(|e| e.message_id.clone()),
+                "jobIds": waited.as_ref().map(|e| e.job_ids.clone()).unwrap_or_default(),
+                "upstreamJobIds": waited.map(|e| e.upstream_job_ids).unwrap_or_default(),
+                "threads": latest,
+            })))
+        }
+        IdempotencyClaim::ReconcileNeeded(entry) => {
+            // 提交中途断线/崩溃：先查视频任务账本与会话，绝不重复提交
+            let ledger = load_video_ledger(&video_ledger_path(root));
+            if let Some(rec) = ledger
+                .jobs
+                .iter()
+                .find(|j| j.thread_id == thread_id && j.idempotency_key.as_deref() == Some(idem))
+            {
+                let _ = finish_media_idempotency_submitted(
+                    root,
+                    thread_id,
+                    idem,
+                    &rec.message_id,
+                    &[rec.local_job_id.clone()],
+                    &[rec.upstream_job_id.clone()],
+                );
+                let latest = crate::saios_store::dialogue_list(root).threads;
+                return Ok(Some(json!({
+                    "handled": true,
+                    "deduped": true,
+                    "reconciled": true,
+                    "threadId": thread_id,
+                    "messageId": rec.message_id,
+                    "jobIds": [rec.local_job_id],
+                    "upstreamJobIds": [rec.upstream_job_id],
+                    "threads": latest,
+                })));
+            }
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "reconcilePending": true,
+                "deduped": true,
+                "threadId": thread_id,
+                "message": format!(
+                    "检测到上次视频提交（{}）在等待上游回执时发生中断，已拦截自动重发以防重复计费。请先刷新/对账确认后再决定是否发起新任务。",
+                    entry.idempotency_key
+                ),
+                "threads": latest,
+            })))
+        }
+    }
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn dispatch_video_backend_submit(
+    root: &Path,
+    thread_id: &str,
+    idem_clean: Option<&str>,
+    backend: &ResolvedVideoBackend,
+    source_image_path: &str,
+    effective_prompt: &str,
+    requested_duration: u32,
+    ratio: &str,
+    landscape: bool,
+    now: u64,
+) -> Result<(String, String), String> {
+    let seed_val = (now % 1_000_000) as u32;
+    let submit_result: Result<(String, String), String> = match backend {
+        ResolvedVideoBackend::Muse(cfg) => muse_video::submit(
+            cfg,
+            effective_prompt,
+            requested_duration,
+            landscape,
+            Some(Path::new(source_image_path)),
+        )
+        .map(|j| (j.id, j.status)),
+        ResolvedVideoBackend::VolcengineSeedance {
+            base_url,
+            model,
+            key,
+            ..
+        } => {
+            let data_uri = yz_story_video::providers::encode_image_file_as_data_uri(Path::new(
+                source_image_path,
+            ))?;
+            let req = yz_story_video::providers::VideoGenerateRequest {
+                model: model.clone(),
+                prompt: effective_prompt.to_owned(),
+                negative_prompt: None,
+                ratio: ratio.to_owned(),
+                duration_sec: requested_duration,
+                generate_audio: false,
+                references: vec![yz_story_video::providers::VideoReferenceInput {
+                    role: "first_frame".to_owned(),
+                    image_data_uri_or_url: data_uri,
+                }],
+            };
+            let cfg = yz_story_video::providers::VolcengineSeedanceConfig {
+                base_url: base_url.clone(),
+                api_key: key.clone(),
+            };
+            yz_story_video::providers::seedance_submit(&cfg, &req)
+                .map(|r| (r.upstream_job_id, r.raw_status))
+        }
+        ResolvedVideoBackend::SiliconFlowWan {
+            base_url,
+            model,
+            key,
+            ..
+        } => {
+            let data_uri = yz_story_video::providers::encode_image_file_as_data_uri(Path::new(
+                source_image_path,
+            ))?;
+            let req = yz_story_video::providers::VideoGenerateRequest {
+                model: model.clone(),
+                prompt: effective_prompt.to_owned(),
+                negative_prompt: Some(DEFAULT_SCNET_NEGATIVE_PROMPT.to_owned()),
+                ratio: ratio.to_owned(),
+                duration_sec: requested_duration,
+                generate_audio: false,
+                references: vec![yz_story_video::providers::VideoReferenceInput {
+                    role: "first_frame".to_owned(),
+                    image_data_uri_or_url: data_uri,
+                }],
+            };
+            let cfg = yz_story_video::providers::SiliconFlowWanConfig {
+                base_url: base_url.clone(),
+                api_key: key.clone(),
+            };
+            yz_story_video::providers::siliconflow_submit(&cfg, &req)
+                .map(|r| (r.upstream_job_id, r.raw_status))
+        }
+        ResolvedVideoBackend::Scnet {
+            protocol, bridge, ..
+        } => match protocol.as_str() {
+            PROTOCOL_SCNET_COSMOS3 => scnet_video::submit_cosmos3(
+                bridge,
+                Path::new(source_image_path),
+                effective_prompt,
+                DEFAULT_SCNET_NEGATIVE_PROMPT,
+                seed_val,
+            )
+            .map(|j| (j.id, j.status)),
+            PROTOCOL_SCNET_SVD => {
+                scnet_video::submit(bridge, Path::new(source_image_path), effective_prompt)
+                    .map(|j| (j.id, j.status))
+            }
+            _ => scnet_video::submit_wan22(
+                bridge,
+                Path::new(source_image_path),
+                effective_prompt,
+                DEFAULT_SCNET_NEGATIVE_PROMPT,
+                seed_val,
+            )
+            .map(|j| (j.id, j.status)),
+        },
+    };
+    match submit_result {
+        Ok(pair) => Ok(pair),
+        Err(err) => {
+            if let Some(idem) = idem_clean {
+                finish_media_idempotency_failed(root, thread_id, idem, &err);
+            }
+            if err.contains("HTTP 401") || err.contains("HTTP 403") {
+                return Err(format!("PERMISSION_DENIED::{err}"));
+            }
+            Err(err)
+        }
+    }
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn persist_chat_video_submission(
+    root: &Path,
+    thread: &crate::saios_store::DialogueThread,
+    thread_id: &str,
+    trimmed: &str,
+    src: VideoSubmitSource,
+    backend: &ResolvedVideoBackend,
+    requested_duration: u32,
+    ratio: String,
+    landscape: bool,
+    routed_bot_id: Option<String>,
+    handoff_from_bot_id: Option<String>,
+    idem_clean: Option<String>,
+    upstream_id: String,
+    upstream_status: &str,
+    now: u64,
+) -> Result<Value, String> {
+    let local_job_id = new_msg_id("vid");
+    let assistant_msg_id = new_msg_id("msg-v");
+    let batch_no = next_batch_no(thread, "video");
+    let initiated_rev = thread.target_revision;
+    let initial_status = if matches!(upstream_status, "running" | "in_progress") {
+        "running"
+    } else {
+        "pending"
+    };
+    let provider_display = match backend.model() {
+        Some(ref m) if !backend.label().contains(m) => format!("{} ({m})", backend.label()),
+        _ => backend.label().to_owned(),
+    };
+
+    // 先持久化视频任务账本（完整绑定 provider_id + protocol + model + base_url）+ 幂等账本，再写入对话
+    let job_record = DialogueVideoJobRecord {
+        local_job_id: local_job_id.clone(),
+        upstream_job_id: upstream_id.clone(),
+        thread_id: thread_id.to_owned(),
+        message_id: assistant_msg_id.clone(),
+        media_id: local_job_id.clone(),
+        source_image_path: src.source_image_path.clone(),
+        source_label: Some(src.source_label.clone()),
+        source_message_id: src.source_message_id.clone(),
+        source_media_id: src.source_media_id.clone(),
+        prompt: src.effective_prompt.clone(),
+        duration_secs: requested_duration,
+        ratio: ratio.clone(),
+        landscape,
+        provider_label: provider_display.clone(),
+        provider_id: backend.provider_id(),
+        protocol: backend.protocol().to_owned(),
+        model: backend.model(),
+        provider_base_url: Some(backend.base_url()),
+        generation_mode: src.generation_mode.clone(),
+        status: initial_status.to_owned(),
+        file_path: None,
+        progress: None,
+        error: None,
+        cancel_state: None,
+        initiated_target_revision: initiated_rev,
+        batch_no,
+        idempotency_key: idem_clean.clone(),
+        created_at: now,
+        updated_at: now,
+    };
+
+    update_video_ledger(root, |ledger| {
+        ledger.jobs.insert(0, job_record.clone());
+        if ledger.jobs.len() > 300 {
+            ledger.jobs.truncate(300);
+        }
+        Ok(())
+    })?;
+
+    if let Some(ref idem) = idem_clean {
+        let _ = finish_media_idempotency_submitted(
+            root,
+            thread_id,
+            idem,
+            &assistant_msg_id,
+            &[local_job_id.clone()],
+            &[upstream_id.clone()],
+        );
+    }
+
+    let user_msg = DialogueMessage {
+        id: new_msg_id("msg-u"),
+        role: "user".to_owned(),
+        content: trimmed.to_owned(),
+        created_at: now,
+        idempotency_key: idem_clean.clone(),
+        attached_images: vec![src.source_image_path.clone()],
+        ..Default::default()
+    };
+
+    let media_item = DialogueMediaItem {
+        id: local_job_id.clone(),
+        index: 1,
+        kind: "video".to_owned(),
+        status: initial_status.to_owned(),
+        file_path: None,
+        prompt: src.effective_prompt.clone(),
+        ratio: ratio.clone(),
+        long_edge: if landscape { 1280 } else { 720 },
+        source_image_path: Some(src.source_image_path.clone()),
+        source_label: Some(src.source_label.clone()),
+        source_message_id: src.source_message_id.clone(),
+        source_media_id: src.source_media_id.clone(),
+        edit_instruction: Some(trimmed.to_owned()),
+        batch_no,
+        initiated_target_revision: initiated_rev,
+        upstream_job_id: Some(upstream_id.clone()),
+        provider_label: Some(provider_display.clone()),
+        duration_secs: Some(requested_duration),
+        progress: None,
+        mime_type: Some("video/mp4".to_owned()),
+        cancel_state: None,
+        generation_mode: Some(src.generation_mode.clone()),
+        file_missing: false,
+        error: None,
+    };
+
+    let scnet_note = match backend.protocol() {
+        PROTOCOL_VOLCENGINE_SEEDANCE => "（火山方舟 Seedance 商业协议，支持首帧锚定与运动提示词）",
+        PROTOCOL_SILICONFLOW_WAN => "（硅基流动 Wan2.2-14B 高稳图生视频协议）",
+        PROTOCOL_SCNET_COSMOS3 => {
+            "（Cosmos3 试验路线：动作较明显但细线与纸纹可能漂移，需按成片观感核验）"
+        }
+        PROTOCOL_SCNET_WAN22 => {
+            "（SCNet Wan2.2 试验路线：约 2 秒 49 帧，推荐改用火山 Seedance 或硅基流动 Wan2.2-14B 获取完整成片）"
+        }
+        PROTOCOL_SCNET_SVD => "（SVD-XT 快速预览：不读取文字动作提示词，仅作基础动态预览）",
+        _ => "",
+    };
+    let reply_text = if src.generation_mode == "i2v_redo" {
+        format!(
+            "已通过 {} 基于{}按新指令重做一版（{} 秒 · {}）{}，原视频已保留；生成完成后会直接出现在下方播放。",
+            provider_display, src.source_label, requested_duration, ratio, scnet_note
+        )
+    } else {
+        format!(
+            "已使用{}通过 {} 发起 {} 秒视频生成（{}）{}，完成后会直接在这里播放。",
+            src.source_label, provider_display, requested_duration, ratio, scnet_note
+        )
+    };
+
+    let assistant_msg = DialogueMessage {
+        id: assistant_msg_id.clone(),
+        role: "assistant".to_owned(),
+        content: reply_text,
+        model: provider_display,
+        bot_id: routed_bot_id.clone(),
+        handoff_from_bot_id,
+        created_at: now,
+        intent: Some("chat_video_gen".to_owned()),
+        delivery_status: Some("running".to_owned()),
+        idempotency_key: idem_clean,
+        media: vec![media_item],
+        ..Default::default()
+    };
+
+    let updated_threads = update_dialogue_store(root, |store| {
+        let Some(t) = store.threads.iter_mut().find(|t| t.id == thread_id) else {
+            return Err(format!("THREAD_NOT_FOUND::找不到会话：{}", thread_id));
+        };
+        if t.title == "新对话" || t.title.contains("默认工作会话") {
+            let short: String = trimmed.chars().take(22).collect();
+            if !short.is_empty() {
+                t.title = short;
+            }
+        }
+        t.routed_bot_id = routed_bot_id;
+        t.messages.push(user_msg);
+        t.messages.push(assistant_msg);
+        t.updated_at = now;
+        Ok(store.threads.clone())
+    })?;
+
+    Ok(json!({
+        "handled": true,
+        "threadId": thread_id,
+        "messageId": assistant_msg_id,
+        "jobIds": [local_job_id],
+        "upstreamJobIds": [upstream_id],
+        "protocol": backend.protocol(),
+        "providerId": backend.provider_id(),
+        "model": backend.model(),
+        "generationMode": src.generation_mode,
+        "durationSecs": requested_duration,
+        "ratio": ratio,
+        "sourceLabel": src.source_label,
+        "sourceImagePath": src.source_image_path,
+        "threads": updated_threads,
+    }))
+}
+
 pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Result<Value, String> {
     let root = app.data.root();
 
@@ -866,220 +1558,29 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
     });
     let routed_bot_id = selected_bot.as_ref().map(|bot| bot.id.clone());
 
-    // 1. 校验显式附带图片的会话隔离
-    if !args.attached_images.is_empty() {
-        if let Err(err) =
-            validate_attached_images_for_thread(root, &all_threads, &thread, &args.attached_images)
-        {
-            if err.starts_with("FILE_MISSING::") {
-                return Ok(json!({
-                    "handled": true,
-                    "needsClarification": true,
-                    "fileMissing": true,
-                    "message": err.trim_start_matches("FILE_MISSING::"),
-                    "candidates": collect_thread_candidates(&thread, "image", true)
-                        .into_iter()
-                        .filter(|c| !c.file_missing && c.status == "done")
-                        .collect::<Vec<_>>(),
-                    "threads": all_threads,
-                }));
-            }
-            return Err(err);
-        }
-    }
-
-    // 2. 锁定源图（区分「从图片做视频 i2v」与「基于已有视频继续修改 i2v_redo」）
-    let mut generation_mode = "i2v".to_owned();
-    let mut effective_prompt = trimmed.to_owned();
-    let source_image_path: String;
-    let source_label: String;
-    let source_message_id: Option<String>;
-    let source_media_id: Option<String>;
-    let mut source_ratio_hint: Option<String> = None;
-
-    let ordinal = parse_ordinal_reference(trimmed);
-    let wants_explicit_image = ordinal.is_some_and(|o| o >= 1) || !args.attached_images.is_empty();
-
-    if is_video_followup && !wants_explicit_image {
-        if let Some((prev_msg, prev_vid)) = find_latest_video_in_thread(&thread) {
-            let Some(ref orig_img) = prev_vid.source_image_path else {
-                return Ok(json!({
-                    "handled": true,
-                    "needsClarification": true,
-                    "message": "原视频未记录源图路径，请先点选一张图片再重新生成视频。",
-                    "candidates": collect_thread_candidates(&thread, "image", true),
-                    "threads": all_threads,
-                }));
-            };
-            if !Path::new(orig_img).is_file() {
-                return Ok(json!({
-                    "handled": true,
-                    "needsClarification": true,
-                    "fileMissing": true,
-                    "message": "原视频引用的源图文件已不在本地磁盘，请重新选择一张可用图片再生成新版本。",
-                    "candidates": collect_thread_candidates(&thread, "image", true)
-                        .into_iter()
-                        .filter(|c| !c.file_missing && c.status == "done")
-                        .collect::<Vec<_>>(),
-                    "threads": all_threads,
-                }));
-            }
-            generation_mode = "i2v_redo".to_owned();
-            source_image_path = orig_img.clone();
-            let prev_lbl = prev_vid
-                .source_label
-                .clone()
-                .unwrap_or_else(|| format_media_label(prev_msg, prev_vid, prev_vid.batch_no));
-            source_label = format!("原图重做（{}）", prev_lbl);
-            source_message_id = Some(prev_msg.id.clone());
-            source_media_id = Some(prev_vid.id.clone());
-            source_ratio_hint = Some(prev_vid.ratio.clone());
-            // 保留上一版运镜上下文并叠加本轮新指令
-            effective_prompt = format!("{}；本轮修改：{}", prev_vid.prompt, trimmed);
-        } else {
-            return Ok(json!({ "handled": false }));
-        }
-    } else if !args.attached_images.is_empty() && ordinal.filter(|&o| o >= 1).is_none() {
-        source_image_path = args.attached_images[0].clone();
-        source_label = args
-            .attached_label
-            .clone()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "所选参考图".to_owned());
-        source_message_id = args.attached_message_id.clone();
-        source_media_id = args.attached_media_id.clone();
-    } else {
-        match resolve_image_target_in_thread(&thread, trimmed, ordinal, true) {
-            TargetLookup::Found(tgt) => {
-                source_image_path = tgt.file_path;
-                source_label = tgt.label;
-                source_message_id = Some(tgt.message_id);
-                source_media_id = Some(tgt.media_id);
-                source_ratio_hint = Some(tgt.ratio);
-            }
-            TargetLookup::Ambiguous {
-                reason,
-                candidates,
-                file_missing,
-            } => {
-                return Ok(json!({
-                    "handled": true,
-                    "needsClarification": true,
-                    "fileMissing": file_missing,
-                    "pendingVideo": true,
-                    "message": reason,
-                    "candidates": candidates,
-                    "threads": all_threads,
-                }));
-            }
-            TargetLookup::Missing => {
-                return Ok(json!({
-                    "handled": true,
-                    "needsClarification": true,
-                    "pendingVideo": true,
-                    "message": "当前对话里还没有可转成视频的图片。请先让我画一张图，或左下角传一张参考图，再说「把这张做成 5 秒视频」。",
-                    "candidates": [],
-                    "threads": all_threads,
-                }));
-            }
-        }
-    }
-
-    if let Some(bot) = selected_bot.as_ref() {
-        effective_prompt =
-            crate::saios_store::agent_bot_apply_media_guidance(bot, "video", &effective_prompt);
-    }
-
-    // 3. 核对视频服务配置（支持 Muse 与 SCNet Wan2.2 / Cosmos3 / SVD-XT；未配置时给明确入口）
-    let backend = match resolve_submit_backend(root, trimmed, args.video_engine.as_deref()) {
-        Ok(b) => b,
-        Err(msg) => {
-            return Ok(json!({
-                "handled": true,
-                "needsConfig": true,
-                "configTarget": "settings",
-                "sourceImagePath": source_image_path,
-                "sourceLabel": source_label,
-                "message": msg,
-                "threads": all_threads,
-            }));
-        }
+    let src = match resolve_video_submit_source(
+        root,
+        &all_threads,
+        &thread,
+        &args,
+        trimmed,
+        is_video_followup,
+        selected_bot.as_ref(),
+    )? {
+        VideoSubmitSourceOutcome::EarlyReturn(val) => return Ok(val),
+        VideoSubmitSourceOutcome::Ready(src) => src,
     };
 
-    // 4. 按真实能力核对时长与比例（超范围先返回可选值等用户确认，绝不静默截断扣费）
-    let (mut requested_duration, explicit_duration) =
-        parse_requested_video_duration(trimmed, args.duration_secs);
-    if !backend.is_scnet() {
-        if requested_duration == 0 || requested_duration > muse_video::MAX_DURATION_SECS {
-            return Ok(json!({
-                "handled": true,
-                "needsConfirmation": true,
-                "unsupportedParam": "duration",
-                "requestedDuration": requested_duration,
-                "maxDuration": muse_video::MAX_DURATION_SECS,
-                "supportedDurations": [5, 10],
-                "providerLabel": backend.label(),
-                "sourceImagePath": source_image_path,
-                "sourceLabel": source_label,
-                "sourceMessageId": source_message_id,
-                "sourceMediaId": source_media_id,
-                "message": format!(
-                    "当前视频服务（{}）支持 1–{} 秒，暂不支持 {} 秒。请确认改为 5 秒或 {} 秒后再提交。",
-                    backend.label(),
-                    muse_video::MAX_DURATION_SECS,
-                    requested_duration,
-                    muse_video::MAX_DURATION_SECS
-                ),
-                "threads": all_threads,
-            }));
-        }
-
-        if let Some(bad_ratio) = detect_unsupported_video_ratio(trimmed, args.ratio.as_deref()) {
-            return Ok(json!({
-                "handled": true,
-                "needsConfirmation": true,
-                "unsupportedParam": "ratio",
-                "requestedRatio": bad_ratio,
-                "supportedRatios": ["16:9", "9:16"],
-                "providerLabel": backend.label(),
-                "sourceImagePath": source_image_path,
-                "sourceLabel": source_label,
-                "sourceMessageId": source_message_id,
-                "sourceMediaId": source_media_id,
-                "message": format!(
-                    "当前视频服务（{}）仅支持 16:9 横屏与 9:16 竖屏，暂不支持 {}。请选择 16:9 或 9:16 后确认提交。",
-                    backend.label(), bad_ratio
-                ),
-                "threads": all_threads,
-            }));
-        }
-    } else if !explicit_duration {
-        requested_duration = match backend.protocol() {
-            PROTOCOL_SCNET_COSMOS3 => 5,
-            PROTOCOL_SCNET_SVD => 2,
-            _ => 2, // Wan2.2 TI2V-5B 49f@24fps ≈ 2.04s
+    let (backend, requested_duration, ratio, landscape) =
+        match validate_video_backend_and_params(root, &all_threads, &args, trimmed, &src) {
+            VideoBackendOutcome::EarlyReturn(val) => return Ok(val),
+            VideoBackendOutcome::Ready {
+                backend,
+                requested_duration,
+                ratio,
+                landscape,
+            } => (backend, requested_duration, ratio, landscape),
         };
-    }
-
-    let (ratio, landscape) =
-        resolve_video_ratio(trimmed, args.ratio.as_deref(), source_ratio_hint.as_deref());
-
-    // 5. 遵循已启用的 Agent OS 监督/暂停/审批闸门（默认 Monitored 放行；Supervised/Manual 或已暂停时拦住并提示）
-    if let Err(gate_err) =
-        crate::saios_store::agent_os_gate(root, "video-agent", "dialogue_video_submit", true)
-    {
-        return Ok(json!({
-            "handled": true,
-            "needsApproval": true,
-            "providerLabel": backend.label(),
-            "sourceImagePath": source_image_path,
-            "sourceLabel": source_label,
-            "durationSecs": requested_duration,
-            "ratio": ratio,
-            "message": format!("视频生成已受监督策略保护：{gate_err}"),
-            "threads": all_threads,
-        }));
-    }
 
     // 6. 权威写前幂等占位（防并发、回执丢失、重启重复下单）
     let idem_clean = args
@@ -1090,379 +1591,45 @@ pub fn try_submit_chat_video(app: &AppState, args: ChatVideoSubmitArgs) -> Resul
         .map(str::to_owned);
 
     if let Some(ref idem) = idem_clean {
-        if let Some(existing_msg) = thread
-            .messages
-            .iter()
-            .find(|m| m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem.as_str()))
+        if let Some(early) =
+            claim_or_dedupe_video_idempotency(root, &all_threads, &thread, &args.thread_id, idem)?
         {
-            return Ok(json!({
-                "handled": true,
-                "deduped": true,
-                "threadId": args.thread_id,
-                "messageId": existing_msg.id,
-                "jobIds": existing_msg.media.iter().map(|it| it.id.clone()).collect::<Vec<_>>(),
-                "upstreamJobIds": existing_msg.media.iter().filter_map(|it| it.upstream_job_id.clone()).collect::<Vec<_>>(),
-                "threads": all_threads,
-            }));
-        }
-
-        match claim_media_idempotency(root, &args.thread_id, idem, "video")? {
-            IdempotencyClaim::Claimed => {}
-            IdempotencyClaim::AlreadySubmitted(entry) => {
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "deduped": true,
-                    "threadId": args.thread_id,
-                    "messageId": entry.message_id,
-                    "jobIds": entry.job_ids,
-                    "upstreamJobIds": entry.upstream_job_ids,
-                    "threads": latest,
-                }));
-            }
-            IdempotencyClaim::InFlight(_) => {
-                let waited = wait_for_inflight_idempotency(
-                    root,
-                    &args.thread_id,
-                    idem,
-                    Duration::from_millis(2000),
-                );
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "deduped": true,
-                    "inFlight": waited.as_ref().map(|e| e.status == "claiming").unwrap_or(true),
-                    "threadId": args.thread_id,
-                    "messageId": waited.as_ref().and_then(|e| e.message_id.clone()),
-                    "jobIds": waited.as_ref().map(|e| e.job_ids.clone()).unwrap_or_default(),
-                    "upstreamJobIds": waited.map(|e| e.upstream_job_ids).unwrap_or_default(),
-                    "threads": latest,
-                }));
-            }
-            IdempotencyClaim::ReconcileNeeded(entry) => {
-                // 提交中途断线/崩溃：先查视频任务账本与会话，绝不重复提交
-                let ledger = load_video_ledger(&video_ledger_path(root));
-                if let Some(rec) = ledger.jobs.iter().find(|j| {
-                    j.thread_id == args.thread_id
-                        && j.idempotency_key.as_deref() == Some(idem.as_str())
-                }) {
-                    let _ = finish_media_idempotency_submitted(
-                        root,
-                        &args.thread_id,
-                        idem,
-                        &rec.message_id,
-                        &[rec.local_job_id.clone()],
-                        &[rec.upstream_job_id.clone()],
-                    );
-                    let latest = crate::saios_store::dialogue_list(root).threads;
-                    return Ok(json!({
-                        "handled": true,
-                        "deduped": true,
-                        "reconciled": true,
-                        "threadId": args.thread_id,
-                        "messageId": rec.message_id,
-                        "jobIds": [rec.local_job_id],
-                        "upstreamJobIds": [rec.upstream_job_id],
-                        "threads": latest,
-                    }));
-                }
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "reconcilePending": true,
-                    "deduped": true,
-                    "threadId": args.thread_id,
-                    "message": format!(
-                        "检测到上次视频提交（{}）在等待上游回执时发生中断，已拦截自动重发以防重复计费。请先刷新/对账确认后再决定是否发起新任务。",
-                        entry.idempotency_key
-                    ),
-                    "threads": latest,
-                }));
-            }
+            return Ok(early);
         }
     }
 
     // 7. 按解析结果调用 Muse 或 SCNet（Wan2.2 / Cosmos3 / SVD-XT）提交图生视频任务
     let now = now_secs();
-    let seed_val = (now % 1_000_000) as u32;
-    let submit_result: Result<(String, String), String> = match &backend {
-        ResolvedVideoBackend::Muse(cfg) => muse_video::submit(
-            cfg,
-            &effective_prompt,
-            requested_duration,
-            landscape,
-            Some(Path::new(&source_image_path)),
-        )
-        .map(|j| (j.id, j.status)),
-        ResolvedVideoBackend::VolcengineSeedance {
-            base_url,
-            model,
-            key,
-            ..
-        } => {
-            let data_uri = yz_story_video::providers::encode_image_file_as_data_uri(Path::new(
-                &source_image_path,
-            ))?;
-            let req = yz_story_video::providers::VideoGenerateRequest {
-                model: model.clone(),
-                prompt: effective_prompt.clone(),
-                negative_prompt: None,
-                ratio: ratio.clone(),
-                duration_sec: requested_duration,
-                generate_audio: false,
-                references: vec![yz_story_video::providers::VideoReferenceInput {
-                    role: "first_frame".to_owned(),
-                    image_data_uri_or_url: data_uri,
-                }],
-            };
-            let cfg = yz_story_video::providers::VolcengineSeedanceConfig {
-                base_url: base_url.clone(),
-                api_key: key.clone(),
-            };
-            yz_story_video::providers::seedance_submit(&cfg, &req)
-                .map(|r| (r.upstream_job_id, r.raw_status))
-        }
-        ResolvedVideoBackend::SiliconFlowWan {
-            base_url,
-            model,
-            key,
-            ..
-        } => {
-            let data_uri = yz_story_video::providers::encode_image_file_as_data_uri(Path::new(
-                &source_image_path,
-            ))?;
-            let req = yz_story_video::providers::VideoGenerateRequest {
-                model: model.clone(),
-                prompt: effective_prompt.clone(),
-                negative_prompt: Some(DEFAULT_SCNET_NEGATIVE_PROMPT.to_owned()),
-                ratio: ratio.clone(),
-                duration_sec: requested_duration,
-                generate_audio: false,
-                references: vec![yz_story_video::providers::VideoReferenceInput {
-                    role: "first_frame".to_owned(),
-                    image_data_uri_or_url: data_uri,
-                }],
-            };
-            let cfg = yz_story_video::providers::SiliconFlowWanConfig {
-                base_url: base_url.clone(),
-                api_key: key.clone(),
-            };
-            yz_story_video::providers::siliconflow_submit(&cfg, &req)
-                .map(|r| (r.upstream_job_id, r.raw_status))
-        }
-        ResolvedVideoBackend::Scnet {
-            protocol, bridge, ..
-        } => match protocol.as_str() {
-            PROTOCOL_SCNET_COSMOS3 => scnet_video::submit_cosmos3(
-                bridge,
-                Path::new(&source_image_path),
-                &effective_prompt,
-                DEFAULT_SCNET_NEGATIVE_PROMPT,
-                seed_val,
-            )
-            .map(|j| (j.id, j.status)),
-            PROTOCOL_SCNET_SVD => {
-                scnet_video::submit(bridge, Path::new(&source_image_path), &effective_prompt)
-                    .map(|j| (j.id, j.status))
-            }
-            _ => scnet_video::submit_wan22(
-                bridge,
-                Path::new(&source_image_path),
-                &effective_prompt,
-                DEFAULT_SCNET_NEGATIVE_PROMPT,
-                seed_val,
-            )
-            .map(|j| (j.id, j.status)),
-        },
-    };
-    let (upstream_id, upstream_status) = match submit_result {
-        Ok(pair) => pair,
-        Err(err) => {
-            if let Some(ref idem) = idem_clean {
-                finish_media_idempotency_failed(root, &args.thread_id, idem, &err);
-            }
-            if err.contains("HTTP 401") || err.contains("HTTP 403") {
-                return Err(format!("PERMISSION_DENIED::{err}"));
-            }
-            return Err(err);
-        }
-    };
-
-    let local_job_id = new_msg_id("vid");
-    let assistant_msg_id = new_msg_id("msg-v");
-    let batch_no = next_batch_no(&thread, "video");
-    let initiated_rev = thread.target_revision;
-    let initial_status = if matches!(upstream_status.as_str(), "running" | "in_progress") {
-        "running"
-    } else {
-        "pending"
-    };
-    let provider_display = match backend.model() {
-        Some(ref m) if !backend.label().contains(m) => format!("{} ({m})", backend.label()),
-        _ => backend.label().to_owned(),
-    };
-
-    // 先持久化视频任务账本（完整绑定 provider_id + protocol + model + base_url）+ 幂等账本，再写入对话
-    let job_record = DialogueVideoJobRecord {
-        local_job_id: local_job_id.clone(),
-        upstream_job_id: upstream_id.clone(),
-        thread_id: args.thread_id.clone(),
-        message_id: assistant_msg_id.clone(),
-        media_id: local_job_id.clone(),
-        source_image_path: source_image_path.clone(),
-        source_label: Some(source_label.clone()),
-        source_message_id: source_message_id.clone(),
-        source_media_id: source_media_id.clone(),
-        prompt: effective_prompt.clone(),
-        duration_secs: requested_duration,
-        ratio: ratio.clone(),
+    let (upstream_id, upstream_status) = dispatch_video_backend_submit(
+        root,
+        &args.thread_id,
+        idem_clean.as_deref(),
+        &backend,
+        &src.source_image_path,
+        &src.effective_prompt,
+        requested_duration,
+        &ratio,
         landscape,
-        provider_label: provider_display.clone(),
-        provider_id: backend.provider_id(),
-        protocol: backend.protocol().to_owned(),
-        model: backend.model(),
-        provider_base_url: Some(backend.base_url()),
-        generation_mode: generation_mode.clone(),
-        status: initial_status.to_owned(),
-        file_path: None,
-        progress: None,
-        error: None,
-        cancel_state: None,
-        initiated_target_revision: initiated_rev,
-        batch_no,
-        idempotency_key: idem_clean.clone(),
-        created_at: now,
-        updated_at: now,
-    };
+        now,
+    )?;
 
-    update_video_ledger(root, |ledger| {
-        ledger.jobs.insert(0, job_record.clone());
-        if ledger.jobs.len() > 300 {
-            ledger.jobs.truncate(300);
-        }
-        Ok(())
-    })?;
-
-    if let Some(ref idem) = idem_clean {
-        let _ = finish_media_idempotency_submitted(
-            root,
-            &args.thread_id,
-            idem,
-            &assistant_msg_id,
-            &[local_job_id.clone()],
-            &[upstream_id.clone()],
-        );
-    }
-
-    let user_msg = DialogueMessage {
-        id: new_msg_id("msg-u"),
-        role: "user".to_owned(),
-        content: trimmed.to_owned(),
-        created_at: now,
-        idempotency_key: idem_clean.clone(),
-        attached_images: vec![source_image_path.clone()],
-        ..Default::default()
-    };
-
-    let media_item = DialogueMediaItem {
-        id: local_job_id.clone(),
-        index: 1,
-        kind: "video".to_owned(),
-        status: initial_status.to_owned(),
-        file_path: None,
-        prompt: effective_prompt.clone(),
-        ratio: ratio.clone(),
-        long_edge: if landscape { 1280 } else { 720 },
-        source_image_path: Some(source_image_path.clone()),
-        source_label: Some(source_label.clone()),
-        source_message_id: source_message_id.clone(),
-        source_media_id: source_media_id.clone(),
-        edit_instruction: Some(trimmed.to_owned()),
-        batch_no,
-        initiated_target_revision: initiated_rev,
-        upstream_job_id: Some(upstream_id.clone()),
-        provider_label: Some(provider_display.clone()),
-        duration_secs: Some(requested_duration),
-        progress: None,
-        mime_type: Some("video/mp4".to_owned()),
-        cancel_state: None,
-        generation_mode: Some(generation_mode.clone()),
-        file_missing: false,
-        error: None,
-    };
-
-    let scnet_note = match backend.protocol() {
-        PROTOCOL_VOLCENGINE_SEEDANCE => "（火山方舟 Seedance 商业协议，支持首帧锚定与运动提示词）",
-        PROTOCOL_SILICONFLOW_WAN => "（硅基流动 Wan2.2-14B 高稳图生视频协议）",
-        PROTOCOL_SCNET_COSMOS3 => {
-            "（Cosmos3 试验路线：动作较明显但细线与纸纹可能漂移，需按成片观感核验）"
-        }
-        PROTOCOL_SCNET_WAN22 => {
-            "（SCNet Wan2.2 试验路线：约 2 秒 49 帧，推荐改用火山 Seedance 或硅基流动 Wan2.2-14B 获取完整成片）"
-        }
-        PROTOCOL_SCNET_SVD => "（SVD-XT 快速预览：不读取文字动作提示词，仅作基础动态预览）",
-        _ => "",
-    };
-    let reply_text = if generation_mode == "i2v_redo" {
-        format!(
-            "已通过 {} 基于{}按新指令重做一版（{} 秒 · {}）{}，原视频已保留；生成完成后会直接出现在下方播放。",
-            provider_display, source_label, requested_duration, ratio, scnet_note
-        )
-    } else {
-        format!(
-            "已使用{}通过 {} 发起 {} 秒视频生成（{}）{}，完成后会直接在这里播放。",
-            source_label, provider_display, requested_duration, ratio, scnet_note
-        )
-    };
-
-    let assistant_msg = DialogueMessage {
-        id: assistant_msg_id.clone(),
-        role: "assistant".to_owned(),
-        content: reply_text,
-        model: provider_display,
-        bot_id: routed_bot_id.clone(),
+    persist_chat_video_submission(
+        root,
+        &thread,
+        &args.thread_id,
+        trimmed,
+        src,
+        &backend,
+        requested_duration,
+        ratio,
+        landscape,
+        routed_bot_id,
         handoff_from_bot_id,
-        created_at: now,
-        intent: Some("chat_video_gen".to_owned()),
-        delivery_status: Some("running".to_owned()),
-        idempotency_key: idem_clean,
-        media: vec![media_item],
-        ..Default::default()
-    };
-
-    let updated_threads = update_dialogue_store(root, |store| {
-        let Some(t) = store.threads.iter_mut().find(|t| t.id == args.thread_id) else {
-            return Err(format!("THREAD_NOT_FOUND::找不到会话：{}", args.thread_id));
-        };
-        if t.title == "新对话" || t.title.contains("默认工作会话") {
-            let short: String = trimmed.chars().take(22).collect();
-            if !short.is_empty() {
-                t.title = short;
-            }
-        }
-        t.routed_bot_id = routed_bot_id;
-        t.messages.push(user_msg);
-        t.messages.push(assistant_msg);
-        t.updated_at = now;
-        Ok(store.threads.clone())
-    })?;
-
-    Ok(json!({
-        "handled": true,
-        "threadId": args.thread_id,
-        "messageId": assistant_msg_id,
-        "jobIds": [local_job_id],
-        "upstreamJobIds": [upstream_id],
-        "protocol": backend.protocol(),
-        "providerId": backend.provider_id(),
-        "model": backend.model(),
-        "generationMode": generation_mode,
-        "durationSecs": requested_duration,
-        "ratio": ratio,
-        "sourceLabel": source_label,
-        "sourceImagePath": source_image_path,
-        "threads": updated_threads,
-    }))
+        idem_clean,
+        upstream_id,
+        &upstream_status,
+        now,
+    )
 }
 
 // ── 轮询同步、跨重启恢复、取消与断点重新下载 ────────────────────────────────
