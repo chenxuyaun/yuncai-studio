@@ -1005,6 +1005,19 @@ pub(super) fn verify_work_reopenable_impl(
     Ok((work, detail))
 }
 
+/// 只读工具名 → 执行体。**与 `tool_registry()` 里的只读工具一一对应**（已知缺口见 `catalog_tests`）。
+pub(super) type ReadonlyHandler =
+    fn(&Path, &Value, &str) -> Result<(Value, Vec<DialogueCitation>), String>;
+
+pub(super) static READONLY_HANDLERS: &[(&str, ReadonlyHandler)] = &[
+    ("locate_work_object", ro_locate_work_object),
+    ("search_project_materials", ro_search_project_materials),
+    ("inspect_work_summary", ro_inspect_work_summary),
+    ("list_project_characters_assets", ro_list_project_characters_assets),
+    ("check_task_status", ro_check_task_status),
+    ("verify_work_reopenable", ro_verify_work_reopenable),
+];
+
 pub(super) fn execute_readonly_tool(
     root: &Path,
     tool_name: &str,
@@ -1035,701 +1048,738 @@ pub(super) fn execute_readonly_tool(
     }
     let effective_pid = bound_project_id.unwrap_or(req_pid);
 
-    match tool_name {
-        "locate_work_object" => {
-            if effective_pid.is_empty() {
-                return Err("未绑定当前项目，无法定位作品内部对象".to_owned());
-            }
-            locate_work_object_impl(root, effective_pid, args)
-        }
-        "search_project_materials" => {
-            if effective_pid.is_empty() {
-                return Err("未绑定当前项目，无法检索项目资料".to_owned());
-            }
-            let query = args
-                .get("query")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim();
-            let works = scoped_works_for_project(root, effective_pid);
-            let mut hits = Vec::new();
-            let mut citations = Vec::new();
-            let q_lower = query.to_lowercase();
-            let mut keywords: Vec<String> = q_lower
-                .split(|c: char| c.is_whitespace() || c == '，' || c == '。' || c == '？')
-                .filter(|s| s.chars().count() >= 2)
-                .map(str::to_owned)
-                .collect();
-            // 中文自然语言没有空格：额外取相邻二字片段，才能让「找三周前的手绘图」命中「手绘参考」。
-            let mut bigrams: Vec<String> = Vec::new();
-            for seg in q_lower.split(|c: char| {
-                c.is_whitespace()
-                    || c.is_ascii_punctuation()
-                    || "，。？！、；：（）《》".contains(c)
-            }) {
-                let chars: Vec<char> = seg.chars().collect();
-                if chars.len() >= 4 {
-                    for w in chars.windows(2) {
-                        let s: String = w.iter().collect();
-                        if !bigrams.contains(&s) {
-                            bigrams.push(s);
-                        }
-                    }
-                }
-            }
-            for b in bigrams {
-                if !keywords.contains(&b) {
-                    keywords.push(b);
-                }
-            }
+    match READONLY_HANDLERS.iter().find(|(name, _)| *name == tool_name) {
+        Some((_, handler)) => handler(root, args, effective_pid),
+        None => Err(format!("未知工具: {tool_name}")),
+    }
+}
 
-            for w in &works {
-                let mut matched_excerpt = String::new();
-                match w.medium.as_str() {
-                    "novel" => {
-                        if let Some(books) =
-                            novel_list(root).get("books").and_then(|v| v.as_array())
-                        {
-                            if let Some(book) = books
+#[inline(never)]
+fn ro_locate_work_object(
+    root: &Path,
+    args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    if effective_pid.is_empty() {
+        return Err("未绑定当前项目，无法定位作品内部对象".to_owned());
+    }
+    locate_work_object_impl(root, effective_pid, args)
+}
+
+#[inline(never)]
+fn ro_search_project_materials(
+    root: &Path,
+    args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    if effective_pid.is_empty() {
+        return Err("未绑定当前项目，无法检索项目资料".to_owned());
+    }
+    let query = args
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let works = scoped_works_for_project(root, effective_pid);
+    let mut hits = Vec::new();
+    let mut citations = Vec::new();
+    let q_lower = query.to_lowercase();
+    let mut keywords: Vec<String> = q_lower
+        .split(|c: char| c.is_whitespace() || c == '，' || c == '。' || c == '？')
+        .filter(|s| s.chars().count() >= 2)
+        .map(str::to_owned)
+        .collect();
+    // 中文自然语言没有空格：额外取相邻二字片段，才能让「找三周前的手绘图」命中「手绘参考」。
+    let mut bigrams: Vec<String> = Vec::new();
+    for seg in q_lower.split(|c: char| {
+        c.is_whitespace()
+            || c.is_ascii_punctuation()
+            || "，。？！、；：（）《》".contains(c)
+    }) {
+        let chars: Vec<char> = seg.chars().collect();
+        if chars.len() >= 4 {
+            for w in chars.windows(2) {
+                let s: String = w.iter().collect();
+                if !bigrams.contains(&s) {
+                    bigrams.push(s);
+                }
+            }
+        }
+    }
+    for b in bigrams {
+        if !keywords.contains(&b) {
+            keywords.push(b);
+        }
+    }
+
+    for w in &works {
+        let mut matched_excerpt = String::new();
+        match w.medium.as_str() {
+            "novel" => {
+                if let Some(books) =
+                    novel_list(root).get("books").and_then(|v| v.as_array())
+                {
+                    if let Some(book) = books
+                        .iter()
+                        .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
+                        .find(|b| b.id == w.id)
+                    {
+                        let hay = format!(
+                            "{} {} {}",
+                            book.title,
+                            book.summary,
+                            book.chapters
                                 .iter()
-                                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                                .find(|b| b.id == w.id)
-                            {
-                                let hay = format!(
-                                    "{} {} {}",
-                                    book.title,
-                                    book.summary,
-                                    book.chapters
-                                        .iter()
-                                        .map(|c| format!("{} {}", c.title, c.content))
-                                        .collect::<Vec<_>>()
-                                        .join(" ")
-                                );
-                                if keywords.is_empty()
-                                    || keywords.iter().any(|k| hay.to_lowercase().contains(k))
-                                    || hay.to_lowercase().contains(&q_lower)
-                                {
-                                    matched_excerpt = sanitize_untrusted_text(
-                                        &format!("{}：{}", book.title, book.summary),
-                                        160,
-                                    );
-                                }
-                            }
+                                .map(|c| format!("{} {}", c.title, c.content))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        );
+                        if keywords.is_empty()
+                            || keywords.iter().any(|k| hay.to_lowercase().contains(k))
+                            || hay.to_lowercase().contains(&q_lower)
+                        {
+                            matched_excerpt = sanitize_untrusted_text(
+                                &format!("{}：{}", book.title, book.summary),
+                                160,
+                            );
                         }
                     }
-                    "comic" => {
-                        if let Some(comics) =
-                            comic_list(root).get("projects").and_then(|v| v.as_array())
+                }
+            }
+            "comic" => {
+                if let Some(comics) =
+                    comic_list(root).get("projects").and_then(|v| v.as_array())
+                {
+                    if let Some(comic) = comics
+                        .iter()
+                        .filter_map(|c| {
+                            serde_json::from_value::<ComicProject>(c.clone()).ok()
+                        })
+                        .find(|c| c.id == w.id)
+                    {
+                        let unfinished = comic
+                            .panels
+                            .iter()
+                            .filter(|p| {
+                                p.image_path
+                                    .as_deref()
+                                    .map(|s| s.trim().is_empty())
+                                    .unwrap_or(true)
+                            })
+                            .count();
+                        matched_excerpt = sanitize_untrusted_text(
+                            &format!(
+                                "共 {} 格，未完成出图 {} 格",
+                                comic.panels.len(),
+                                unfinished
+                            ),
+                            160,
+                        );
+                    }
+                }
+            }
+            "video-project" => {
+                if let Some(projs) = video_project_list(root)
+                    .get("projects")
+                    .and_then(|v| v.as_array())
+                {
+                    if let Some(proj) = projs
+                        .iter()
+                        .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
+                    {
+                        let script = proj
+                            .get("scriptText")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
+                        let idea =
+                            proj.get("ideaInput").and_then(|x| x.as_str()).unwrap_or("");
+                        let hay = format!("{} {} {}", w.title, idea, script);
+                        if keywords.is_empty()
+                            || keywords.iter().any(|k| hay.to_lowercase().contains(k))
+                            || hay.to_lowercase().contains(&q_lower)
                         {
-                            if let Some(comic) = comics
-                                .iter()
-                                .filter_map(|c| {
-                                    serde_json::from_value::<ComicProject>(c.clone()).ok()
-                                })
-                                .find(|c| c.id == w.id)
-                            {
-                                let unfinished = comic
-                                    .panels
-                                    .iter()
-                                    .filter(|p| {
-                                        p.image_path
-                                            .as_deref()
-                                            .map(|s| s.trim().is_empty())
-                                            .unwrap_or(true)
-                                    })
-                                    .count();
-                                matched_excerpt = sanitize_untrusted_text(
-                                    &format!(
-                                        "共 {} 格，未完成出图 {} 格",
-                                        comic.panels.len(),
-                                        unfinished
-                                    ),
-                                    160,
-                                );
-                            }
+                            let text = if script.trim().is_empty() {
+                                w.subtitle.clone()
+                            } else {
+                                format!("脚本：{script}")
+                            };
+                            matched_excerpt = sanitize_untrusted_text(&text, 200);
                         }
                     }
-                    "video-project" => {
-                        if let Some(projs) = video_project_list(root)
-                            .get("projects")
-                            .and_then(|v| v.as_array())
-                        {
-                            if let Some(proj) = projs
-                                .iter()
-                                .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
-                            {
-                                let script = proj
-                                    .get("scriptText")
-                                    .and_then(|x| x.as_str())
-                                    .unwrap_or("");
-                                let idea =
-                                    proj.get("ideaInput").and_then(|x| x.as_str()).unwrap_or("");
-                                let hay = format!("{} {} {}", w.title, idea, script);
-                                if keywords.is_empty()
-                                    || keywords.iter().any(|k| hay.to_lowercase().contains(k))
-                                    || hay.to_lowercase().contains(&q_lower)
-                                {
-                                    let text = if script.trim().is_empty() {
-                                        w.subtitle.clone()
-                                    } else {
-                                        format!("脚本：{script}")
-                                    };
-                                    matched_excerpt = sanitize_untrusted_text(&text, 200);
-                                }
-                            }
-                        }
-                    }
-                    "knowledge" => {
-                        if let Some(docs) =
-                            knowledge_list(root).get("docs").and_then(|v| v.as_array())
-                        {
-                            if let Some(doc) = docs
-                                .iter()
-                                .find(|d| d.get("id").and_then(|x| x.as_str()) == Some(&w.id))
-                            {
-                                let content =
-                                    doc.get("content").and_then(|x| x.as_str()).unwrap_or("");
-                                if keywords.is_empty()
-                                    || keywords.iter().any(|k| {
-                                        content.to_lowercase().contains(k)
-                                            || w.title.to_lowercase().contains(k)
-                                    })
-                                {
-                                    matched_excerpt = sanitize_untrusted_text(content, 160);
-                                }
-                            }
-                        }
-                    }
-                    _ => {
+                }
+            }
+            "knowledge" => {
+                if let Some(docs) =
+                    knowledge_list(root).get("docs").and_then(|v| v.as_array())
+                {
+                    if let Some(doc) = docs
+                        .iter()
+                        .find(|d| d.get("id").and_then(|x| x.as_str()) == Some(&w.id))
+                    {
+                        let content =
+                            doc.get("content").and_then(|x| x.as_str()).unwrap_or("");
                         if keywords.is_empty()
                             || keywords.iter().any(|k| {
-                                w.title.to_lowercase().contains(k)
-                                    || w.subtitle.to_lowercase().contains(k)
+                                content.to_lowercase().contains(k)
+                                    || w.title.to_lowercase().contains(k)
                             })
                         {
-                            matched_excerpt = sanitize_untrusted_text(&w.subtitle, 160);
+                            matched_excerpt = sanitize_untrusted_text(content, 160);
                         }
                     }
                 }
-                if !matched_excerpt.is_empty() {
-                    hits.push(json!({
-                        "workKey": w.work_key,
-                        "medium": w.medium,
-                        "title": w.title,
-                        "excerpt": matched_excerpt,
-                        "updatedAt": w.updated_at,
-                    }));
-                    citations.push(DialogueCitation {
-                        source_type: w.medium.clone(),
-                        source_id: w.id.clone(),
-                        title: w.title.clone(),
-                        location: format!("{} · {}", w.target_page, w.work_key),
-                        project_id: Some(effective_pid.to_owned()),
-                        work_key: Some(w.work_key.clone()),
-                        target_page: w.target_page.clone(),
-                        excerpt: matched_excerpt,
-                        ..Default::default()
-                    });
-                }
             }
-
-            // 同步检索已确认的项目记忆（按 project_id 严格隔离）
-            if let Ok(mems) = design_db::query_kernel_memories(root, Some(effective_pid), None) {
-                for m in mems.into_iter().take(6) {
-                    if m.domain == effective_pid
-                        && (m.kind == "project_fact" || m.kind == "brand_rule" || m.kind == "style")
-                    {
-                        let excerpt = sanitize_untrusted_text(&m.value, 140);
-                        hits.push(json!({
-                            "workKey": format!("memory:{}", m.id),
-                            "medium": "memory",
-                            "title": format!("项目记忆 ({})", m.key),
-                            "excerpt": excerpt,
-                            "updatedAt": 0,
-                        }));
-                        citations.push(DialogueCitation {
-                            source_type: "memory".to_owned(),
-                            source_id: m.id,
-                            title: format!("项目记忆 · {}", m.key),
-                            location: format!("project:{effective_pid}"),
-                            project_id: Some(effective_pid.to_owned()),
-                            work_key: None,
-                            target_page: "dialogue".to_owned(),
-                            excerpt,
-                            ..Default::default()
-                        });
-                    }
-                }
-            }
-
-            // 盘点类问题（"这个项目里有哪些作品""脚本写了什么"）通常没有可匹配的关键词；
-            // 项目内作品不多时返回清单与真实内容片段，仍然严格限定在绑定项目内。
-            let wants_inventory = [
-                "哪些",
-                "有什么",
-                "列出",
-                "列一下",
-                "列表",
-                "清单",
-                "盘点",
-                "都有什么",
-                "作品列表",
-                "几个",
-                "找",
-                "搜索",
-                "最近",
-                "查看",
-            ]
-                .iter()
-                .any(|k| q_lower.contains(k));
-            if hits.is_empty() && wants_inventory && works.len() <= 8 && !works.is_empty() {
-                for w in &works {
-                    let mut content = w.subtitle.clone();
-                    if w.medium == "video-project" {
-                        if let Some(projs) = video_project_list(root)
-                            .get("projects")
-                            .and_then(|v| v.as_array())
-                        {
-                            if let Some(proj) = projs
-                                .iter()
-                                .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
-                            {
-                                let script = proj
-                                    .get("scriptText")
-                                    .and_then(|x| x.as_str())
-                                    .unwrap_or("");
-                                if !script.trim().is_empty() {
-                                    content = format!("脚本：{script}");
-                                }
-                            }
-                        }
-                    }
-                    let excerpt = sanitize_untrusted_text(&content, 200);
-                    hits.push(json!({
-                        "workKey": w.work_key,
-                        "medium": w.medium,
-                        "title": w.title,
-                        "excerpt": excerpt,
-                        "inventory": true,
-                        "updatedAt": w.updated_at,
-                    }));
-                    citations.push(DialogueCitation {
-                        source_type: w.medium.clone(),
-                        source_id: w.id.clone(),
-                        title: w.title.clone(),
-                        location: format!("{} · {}", w.target_page, w.work_key),
-                        project_id: Some(effective_pid.to_owned()),
-                        work_key: Some(w.work_key.clone()),
-                        target_page: w.target_page.clone(),
-                        excerpt,
-                        ..Default::default()
-                    });
-                }
-            }
-
-            // H：类型筛选、时间窗口、稳定排序与分页；旧调用（不带这些参数）行为不变。
-            let mut mediums: Vec<String> = args
-                .get("mediums")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|x| x.as_str())
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default();
-            if mediums.is_empty() {
-                if let Some(m) = args
-                    .get("medium")
-                    .and_then(|v| v.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
+            _ => {
+                if keywords.is_empty()
+                    || keywords.iter().any(|k| {
+                        w.title.to_lowercase().contains(k)
+                            || w.subtitle.to_lowercase().contains(k)
+                    })
                 {
-                    mediums.push(m.to_owned());
+                    matched_excerpt = sanitize_untrusted_text(&w.subtitle, 160);
                 }
             }
-            let since_days = args.get("sinceDays").and_then(|v| v.as_u64());
-            let until_days = args.get("untilDays").and_then(|v| v.as_u64());
-            let sort_key = args
-                .get("sort")
-                .and_then(|v| v.as_str())
-                .unwrap_or("recent")
-                .to_owned();
-            let limit = args
-                .get("limit")
-                .and_then(|v| v.as_u64())
-                .map(|v| v.clamp(1, 50) as usize)
-                .unwrap_or(usize::MAX);
-            let cursor: usize = args
-                .get("cursor")
-                .and_then(|v| v.as_str())
-                .and_then(|s| s.trim().parse().ok())
-                .unwrap_or(0);
-            let archived_only = args
-                .get("archivedOnly")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let cutoff = since_days.map(|d| now_secs().saturating_sub(d.saturating_mul(86_400)));
-            let mut pairs: Vec<(Value, DialogueCitation)> =
-                hits.into_iter().zip(citations.into_iter()).collect();
-            if !mediums.is_empty() {
-                pairs.retain(|(h, _)| {
-                    h.get("medium")
-                        .and_then(|v| v.as_str())
-                        .map(|m| mediums.iter().any(|x| x == m))
-                        .unwrap_or(false)
-                });
-            }
-            if let Some(cut) = cutoff {
-                pairs.retain(|(h, _)| {
-                    h.get("updatedAt")
-                        .and_then(|v| v.as_u64())
-                        .map(|u| u > 0 && u >= cut)
-                        .unwrap_or(false)
-                });
-            }
-            if let Some(days) = until_days {
-                let upper = now_secs().saturating_sub(days.saturating_mul(86_400));
-                pairs.retain(|(h, _)| {
-                    h.get("updatedAt")
-                        .and_then(|v| v.as_u64())
-                        .map(|u| u > 0 && u <= upper)
-                        .unwrap_or(false)
-                });
-            }
-            if archived_only {
-                // 项目内检索默认只看已归档到本项目的作品；记忆没有归档概念，按未归档处理。
-                pairs.retain(|(h, _)| h.get("medium").and_then(|v| v.as_str()) != Some("memory"));
-            }
-            if sort_key == "title" {
-                pairs.sort_by(|a, b| {
-                    let at = a.0.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                    let bt = b.0.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                    at.cmp(bt)
-                });
-            } else {
-                pairs.sort_by(|a, b| {
-                    let au = a.0.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let bu = b.0.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0);
-                    bu.cmp(&au).then_with(|| {
-                        let ak = a.0.get("workKey").and_then(|v| v.as_str()).unwrap_or("");
-                        let bk = b.0.get("workKey").and_then(|v| v.as_str()).unwrap_or("");
-                        ak.cmp(bk)
-                    })
-                });
-            }
-            let total = pairs.len();
-            let page: Vec<(Value, DialogueCitation)> =
-                pairs.into_iter().skip(cursor).take(limit).collect();
-            let next_cursor = if cursor.saturating_add(page.len()) < total {
-                Some(cursor.saturating_add(page.len()).to_string())
-            } else {
-                None
-            };
-            let (hits, citations): (Vec<Value>, Vec<DialogueCitation>) = page.into_iter().unzip();
-            let mut facet_counts: BTreeMap<String, usize> = BTreeMap::new();
-            for w in &works {
-                *facet_counts.entry(w.medium.clone()).or_insert(0) += 1;
-            }
-            let facets: Vec<Value> = facet_counts
-                .into_iter()
-                .map(|(medium, count)| json!({ "medium": medium, "count": count }))
-                .collect();
-            Ok((
-                json!({
-                    "hits": hits,
-                    "count": hits.len(),
-                    "total": total,
-                    "nextCursor": next_cursor,
-                    "facets": facets,
-                    "sort": sort_key,
-                    "filters": {
-                        "mediums": mediums,
-                        "sinceDays": since_days,
-                        "untilDays": until_days,
-                        "archivedOnly": archived_only,
-                    },
-                    "nextFilters": ["novel", "comic", "video-project", "image-studio", "music", "character", "drawing", "image", "knowledge"],
-                }),
-                citations,
-            ))
         }
-        "inspect_work_summary" => {
-            if effective_pid.is_empty() {
-                return Err("未绑定当前项目，无法读取作品摘要".to_owned());
-            }
-            let works = scoped_works_for_project(root, effective_pid);
-            let target_wk = args
-                .get("workKey")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty());
-            if let Some(wk) = target_wk {
-                let Some(w) = works.iter().find(|w| w.work_key == wk) else {
-                    return Err(format!(
-                        "权限拒绝或未找到：作品 {wk} 不属于当前项目 {effective_pid}"
-                    ));
-                };
-                let mut detail_text = format!("作品《{}》({})：{}", w.title, w.medium, w.subtitle);
-                let mut metrics = json!({ "workKey": w.work_key, "versionToken": w.version_token });
-                if w.medium == "comic" {
-                    if let Some(comics) =
-                        comic_list(root).get("projects").and_then(|v| v.as_array())
-                    {
-                        if let Some(comic) = comics
-                            .iter()
-                            .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                            .find(|c| c.id == w.id)
-                        {
-                            let total = comic.panels.len();
-                            let unfinished = comic
-                                .panels
-                                .iter()
-                                .filter(|p| {
-                                    p.image_path
-                                        .as_deref()
-                                        .map(|s| s.trim().is_empty())
-                                        .unwrap_or(true)
-                                })
-                                .count();
-                            detail_text = format!(
-                                "漫画《{}》共 {} 格，已完成 {} 格，尚有 {} 格未完成出图。",
-                                comic.title,
-                                total,
-                                total.saturating_sub(unfinished),
-                                unfinished
-                            );
-                            metrics = json!({ "totalPanels": total, "unfinishedPanels": unfinished, "versionToken": w.version_token });
-                        }
-                    }
-                }
-                if w.medium == "video-project" {
-                    if let Some(projs) = video_project_list(root)
-                        .get("projects")
-                        .and_then(|v| v.as_array())
-                    {
-                        if let Some(proj) = projs
-                            .iter()
-                            .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
-                        {
-                            let script = proj
-                                .get("scriptText")
-                                .and_then(|x| x.as_str())
-                                .unwrap_or("");
-                            let shots = proj
-                                .get("clips")
-                                .and_then(|v| v.as_array())
-                                .map(|a| a.len())
-                                .unwrap_or(0);
-                            detail_text = sanitize_untrusted_text(
-                                &format!(
-                                    "视频工程《{}》共 {} 个镜头片段。脚本：{}",
-                                    w.title, shots, script
-                                ),
-                                320,
-                            );
-                            metrics = json!({ "shots": shots, "scriptChars": script.chars().count(), "versionToken": w.version_token });
-                        }
-                    }
-                }
-                let cit = DialogueCitation {
-                    source_type: w.medium.clone(),
-                    source_id: w.id.clone(),
-                    title: w.title.clone(),
-                    location: format!("{} · {}", w.target_page, w.work_key),
-                    project_id: Some(effective_pid.to_owned()),
-                    work_key: Some(w.work_key.clone()),
-                    target_page: w.target_page.clone(),
-                    excerpt: detail_text.clone(),
-                    ..Default::default()
-                };
-                Ok((
-                    json!({ "summary": detail_text, "metrics": metrics }),
-                    vec![cit],
-                ))
-            } else {
-                let mut lines = Vec::new();
-                let mut citations = Vec::new();
-                for w in &works {
-                    let mut line = format!("- 《{}》[{}]：{}", w.title, w.medium, w.subtitle);
-                    if w.medium == "comic" {
-                        if let Some(comics) =
-                            comic_list(root).get("projects").and_then(|v| v.as_array())
-                        {
-                            if let Some(comic) = comics
-                                .iter()
-                                .filter_map(|c| {
-                                    serde_json::from_value::<ComicProject>(c.clone()).ok()
-                                })
-                                .find(|c| c.id == w.id)
-                            {
-                                let unfinished = comic
-                                    .panels
-                                    .iter()
-                                    .filter(|p| {
-                                        p.image_path
-                                            .as_deref()
-                                            .map(|s| s.trim().is_empty())
-                                            .unwrap_or(true)
-                                    })
-                                    .count();
-                                line = format!(
-                                    "- 漫画《{}》：共 {} 格，{} 格未完成出图",
-                                    comic.title,
-                                    comic.panels.len(),
-                                    unfinished
-                                );
-                            }
-                        }
-                    }
-                    if w.medium == "video-project" {
-                        if let Some(projs) = video_project_list(root)
-                            .get("projects")
-                            .and_then(|v| v.as_array())
-                        {
-                            if let Some(proj) = projs
-                                .iter()
-                                .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
-                            {
-                                let script = proj
-                                    .get("scriptText")
-                                    .and_then(|x| x.as_str())
-                                    .unwrap_or("");
-                                if !script.trim().is_empty() {
-                                    line = format!(
-                                        "- 视频工程《{}》：脚本 {}",
-                                        w.title,
-                                        sanitize_untrusted_text(script, 160)
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    lines.push(line.clone());
-                    citations.push(DialogueCitation {
-                        source_type: w.medium.clone(),
-                        source_id: w.id.clone(),
-                        title: w.title.clone(),
-                        location: format!("{} · {}", w.target_page, w.work_key),
-                        project_id: Some(effective_pid.to_owned()),
-                        work_key: Some(w.work_key.clone()),
-                        target_page: w.target_page.clone(),
-                        excerpt: line,
-                        ..Default::default()
-                    });
-                }
-                let summary = if lines.is_empty() {
-                    "当前项目下暂未关联任何作品。".to_owned()
-                } else {
-                    lines.join("\n")
-                };
-                Ok((
-                    json!({ "summary": summary, "count": works.len() }),
-                    citations,
-                ))
-            }
-        }
-        "list_project_characters_assets" => {
-            if effective_pid.is_empty() {
-                return Err("未绑定当前项目，无法查看角色与素材".to_owned());
-            }
-            let works = scoped_works_for_project(root, effective_pid);
-            let chars: Vec<Value> = works
-                .iter()
-                .filter(|w| w.medium == "character")
-                .map(|w| json!({ "id": w.id, "name": w.title, "subtitle": w.subtitle, "workKey": w.work_key }))
-                .collect();
-            let links = work_link_map(root);
-            let assets: Vec<Value> = design_db::list_assets(root, None)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|a| {
-                    let wk = format!("asset:{}", a.sha256);
-                    links.get(&wk).map(String::as_str) == Some(effective_pid)
-                })
-                .map(|a| json!({ "sha256": a.sha256, "name": a.original_name, "mime": a.mime, "bytes": a.bytes }))
-                .collect();
-            let citations: Vec<DialogueCitation> = works
-                .iter()
-                .filter(|w| w.medium == "character")
-                .map(|w| DialogueCitation {
-                    source_type: "character".to_owned(),
-                    source_id: w.id.clone(),
-                    title: w.title.clone(),
-                    location: format!("character · {}", w.work_key),
-                    project_id: Some(effective_pid.to_owned()),
-                    work_key: Some(w.work_key.clone()),
-                    target_page: "character".to_owned(),
-                    excerpt: w.subtitle.clone(),
-                    ..Default::default()
-                })
-                .collect();
-            Ok((
-                json!({ "characters": chars, "assets": assets, "assetsCount": assets.len() }),
-                citations,
-            ))
-        }
-        "check_task_status" => {
-            let rstore: DialogueRunStore = read_json_or(&runs_path(root));
-            let dlg_tasks: Vec<Value> = rstore
-                .runs
-                .into_iter()
-                .filter(|r| {
-                    if effective_pid.is_empty() {
-                        true
-                    } else {
-                        r.project_id.as_deref() == Some(effective_pid)
-                    }
-                })
-                .take(10)
-                .map(|r| {
-                    json!({
-                        "id": r.run_id,
-                        "domain": "dialogue",
-                        "intent": r.intent,
-                        "status": r.status,
-                        "projectId": r.project_id,
-                        "updatedAt": r.updated_at,
-                    })
-                })
-                .collect();
-            let runs = design_db::list_kernel_runs(root).unwrap_or_default();
-            let kernel_tasks: Vec<Value> = runs
-                .into_iter()
-                .filter(|r| {
-                    if effective_pid.is_empty() {
-                        true
-                    } else {
-                        r.state_json.contains(effective_pid)
-                    }
-                })
-                .take(10)
-                .map(|r| json!({ "id": r.id, "domain": r.domain, "status": r.status, "updatedAt": r.updated_at }))
-                .collect();
-            let mut items = dlg_tasks;
-            items.extend(kernel_tasks);
-            Ok((json!({ "tasks": items, "count": items.len() }), Vec::new()))
-        }
-        "verify_work_reopenable" => {
-            let wk = args.get("workKey").and_then(|v| v.as_str()).unwrap_or("");
-            let (work, detail) = verify_work_reopenable_impl(root, effective_pid, wk)?;
-            let cit = DialogueCitation {
-                source_type: work.medium.clone(),
-                source_id: work.id.clone(),
-                title: work.title,
-                location: format!("{} · {}", work.target_page, work.work_key),
+        if !matched_excerpt.is_empty() {
+            hits.push(json!({
+                "workKey": w.work_key,
+                "medium": w.medium,
+                "title": w.title,
+                "excerpt": matched_excerpt,
+                "updatedAt": w.updated_at,
+            }));
+            citations.push(DialogueCitation {
+                source_type: w.medium.clone(),
+                source_id: w.id.clone(),
+                title: w.title.clone(),
+                location: format!("{} · {}", w.target_page, w.work_key),
                 project_id: Some(effective_pid.to_owned()),
-                work_key: Some(work.work_key),
-                target_page: work.target_page,
-                excerpt: "已从持久化存储重新打开核验通过".to_owned(),
+                work_key: Some(w.work_key.clone()),
+                target_page: w.target_page.clone(),
+                excerpt: matched_excerpt,
                 ..Default::default()
-            };
-            Ok((detail, vec![cit]))
+            });
         }
-        _ => Err(format!("未知工具: {tool_name}")),
     }
+
+    // 同步检索已确认的项目记忆（按 project_id 严格隔离）
+    if let Ok(mems) = design_db::query_kernel_memories(root, Some(effective_pid), None) {
+        for m in mems.into_iter().take(6) {
+            if m.domain == effective_pid
+                && (m.kind == "project_fact" || m.kind == "brand_rule" || m.kind == "style")
+            {
+                let excerpt = sanitize_untrusted_text(&m.value, 140);
+                hits.push(json!({
+                    "workKey": format!("memory:{}", m.id),
+                    "medium": "memory",
+                    "title": format!("项目记忆 ({})", m.key),
+                    "excerpt": excerpt,
+                    "updatedAt": 0,
+                }));
+                citations.push(DialogueCitation {
+                    source_type: "memory".to_owned(),
+                    source_id: m.id,
+                    title: format!("项目记忆 · {}", m.key),
+                    location: format!("project:{effective_pid}"),
+                    project_id: Some(effective_pid.to_owned()),
+                    work_key: None,
+                    target_page: "dialogue".to_owned(),
+                    excerpt,
+                    ..Default::default()
+                });
+            }
+        }
+    }
+
+    // 盘点类问题（"这个项目里有哪些作品""脚本写了什么"）通常没有可匹配的关键词；
+    // 项目内作品不多时返回清单与真实内容片段，仍然严格限定在绑定项目内。
+    let wants_inventory = [
+        "哪些",
+        "有什么",
+        "列出",
+        "列一下",
+        "列表",
+        "清单",
+        "盘点",
+        "都有什么",
+        "作品列表",
+        "几个",
+        "找",
+        "搜索",
+        "最近",
+        "查看",
+    ]
+        .iter()
+        .any(|k| q_lower.contains(k));
+    if hits.is_empty() && wants_inventory && works.len() <= 8 && !works.is_empty() {
+        for w in &works {
+            let mut content = w.subtitle.clone();
+            if w.medium == "video-project" {
+                if let Some(projs) = video_project_list(root)
+                    .get("projects")
+                    .and_then(|v| v.as_array())
+                {
+                    if let Some(proj) = projs
+                        .iter()
+                        .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
+                    {
+                        let script = proj
+                            .get("scriptText")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
+                        if !script.trim().is_empty() {
+                            content = format!("脚本：{script}");
+                        }
+                    }
+                }
+            }
+            let excerpt = sanitize_untrusted_text(&content, 200);
+            hits.push(json!({
+                "workKey": w.work_key,
+                "medium": w.medium,
+                "title": w.title,
+                "excerpt": excerpt,
+                "inventory": true,
+                "updatedAt": w.updated_at,
+            }));
+            citations.push(DialogueCitation {
+                source_type: w.medium.clone(),
+                source_id: w.id.clone(),
+                title: w.title.clone(),
+                location: format!("{} · {}", w.target_page, w.work_key),
+                project_id: Some(effective_pid.to_owned()),
+                work_key: Some(w.work_key.clone()),
+                target_page: w.target_page.clone(),
+                excerpt,
+                ..Default::default()
+            });
+        }
+    }
+
+    // H：类型筛选、时间窗口、稳定排序与分页；旧调用（不带这些参数）行为不变。
+    let mut mediums: Vec<String> = args
+        .get("mediums")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    if mediums.is_empty() {
+        if let Some(m) = args
+            .get("medium")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            mediums.push(m.to_owned());
+        }
+    }
+    let since_days = args.get("sinceDays").and_then(|v| v.as_u64());
+    let until_days = args.get("untilDays").and_then(|v| v.as_u64());
+    let sort_key = args
+        .get("sort")
+        .and_then(|v| v.as_str())
+        .unwrap_or("recent")
+        .to_owned();
+    let limit = args
+        .get("limit")
+        .and_then(|v| v.as_u64())
+        .map(|v| v.clamp(1, 50) as usize)
+        .unwrap_or(usize::MAX);
+    let cursor: usize = args
+        .get("cursor")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    let archived_only = args
+        .get("archivedOnly")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let cutoff = since_days.map(|d| now_secs().saturating_sub(d.saturating_mul(86_400)));
+    let mut pairs: Vec<(Value, DialogueCitation)> =
+        hits.into_iter().zip(citations.into_iter()).collect();
+    if !mediums.is_empty() {
+        pairs.retain(|(h, _)| {
+            h.get("medium")
+                .and_then(|v| v.as_str())
+                .map(|m| mediums.iter().any(|x| x == m))
+                .unwrap_or(false)
+        });
+    }
+    if let Some(cut) = cutoff {
+        pairs.retain(|(h, _)| {
+            h.get("updatedAt")
+                .and_then(|v| v.as_u64())
+                .map(|u| u > 0 && u >= cut)
+                .unwrap_or(false)
+        });
+    }
+    if let Some(days) = until_days {
+        let upper = now_secs().saturating_sub(days.saturating_mul(86_400));
+        pairs.retain(|(h, _)| {
+            h.get("updatedAt")
+                .and_then(|v| v.as_u64())
+                .map(|u| u > 0 && u <= upper)
+                .unwrap_or(false)
+        });
+    }
+    if archived_only {
+        // 项目内检索默认只看已归档到本项目的作品；记忆没有归档概念，按未归档处理。
+        pairs.retain(|(h, _)| h.get("medium").and_then(|v| v.as_str()) != Some("memory"));
+    }
+    if sort_key == "title" {
+        pairs.sort_by(|a, b| {
+            let at = a.0.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let bt = b.0.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            at.cmp(bt)
+        });
+    } else {
+        pairs.sort_by(|a, b| {
+            let au = a.0.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0);
+            let bu = b.0.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0);
+            bu.cmp(&au).then_with(|| {
+                let ak = a.0.get("workKey").and_then(|v| v.as_str()).unwrap_or("");
+                let bk = b.0.get("workKey").and_then(|v| v.as_str()).unwrap_or("");
+                ak.cmp(bk)
+            })
+        });
+    }
+    let total = pairs.len();
+    let page: Vec<(Value, DialogueCitation)> =
+        pairs.into_iter().skip(cursor).take(limit).collect();
+    let next_cursor = if cursor.saturating_add(page.len()) < total {
+        Some(cursor.saturating_add(page.len()).to_string())
+    } else {
+        None
+    };
+    let (hits, citations): (Vec<Value>, Vec<DialogueCitation>) = page.into_iter().unzip();
+    let mut facet_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for w in &works {
+        *facet_counts.entry(w.medium.clone()).or_insert(0) += 1;
+    }
+    let facets: Vec<Value> = facet_counts
+        .into_iter()
+        .map(|(medium, count)| json!({ "medium": medium, "count": count }))
+        .collect();
+    Ok((
+        json!({
+            "hits": hits,
+            "count": hits.len(),
+            "total": total,
+            "nextCursor": next_cursor,
+            "facets": facets,
+            "sort": sort_key,
+            "filters": {
+                "mediums": mediums,
+                "sinceDays": since_days,
+                "untilDays": until_days,
+                "archivedOnly": archived_only,
+            },
+            "nextFilters": ["novel", "comic", "video-project", "image-studio", "music", "character", "drawing", "image", "knowledge"],
+        }),
+        citations,
+    ))
+}
+
+#[inline(never)]
+fn ro_inspect_work_summary(
+    root: &Path,
+    args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    if effective_pid.is_empty() {
+        return Err("未绑定当前项目，无法读取作品摘要".to_owned());
+    }
+    let works = scoped_works_for_project(root, effective_pid);
+    let target_wk = args
+        .get("workKey")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(wk) = target_wk {
+        let Some(w) = works.iter().find(|w| w.work_key == wk) else {
+            return Err(format!(
+                "权限拒绝或未找到：作品 {wk} 不属于当前项目 {effective_pid}"
+            ));
+        };
+        let mut detail_text = format!("作品《{}》({})：{}", w.title, w.medium, w.subtitle);
+        let mut metrics = json!({ "workKey": w.work_key, "versionToken": w.version_token });
+        if w.medium == "comic" {
+            if let Some(comics) =
+                comic_list(root).get("projects").and_then(|v| v.as_array())
+            {
+                if let Some(comic) = comics
+                    .iter()
+                    .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
+                    .find(|c| c.id == w.id)
+                {
+                    let total = comic.panels.len();
+                    let unfinished = comic
+                        .panels
+                        .iter()
+                        .filter(|p| {
+                            p.image_path
+                                .as_deref()
+                                .map(|s| s.trim().is_empty())
+                                .unwrap_or(true)
+                        })
+                        .count();
+                    detail_text = format!(
+                        "漫画《{}》共 {} 格，已完成 {} 格，尚有 {} 格未完成出图。",
+                        comic.title,
+                        total,
+                        total.saturating_sub(unfinished),
+                        unfinished
+                    );
+                    metrics = json!({ "totalPanels": total, "unfinishedPanels": unfinished, "versionToken": w.version_token });
+                }
+            }
+        }
+        if w.medium == "video-project" {
+            if let Some(projs) = video_project_list(root)
+                .get("projects")
+                .and_then(|v| v.as_array())
+            {
+                if let Some(proj) = projs
+                    .iter()
+                    .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
+                {
+                    let script = proj
+                        .get("scriptText")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("");
+                    let shots = proj
+                        .get("clips")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                    detail_text = sanitize_untrusted_text(
+                        &format!(
+                            "视频工程《{}》共 {} 个镜头片段。脚本：{}",
+                            w.title, shots, script
+                        ),
+                        320,
+                    );
+                    metrics = json!({ "shots": shots, "scriptChars": script.chars().count(), "versionToken": w.version_token });
+                }
+            }
+        }
+        let cit = DialogueCitation {
+            source_type: w.medium.clone(),
+            source_id: w.id.clone(),
+            title: w.title.clone(),
+            location: format!("{} · {}", w.target_page, w.work_key),
+            project_id: Some(effective_pid.to_owned()),
+            work_key: Some(w.work_key.clone()),
+            target_page: w.target_page.clone(),
+            excerpt: detail_text.clone(),
+            ..Default::default()
+        };
+        Ok((
+            json!({ "summary": detail_text, "metrics": metrics }),
+            vec![cit],
+        ))
+    } else {
+        let mut lines = Vec::new();
+        let mut citations = Vec::new();
+        for w in &works {
+            let mut line = format!("- 《{}》[{}]：{}", w.title, w.medium, w.subtitle);
+            if w.medium == "comic" {
+                if let Some(comics) =
+                    comic_list(root).get("projects").and_then(|v| v.as_array())
+                {
+                    if let Some(comic) = comics
+                        .iter()
+                        .filter_map(|c| {
+                            serde_json::from_value::<ComicProject>(c.clone()).ok()
+                        })
+                        .find(|c| c.id == w.id)
+                    {
+                        let unfinished = comic
+                            .panels
+                            .iter()
+                            .filter(|p| {
+                                p.image_path
+                                    .as_deref()
+                                    .map(|s| s.trim().is_empty())
+                                    .unwrap_or(true)
+                            })
+                            .count();
+                        line = format!(
+                            "- 漫画《{}》：共 {} 格，{} 格未完成出图",
+                            comic.title,
+                            comic.panels.len(),
+                            unfinished
+                        );
+                    }
+                }
+            }
+            if w.medium == "video-project" {
+                if let Some(projs) = video_project_list(root)
+                    .get("projects")
+                    .and_then(|v| v.as_array())
+                {
+                    if let Some(proj) = projs
+                        .iter()
+                        .find(|p| p.get("id").and_then(|x| x.as_str()) == Some(&w.id))
+                    {
+                        let script = proj
+                            .get("scriptText")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
+                        if !script.trim().is_empty() {
+                            line = format!(
+                                "- 视频工程《{}》：脚本 {}",
+                                w.title,
+                                sanitize_untrusted_text(script, 160)
+                            );
+                        }
+                    }
+                }
+            }
+            lines.push(line.clone());
+            citations.push(DialogueCitation {
+                source_type: w.medium.clone(),
+                source_id: w.id.clone(),
+                title: w.title.clone(),
+                location: format!("{} · {}", w.target_page, w.work_key),
+                project_id: Some(effective_pid.to_owned()),
+                work_key: Some(w.work_key.clone()),
+                target_page: w.target_page.clone(),
+                excerpt: line,
+                ..Default::default()
+            });
+        }
+        let summary = if lines.is_empty() {
+            "当前项目下暂未关联任何作品。".to_owned()
+        } else {
+            lines.join("\n")
+        };
+        Ok((
+            json!({ "summary": summary, "count": works.len() }),
+            citations,
+        ))
+    }
+}
+
+#[inline(never)]
+fn ro_list_project_characters_assets(
+    root: &Path,
+    _args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    if effective_pid.is_empty() {
+        return Err("未绑定当前项目，无法查看角色与素材".to_owned());
+    }
+    let works = scoped_works_for_project(root, effective_pid);
+    let chars: Vec<Value> = works
+        .iter()
+        .filter(|w| w.medium == "character")
+        .map(|w| json!({ "id": w.id, "name": w.title, "subtitle": w.subtitle, "workKey": w.work_key }))
+        .collect();
+    let links = work_link_map(root);
+    let assets: Vec<Value> = design_db::list_assets(root, None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|a| {
+            let wk = format!("asset:{}", a.sha256);
+            links.get(&wk).map(String::as_str) == Some(effective_pid)
+        })
+        .map(|a| json!({ "sha256": a.sha256, "name": a.original_name, "mime": a.mime, "bytes": a.bytes }))
+        .collect();
+    let citations: Vec<DialogueCitation> = works
+        .iter()
+        .filter(|w| w.medium == "character")
+        .map(|w| DialogueCitation {
+            source_type: "character".to_owned(),
+            source_id: w.id.clone(),
+            title: w.title.clone(),
+            location: format!("character · {}", w.work_key),
+            project_id: Some(effective_pid.to_owned()),
+            work_key: Some(w.work_key.clone()),
+            target_page: "character".to_owned(),
+            excerpt: w.subtitle.clone(),
+            ..Default::default()
+        })
+        .collect();
+    Ok((
+        json!({ "characters": chars, "assets": assets, "assetsCount": assets.len() }),
+        citations,
+    ))
+}
+
+#[inline(never)]
+fn ro_check_task_status(
+    root: &Path,
+    _args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    let rstore: DialogueRunStore = read_json_or(&runs_path(root));
+    let dlg_tasks: Vec<Value> = rstore
+        .runs
+        .into_iter()
+        .filter(|r| {
+            if effective_pid.is_empty() {
+                true
+            } else {
+                r.project_id.as_deref() == Some(effective_pid)
+            }
+        })
+        .take(10)
+        .map(|r| {
+            json!({
+                "id": r.run_id,
+                "domain": "dialogue",
+                "intent": r.intent,
+                "status": r.status,
+                "projectId": r.project_id,
+                "updatedAt": r.updated_at,
+            })
+        })
+        .collect();
+    let runs = design_db::list_kernel_runs(root).unwrap_or_default();
+    let kernel_tasks: Vec<Value> = runs
+        .into_iter()
+        .filter(|r| {
+            if effective_pid.is_empty() {
+                true
+            } else {
+                r.state_json.contains(effective_pid)
+            }
+        })
+        .take(10)
+        .map(|r| json!({ "id": r.id, "domain": r.domain, "status": r.status, "updatedAt": r.updated_at }))
+        .collect();
+    let mut items = dlg_tasks;
+    items.extend(kernel_tasks);
+    Ok((json!({ "tasks": items, "count": items.len() }), Vec::new()))
+}
+
+#[inline(never)]
+fn ro_verify_work_reopenable(
+    root: &Path,
+    args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    let wk = args.get("workKey").and_then(|v| v.as_str()).unwrap_or("");
+    let (work, detail) = verify_work_reopenable_impl(root, effective_pid, wk)?;
+    let cit = DialogueCitation {
+        source_type: work.medium.clone(),
+        source_id: work.id.clone(),
+        title: work.title,
+        location: format!("{} · {}", work.target_page, work.work_key),
+        project_id: Some(effective_pid.to_owned()),
+        work_key: Some(work.work_key),
+        target_page: work.target_page,
+        excerpt: "已从持久化存储重新打开核验通过".to_owned(),
+        ..Default::default()
+    };
+    Ok((detail, vec![cit]))
 }
 
 pub(super) fn execute_readonly_tool_for_bot(

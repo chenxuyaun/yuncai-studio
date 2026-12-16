@@ -136,6 +136,82 @@ pub(super) fn parse_image_gen_params(user_text: &str) -> Result<ParsedImageGenPa
     })
 }
 
+/// 这些写工具不按整部作品的 `updatedAt` 版本做基线校验（各自在执行体里用更精确的内容哈希校验，
+/// 或者目标是新建 / 跨作品交接）。名字必须都是已注册的写工具，由 `catalog_tests` 保证。
+pub(super) const SKIP_WORK_VERSION_CHECK: &[&str] = &[
+    "save_novel_revision",
+    "create_character_card",
+    "confirm_project_memory",
+    "forget_project_memory",
+    "create_comic_from_novel",
+    "create_comic_from_character",
+    "create_video_from_image",
+    "create_design_from_image",
+    "create_video_from_character",
+    "create_drawing_from_image",
+    "apply_completed_image_results",
+];
+
+/// 写工具名 → 执行体。**与 `tool_registry()` 里的写工具一一对应**，由 `catalog_tests` 保证。
+pub(super) type WriteHandler =
+    fn(Option<&crate::AppState>, &Path, &DialogueApprovalTicket) -> Result<WriteToolOutcome, String>;
+
+pub(super) static WRITE_HANDLERS: &[(&str, WriteHandler)] = &[
+    // 剧本
+    ("save_script_revision", script::save_script_revision),
+    // 小说
+    ("save_novel_revision", novel::save_novel_revision),
+    ("continue_novel_chapter", novel::continue_novel_chapter),
+    ("rewrite_novel_selection", novel::rewrite_novel_selection),
+    ("create_novel_outline_draft", novel::create_novel_outline_draft),
+    ("create_novel_chapter_draft", novel::create_novel_chapter_draft),
+    // 漫画
+    ("export_comic_pages", comic::export_comic_pages),
+    ("generate_comic_panel_image", comic::generate_comic_panel_image),
+    ("export_comic_storyboard", comic::export_comic_storyboard),
+    ("update_comic_panel", comic::update_comic_panel),
+    ("create_comic_storyboard_draft", comic::create_comic_storyboard_draft),
+    ("apply_comic_panel_result", comic::apply_comic_panel_result),
+    ("create_comic_from_character", comic::create_comic_from_character),
+    ("create_comic_from_novel", comic::create_comic_from_novel),
+    // 角色卡
+    ("generate_character_image", character::generate_character_image),
+    ("apply_character_image_result", character::apply_character_image_result),
+    ("create_character_card", character::create_character_card),
+    ("update_character_card_draft", character::update_character_card_draft),
+    // 设计画布
+    ("add_design_shape_node", design::add_design_shape_node),
+    ("add_design_text_node", design::add_design_text_node),
+    ("apply_design_image_result", design::apply_design_image_result),
+    ("edit_design_image_region", design::edit_design_image_region),
+    ("export_design_png", design::export_design_png),
+    ("create_design_snapshot", design::create_design_snapshot),
+    ("create_design_from_image", design::create_design_from_image),
+    // 跨工作室的出图任务与结果回填
+    ("apply_completed_image_results", image_jobs::apply_completed_image_results),
+    ("submit_image_generation_task", image_jobs::submit_image_generation_task),
+    // 项目记忆
+    ("confirm_project_memory", project_memory::confirm_project_memory),
+    ("forget_project_memory", project_memory::forget_project_memory),
+    // 绘制动画
+    ("render_drawing_animation", drawing::render_drawing_animation),
+    ("create_drawing_from_image", drawing::create_drawing_from_image),
+    // 视频
+    ("create_video_from_character", video::create_video_from_character),
+    ("create_video_from_image", video::create_video_from_image),
+    ("render_video_project", video::render_video_project),
+    ("update_video_shots", video::update_video_shots),
+    ("update_video_project_settings", video::update_video_project_settings),
+    ("create_autocut_project", video::create_autocut_project),
+    ("create_local_motion_project", video::create_local_motion_project),
+    ("create_video_project_draft", video::create_video_project_draft),
+    // 音乐
+    ("update_music_section", music::update_music_section),
+    ("export_music_wav", music::export_music_wav),
+    ("update_music_notes", music::update_music_notes),
+    ("create_music_track_draft", music::create_music_track_draft),
+];
+
 pub(super) fn execute_write_tool(
     app: Option<&crate::AppState>,
     root: &Path,
@@ -155,20 +231,7 @@ pub(super) fn execute_write_tool(
     // 再次核验版本基线，防并发覆盖。
     // 章节修订稿用章节内容哈希 + 正史哈希做更精确的校验（见 save_novel_revision 分支），
     // 不用整本书的 updatedAt 版本，避免其他章节并发编辑造成误拦截。
-    if !matches!(
-        ticket.tool_name.as_str(),
-        "save_novel_revision"
-            | "create_character_card"
-            | "confirm_project_memory"
-            | "forget_project_memory"
-            | "create_comic_from_novel"
-            | "create_comic_from_character"
-            | "create_video_from_image"
-            | "create_design_from_image"
-            | "create_video_from_character"
-            | "create_drawing_from_image"
-            | "apply_completed_image_results"
-    ) {
+    if !SKIP_WORK_VERSION_CHECK.contains(&ticket.tool_name.as_str()) {
         let latest_version = current_work_version(root, &ticket.project_id, &ticket.work_key)?;
         if latest_version != ticket.base_version {
             return Err(format!(
@@ -178,61 +241,103 @@ pub(super) fn execute_write_tool(
         }
     }
 
-    match ticket.tool_name.as_str() {
-        // 剧本
-        "save_script_revision" => script::save_script_revision(app, root, ticket),
-        // 小说
-        "save_novel_revision" => novel::save_novel_revision(app, root, ticket),
-        "continue_novel_chapter" => novel::continue_novel_chapter(app, root, ticket),
-        "rewrite_novel_selection" => novel::rewrite_novel_selection(app, root, ticket),
-        "create_novel_outline_draft" => novel::create_novel_outline_draft(app, root, ticket),
-        "create_novel_chapter_draft" => novel::create_novel_chapter_draft(app, root, ticket),
-        // 漫画
-        "export_comic_pages" => comic::export_comic_pages(app, root, ticket),
-        "generate_comic_panel_image" => comic::generate_comic_panel_image(app, root, ticket),
-        "export_comic_storyboard" => comic::export_comic_storyboard(app, root, ticket),
-        "update_comic_panel" => comic::update_comic_panel(app, root, ticket),
-        "create_comic_storyboard_draft" => comic::create_comic_storyboard_draft(app, root, ticket),
-        "apply_comic_panel_result" => comic::apply_comic_panel_result(app, root, ticket),
-        "create_comic_from_character" => comic::create_comic_from_character(app, root, ticket),
-        "create_comic_from_novel" => comic::create_comic_from_novel(app, root, ticket),
-        // 角色卡
-        "generate_character_image" => character::generate_character_image(app, root, ticket),
-        "apply_character_image_result" => character::apply_character_image_result(app, root, ticket),
-        "create_character_card" => character::create_character_card(app, root, ticket),
-        "update_character_card_draft" => character::update_character_card_draft(app, root, ticket),
-        // 设计画布
-        "add_design_shape_node" => design::add_design_shape_node(app, root, ticket),
-        "add_design_text_node" => design::add_design_text_node(app, root, ticket),
-        "apply_design_image_result" => design::apply_design_image_result(app, root, ticket),
-        "edit_design_image_region" => design::edit_design_image_region(app, root, ticket),
-        "export_design_png" => design::export_design_png(app, root, ticket),
-        "create_design_snapshot" => design::create_design_snapshot(app, root, ticket),
-        "create_design_from_image" => design::create_design_from_image(app, root, ticket),
-        // 跨工作室的出图任务与结果回填
-        "apply_completed_image_results" => image_jobs::apply_completed_image_results(app, root, ticket),
-        "submit_image_generation_task" => image_jobs::submit_image_generation_task(app, root, ticket),
-        // 项目记忆
-        "confirm_project_memory" => project_memory::confirm_project_memory(app, root, ticket),
-        "forget_project_memory" => project_memory::forget_project_memory(app, root, ticket),
-        // 绘制动画
-        "render_drawing_animation" => drawing::render_drawing_animation(app, root, ticket),
-        "create_drawing_from_image" => drawing::create_drawing_from_image(app, root, ticket),
-        // 视频
-        "create_video_from_character" => video::create_video_from_character(app, root, ticket),
-        "create_video_from_image" => video::create_video_from_image(app, root, ticket),
-        "render_video_project" => video::render_video_project(app, root, ticket),
-        "update_video_shots" => video::update_video_shots(app, root, ticket),
-        "update_video_project_settings" => video::update_video_project_settings(app, root, ticket),
-        "create_autocut_project" => video::create_autocut_project(app, root, ticket),
-        "create_local_motion_project" => video::create_local_motion_project(app, root, ticket),
-        "create_video_project_draft" => video::create_video_project_draft(app, root, ticket),
-        // 音乐
-        "update_music_section" => music::update_music_section(app, root, ticket),
-        "export_music_wav" => music::export_music_wav(app, root, ticket),
-        "update_music_notes" => music::update_music_notes(app, root, ticket),
-        "create_music_track_draft" => music::create_music_track_draft(app, root, ticket),
-        other => Err(format!("不支持的写工具: {other}")),
+    match WRITE_HANDLERS.iter().find(|(name, _)| *name == ticket.tool_name) {
+        Some((_, handler)) => handler(app, root, ticket),
+        None => Err(format!("不支持的写工具: {}", ticket.tool_name)),
     }
 }
 
+#[cfg(test)]
+mod catalog_tests {
+    //! 工具清单一致性：注册表（`tool_registry()`）、写工具表（`WRITE_HANDLERS`）、
+    //! 只读工具表（`READONLY_HANDLERS`）三份清单必须对得上。新增 / 删除工具时漏改任何一处，这里会直接失败。
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// 注册为写工具、但不走 `execute_write_tool` 的特例：由 Bot 交接流程单独执行。
+    const SPECIAL_WRITE_TOOLS: &[&str] = &["handoff_to_bot"];
+
+    /// 已注册、但还没有执行体的只读工具。**只减不增**：补上实现或从注册表删掉后，
+    /// `known_gaps_are_still_gaps` 会失败，提醒你把名字从这里移走。
+    const KNOWN_UNIMPLEMENTED_READONLY: &[&str] = &["list_project_memory"];
+
+    fn registered(read_only: bool) -> BTreeSet<String> {
+        tool_registry()
+            .into_iter()
+            .filter(|t| t.read_only == read_only)
+            .map(|t| t.name)
+            .collect()
+    }
+
+    fn handler_names<T>(table: &[(&str, T)]) -> BTreeSet<String> {
+        let mut seen = BTreeSet::new();
+        for (name, _) in table {
+            assert!(seen.insert((*name).to_owned()), "执行体表里重复登记了工具 {name}");
+        }
+        seen
+    }
+
+    fn set(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    #[test]
+    fn write_handlers_match_registered_write_tools() {
+        let expected: BTreeSet<String> = &registered(false) - &set(SPECIAL_WRITE_TOOLS);
+        let actual = handler_names(WRITE_HANDLERS);
+        let missing: Vec<_> = expected.difference(&actual).collect();
+        let extra: Vec<_> = actual.difference(&expected).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "写工具清单不一致：已注册但没有执行体 {missing:?}；有执行体但未注册（或误标为只读） {extra:?}"
+        );
+    }
+
+    #[test]
+    fn readonly_handlers_match_registered_readonly_tools() {
+        let expected: BTreeSet<String> = &registered(true) - &set(KNOWN_UNIMPLEMENTED_READONLY);
+        let actual = handler_names(READONLY_HANDLERS);
+        let missing: Vec<_> = expected.difference(&actual).collect();
+        let extra: Vec<_> = actual.difference(&expected).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "只读工具清单不一致：已注册但没有执行体 {missing:?}；有执行体但未注册（或误标为写工具） {extra:?}"
+        );
+    }
+
+    #[test]
+    fn known_gaps_are_still_gaps() {
+        let registered_ro = registered(true);
+        let handled = handler_names(READONLY_HANDLERS);
+        for name in KNOWN_UNIMPLEMENTED_READONLY {
+            assert!(
+                registered_ro.contains(*name),
+                "{name} 已不在注册表的只读工具里：请把它从 KNOWN_UNIMPLEMENTED_READONLY 删掉"
+            );
+            assert!(
+                !handled.contains(*name),
+                "{name} 已经有执行体了：请把它从 KNOWN_UNIMPLEMENTED_READONLY 删掉"
+            );
+        }
+    }
+
+    #[test]
+    fn special_write_tools_are_registered_and_not_dispatched() {
+        let registered_w = registered(false);
+        let handled = handler_names(WRITE_HANDLERS);
+        for name in SPECIAL_WRITE_TOOLS {
+            assert!(registered_w.contains(*name), "特例写工具 {name} 不在注册表里");
+            assert!(!handled.contains(*name), "特例写工具 {name} 不应出现在 WRITE_HANDLERS 里");
+        }
+    }
+
+    #[test]
+    fn skip_version_check_list_names_real_write_tools() {
+        let handled = handler_names(WRITE_HANDLERS);
+        let mut seen = BTreeSet::new();
+        for name in SKIP_WORK_VERSION_CHECK {
+            assert!(seen.insert(*name), "SKIP_WORK_VERSION_CHECK 里重复列了 {name}");
+            assert!(handled.contains(*name), "SKIP_WORK_VERSION_CHECK 里的 {name} 不是已登记的写工具（拼错或已删除？）");
+        }
+    }
+}
