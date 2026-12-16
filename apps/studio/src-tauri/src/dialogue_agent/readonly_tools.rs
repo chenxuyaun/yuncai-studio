@@ -1075,23 +1075,7 @@ fn ro_locate_work_object(
 }
 
 #[inline(never)]
-fn ro_search_project_materials(
-    root: &Path,
-    args: &Value,
-    effective_pid: &str,
-) -> Result<(Value, Vec<DialogueCitation>), String> {
-    if effective_pid.is_empty() {
-        return Err("未绑定当前项目，无法检索项目资料".to_owned());
-    }
-    let query = args
-        .get("query")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim();
-    let works = scoped_works_for_project(root, effective_pid);
-    let mut hits = Vec::new();
-    let mut citations = Vec::new();
-    let q_lower = query.to_lowercase();
+fn search_extract_keywords(q_lower: &str) -> Vec<String> {
     let mut keywords: Vec<String> = q_lower
         .split(|c: char| c.is_whitespace() || c == '，' || c == '。' || c == '？')
         .filter(|s| s.chars().count() >= 2)
@@ -1117,8 +1101,21 @@ fn ro_search_project_materials(
             keywords.push(b);
         }
     }
+    keywords
+}
 
-    for w in &works {
+#[inline(never)]
+fn search_collect_material_hits(
+    root: &Path,
+    effective_pid: &str,
+    works: &[ScopedWorkSummary],
+    q_lower: &str,
+    keywords: &[String],
+) -> (Vec<Value>, Vec<DialogueCitation>) {
+    let mut hits = Vec::new();
+    let mut citations = Vec::new();
+
+    for w in works {
         let mut matched_excerpt = String::new();
         match w.medium.as_str() {
             "novel" => {
@@ -1140,7 +1137,7 @@ fn ro_search_project_materials(
                         );
                         if keywords.is_empty()
                             || keywords.iter().any(|k| hay.to_lowercase().contains(k))
-                            || hay.to_lowercase().contains(&q_lower)
+                            || hay.to_lowercase().contains(q_lower)
                         {
                             matched_excerpt = sanitize_untrusted_text(
                                 &format!("{}：{}", book.title, book.summary),
@@ -1191,7 +1188,7 @@ fn ro_search_project_materials(
                         let hay = format!("{} {} {}", w.title, idea, script);
                         if keywords.is_empty()
                             || keywords.iter().any(|k| hay.to_lowercase().contains(k))
-                            || hay.to_lowercase().contains(&q_lower)
+                            || hay.to_lowercase().contains(q_lower)
                         {
                             let text = if script.trim().is_empty() {
                                 w.subtitle.clone()
@@ -1303,7 +1300,7 @@ fn ro_search_project_materials(
     .iter()
     .any(|k| q_lower.contains(k));
     if hits.is_empty() && wants_inventory && works.len() <= 8 && !works.is_empty() {
-        for w in &works {
+        for w in works {
             let mut content = w.subtitle.clone();
             if w.medium == "video-project" {
                 if let Some(projs) = video_project_list(root)
@@ -1347,6 +1344,16 @@ fn ro_search_project_materials(
         }
     }
 
+    (hits, citations)
+}
+
+#[inline(never)]
+fn search_filter_sort_page_materials(
+    args: &Value,
+    works: &[ScopedWorkSummary],
+    hits: Vec<Value>,
+    citations: Vec<DialogueCitation>,
+) -> (Value, Vec<DialogueCitation>) {
     // H：类型筛选、时间窗口、稳定排序与分页；旧调用（不带这些参数）行为不变。
     let mut mediums: Vec<String> = args
         .get("mediums")
@@ -1449,14 +1456,14 @@ fn ro_search_project_materials(
     };
     let (hits, citations): (Vec<Value>, Vec<DialogueCitation>) = page.into_iter().unzip();
     let mut facet_counts: BTreeMap<String, usize> = BTreeMap::new();
-    for w in &works {
+    for w in works {
         *facet_counts.entry(w.medium.clone()).or_insert(0) += 1;
     }
     let facets: Vec<Value> = facet_counts
         .into_iter()
         .map(|(medium, count)| json!({ "medium": medium, "count": count }))
         .collect();
-    Ok((
+    (
         json!({
             "hits": hits,
             "count": hits.len(),
@@ -1473,6 +1480,30 @@ fn ro_search_project_materials(
             "nextFilters": ["novel", "comic", "video-project", "image-studio", "music", "character", "drawing", "image", "knowledge"],
         }),
         citations,
+    )
+}
+
+#[inline(never)]
+fn ro_search_project_materials(
+    root: &Path,
+    args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    if effective_pid.is_empty() {
+        return Err("未绑定当前项目，无法检索项目资料".to_owned());
+    }
+    let query = args
+        .get("query")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let works = scoped_works_for_project(root, effective_pid);
+    let q_lower = query.to_lowercase();
+    let keywords = search_extract_keywords(&q_lower);
+    let (hits, citations) =
+        search_collect_material_hits(root, effective_pid, &works, &q_lower, &keywords);
+    Ok(search_filter_sort_page_materials(
+        args, &works, hits, citations,
     ))
 }
 
