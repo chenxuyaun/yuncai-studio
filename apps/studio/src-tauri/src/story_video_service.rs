@@ -938,54 +938,48 @@ fn build_deterministic_shots_even(novel: &str, target_shots: usize) -> Vec<Value
     out
 }
 
-/// 3. 从短篇小说文本创建结构化 Story + StoryBible + 资产 + 分镜（优先 LLM，离线/异常明确回退确定性拆镜）。
-pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value, String> {
-    let title = args.title.trim();
-    let novel = args.novel_text.trim();
-    if novel.is_empty() {
-        return Err("请输入短篇小说或故事正文后再创建剧集。".to_owned());
-    }
-    let final_title = if title.is_empty() {
-        novel.chars().take(16).collect::<String>()
-    } else {
-        title.to_owned()
-    };
-    let genre = args
-        .genre
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("悬疑剧情")
-        .to_owned();
-    let visual_style = args
-        .visual_style
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("电影写实光影，克制叙事构图，35mm胶片质感")
-        .to_owned();
-    let ratio = args
-        .aspect_ratio
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| matches!(*s, "16:9" | "9:16" | "1:1"))
-        .unwrap_or("16:9")
-        .to_owned();
-    let target_shots = args.target_shots.unwrap_or(8).clamp(3, 20);
-    let screenplay_input = args
-        .screenplay_text
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
+struct NovelStoryPlan {
+    logline: String,
+    hook_ending: String,
+    loc_name: String,
+    loc_visual: String,
+    /// (name, visual, gender, voice_id)
+    char_specs: Vec<(String, String, String, String)>,
+    prop_specs: Vec<(String, String)>,
+    clue_desc: String,
+    shot_specs: Vec<Value>,
+    stored_screenplay: String,
+}
 
+struct StorySkeletonIds {
+    story_id: String,
+    project_id: String,
+    episode_id: String,
+    scene_id: String,
+    para_id: String,
+    loc_asset_id: String,
+    char_asset_ids: Vec<(String, String, String)>,
+    prop_assets: Vec<(String, String, String, String)>,
+    now: i64,
+}
+
+#[inline(never)]
+fn plan_novel_storyboard_with_llm(
+    root: &Path,
+    use_ai: bool,
+    novel: &str,
+    screenplay_input: Option<&str>,
+    target_shots: usize,
+    genre: &str,
+    visual_style: &str,
+) -> (Option<Value>, String, Option<String>) {
     let mut generation_source = "deterministic_fallback".to_owned();
     let mut fallback_reason: Option<String> = None;
     let mut ai_plan: Option<Value> = None;
 
-    if args.use_ai && !is_mock_mode(root) && crate::models::chat_service(root).is_some() {
+    if use_ai && !is_mock_mode(root) && crate::models::chat_service(root).is_some() {
         let sys_prompt = "你是电影级 AI 短剧总导演与视听分镜引擎。必须严格遵守电影视听语言（正反打、过肩镜、高低俯仰拍、单人特写、道具大特写、180度轴线、每镜仅1个清晰主动作）。只输出单个合法 JSON 对象：严禁思考过程、严禁 Markdown 围栏、严禁 JSON 外文本，字符串内不换行，引号用中文弯引号“”。";
-        let source_block = if let Some(ref sp) = screenplay_input {
+        let source_block = if let Some(sp) = screenplay_input {
             format!(
                 "【作者审核通过的影视剧本（请严格按剧本节拍、情绪与台词拆解分镜）】：\n{sp}\n\n【原著小说参考】：\n{novel}"
             )
@@ -1062,7 +1056,7 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         if ai_plan.is_none() && !last_err.is_empty() {
             fallback_reason = Some(format!("{last_err}，已按全文均匀分段回退确定性拆镜"));
         }
-    } else if !args.use_ai {
+    } else if !use_ai {
         fallback_reason = Some("用户选择快速确定性拆镜".to_owned());
     } else if is_mock_mode(root) {
         fallback_reason = Some("当前处于本地演练模式，使用确定性拆镜".to_owned());
@@ -1070,40 +1064,39 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         fallback_reason = Some("尚未配置对话模型，使用确定性拆镜".to_owned());
     }
 
-    let story_id = new_prefixed_id("sty");
-    let project_id = new_prefixed_id("prj");
-    let episode_id = new_prefixed_id("ep");
-    let seq_id = new_prefixed_id("seq");
-    let scene_id = new_prefixed_id("sc");
-    let beat_id = new_prefixed_id("bt");
-    let now = now_ms();
+    (ai_plan, generation_source, fallback_reason)
+}
 
+#[inline(never)]
+fn parse_novel_story_plan(
+    ai_plan: Option<&Value>,
+    final_title: &str,
+    novel: &str,
+    screenplay_input: Option<&str>,
+    visual_style: &str,
+    target_shots: usize,
+) -> NovelStoryPlan {
     let logline = ai_plan
-        .as_ref()
         .and_then(|p| p.get("logline").and_then(|v| v.as_str()))
         .map(str::to_owned)
         .unwrap_or_else(|| novel.chars().take(80).collect());
     let hook_ending = ai_plan
-        .as_ref()
         .and_then(|p| p.get("hookEnding").and_then(|v| v.as_str()))
         .unwrap_or("")
         .trim()
         .to_owned();
 
     let loc_name = ai_plan
-        .as_ref()
         .and_then(|p| p.pointer("/location/name").and_then(|v| v.as_str()))
         .unwrap_or("主故事场景")
         .to_owned();
     let loc_visual = ai_plan
-        .as_ref()
         .and_then(|p| p.pointer("/location/visual").and_then(|v| v.as_str()))
-        .unwrap_or(&visual_style)
+        .unwrap_or(visual_style)
         .to_owned();
 
     // (name, visual, gender, voice_id)
     let mut char_specs: Vec<(String, String, String, String)> = ai_plan
-        .as_ref()
         .and_then(|p| p.get("characters").and_then(|v| v.as_array()))
         .map(|arr| {
             arr.iter()
@@ -1128,7 +1121,7 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         })
         .unwrap_or_default();
     if char_specs.is_empty() {
-        let (g, v) = infer_character_voice(None, None, &visual_style, "主角", 0);
+        let (g, v) = infer_character_voice(None, None, visual_style, "主角", 0);
         char_specs.push((
             "主角".to_owned(),
             format!("故事主角，写实电影形象，{visual_style}"),
@@ -1139,7 +1132,6 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
 
     // 多道具解析：优先读取 props 数组，同时向后兼容旧单数 prop 对象
     let mut prop_specs: Vec<(String, String)> = ai_plan
-        .as_ref()
         .and_then(|p| p.get("props").and_then(|v| v.as_array()))
         .map(|arr| {
             arr.iter()
@@ -1161,13 +1153,11 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         .unwrap_or_default();
     if prop_specs.is_empty() {
         if let Some(pname) = ai_plan
-            .as_ref()
             .and_then(|p| p.pointer("/prop/name").and_then(|v| v.as_str()))
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
             let pvis = ai_plan
-                .as_ref()
                 .and_then(|p| p.pointer("/prop/visual").and_then(|v| v.as_str()))
                 .unwrap_or("关键剧情道具，精细质感");
             prop_specs.push((pname.to_owned(), pvis.to_owned()));
@@ -1175,7 +1165,6 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
     }
 
     let clue_desc = ai_plan
-        .as_ref()
         .and_then(|p| p.get("clue").and_then(|v| v.as_str()))
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -1183,16 +1172,15 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         .to_owned();
 
     let shot_specs: Vec<Value> = if let Some(arr) = ai_plan
-        .as_ref()
         .and_then(|p| p.get("shots").and_then(|v| v.as_array()))
         .filter(|a| !a.is_empty())
     {
         arr.iter().take(20).cloned().collect()
     } else {
-        build_deterministic_shots_even(screenplay_input.as_deref().unwrap_or(novel), target_shots)
+        build_deterministic_shots_even(screenplay_input.unwrap_or(novel), target_shots)
     };
 
-    let stored_screenplay = screenplay_input.clone().unwrap_or_else(|| {
+    let stored_screenplay = screenplay_input.map(str::to_owned).unwrap_or_else(|| {
         let mut lines = vec![
             format!("# 影视分场剧本 · {final_title}"),
             format!("> {logline}"),
@@ -1230,7 +1218,848 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
         lines.join("\n")
     });
 
-    {
+    NovelStoryPlan {
+        logline,
+        hook_ending,
+        loc_name,
+        loc_visual,
+        char_specs,
+        prop_specs,
+        clue_desc,
+        shot_specs,
+        stored_screenplay,
+    }
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn insert_story_bootstrap_asset(
+    tx: &rusqlite::Transaction<'_>,
+    story_id: &str,
+    project_id: &str,
+    now: i64,
+    aid: &str,
+    eid: Option<&str>,
+    family: &str,
+    name: &str,
+    prompt: &str,
+    gender: Option<&str>,
+    voice_id: Option<&str>,
+) -> Result<(), String> {
+    let spec = AssetCanonicalSpec {
+        identity_lock_prompt: prompt.to_owned(),
+        immutable_traits: vec![name.to_owned()],
+        forbidden_drift: vec!["画风突变为卡通".to_owned(), "人脸变形".to_owned()],
+        gender: gender.map(str::to_owned),
+        voice_id: voice_id.map(str::to_owned),
+    };
+    if let Some(entity_id) = eid {
+        tx.execute(
+            "INSERT INTO nkg_entities (entity_id, story_id, entity_type, name, asset_id, canonical_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![
+                entity_id,
+                story_id,
+                family,
+                name,
+                aid,
+                serde_json::to_string(&spec).unwrap_or_default(),
+                now,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    let ver_id = new_prefixed_id("asv");
+    tx.execute(
+        "INSERT INTO assets (asset_id, story_id, project_id, entity_id, asset_family, scope, name, aliases_json, canonical_spec_json, active_version_id, lock_status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'story', ?6, '[]', ?7, ?8, 'locked', ?9, ?9)",
+        params![
+            aid,
+            story_id,
+            project_id,
+            eid,
+            family,
+            name,
+            serde_json::to_string(&spec).unwrap_or_default(),
+            ver_id,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO asset_versions (version_id, asset_id, version_no, parent_version_id, approval_status, visual_slots_json, spec_delta_note, created_at)
+         VALUES (?1, ?2, 1, NULL, 'approved', '[]', '文本设定初始版（可点击生成定妆图升级）', ?3)",
+        params![ver_id, aid, now],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT INTO asset_story_states (state_id, asset_id, story_id, base_version_id, valid_from_day, valid_from_order, valid_to_day, valid_to_order, caused_by_shot_id, caused_by_event_id, state_payload_json, state_visual_override_cas_sha256, commit_status, created_at)
+         VALUES (?1, ?2, ?3, ?4, 1, 0, NULL, NULL, NULL, NULL, '{\"status\":\"initial\"}', NULL, 'committed', ?5)",
+        params![new_prefixed_id("ass"), aid, story_id, ver_id, now],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn insert_story_skeleton_rows(
+    tx: &rusqlite::Transaction<'_>,
+    plan: &NovelStoryPlan,
+    final_title: &str,
+    novel: &str,
+    genre: &str,
+    visual_style: &str,
+    ratio: &str,
+    from_screenplay: bool,
+) -> Result<StorySkeletonIds, String> {
+    let story_id = new_prefixed_id("sty");
+    let project_id = new_prefixed_id("prj");
+    let episode_id = new_prefixed_id("ep");
+    let seq_id = new_prefixed_id("seq");
+    let scene_id = new_prefixed_id("sc");
+    let beat_id = new_prefixed_id("bt");
+    let now = now_ms();
+
+    let total_dur_est: f64 = plan
+        .shot_specs
+        .iter()
+        .map(|s| {
+            s.get("durationSec")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(4.5)
+                .clamp(2.0, 10.0)
+        })
+        .sum();
+    let policy = AdaptationPolicy {
+        genre: genre.to_owned(),
+        visual_style_summary: visual_style.to_owned(),
+        aspect_ratio: ratio.to_owned(),
+        target_episode_count: 1,
+        target_episode_duration_sec: total_dur_est.round().max(10.0) as u32,
+        adaptation_freedom: "faithful_visual".to_owned(),
+        language: "zh-CN".to_owned(),
+        strict_serial_commit: true,
+    };
+
+    let mut char_asset_ids: Vec<(String, String, String)> = Vec::new();
+    for (name, vis, _, _) in &plan.char_specs {
+        let aid = new_prefixed_id("ast_char");
+        let eid = new_prefixed_id("ent_char");
+        char_asset_ids.push((aid, eid, format!("{name}::{vis}")));
+    }
+    let loc_asset_id = new_prefixed_id("ast_loc");
+    let loc_entity_id = new_prefixed_id("ent_loc");
+    let style_asset_id = new_prefixed_id("ast_style");
+    let prop_assets: Vec<(String, String, String, String)> = plan
+        .prop_specs
+        .iter()
+        .map(|(n, vis)| {
+            (
+                new_prefixed_id("ast_prop"),
+                new_prefixed_id("ent_prop"),
+                n.clone(),
+                vis.clone(),
+            )
+        })
+        .collect();
+    let clue_id = new_prefixed_id("clu");
+
+    let bible = StoryBible {
+        story_overview: json!({
+            "logline": plan.logline,
+            "hookEnding": plan.hook_ending,
+            "genre": genre,
+            "visualStyle": visual_style,
+            "screenplayText": plan.stored_screenplay,
+            "fromScreenplay": from_screenplay,
+        }),
+        main_plot: json!({ "sourceExcerpt": novel.chars().take(400).collect::<String>() }),
+        character_bible: plan
+            .char_specs
+            .iter()
+            .enumerate()
+            .map(|(i, (name, vis, gender, voice_id))| {
+                json!({
+                    "entityId": char_asset_ids[i].1,
+                    "assetId": char_asset_ids[i].0,
+                    "name": name,
+                    "gender": gender,
+                    "voiceId": voice_id,
+                    "visualAnchors": vis,
+                })
+            })
+            .collect(),
+        clue_registry: vec![yz_story_video::models::ClueSpec {
+            clue_id: clue_id.clone(),
+            entity_id: prop_assets.first().map(|p| p.1.clone()),
+            description: plan.clue_desc.clone(),
+            planted_in: Some("sh_1".to_owned()),
+            payoff_in: Some(format!("sh_{}", plan.shot_specs.len())),
+            status: "planned".to_owned(),
+        }],
+        ..Default::default()
+    };
+
+    tx.execute(
+        "INSERT INTO stories (story_id, project_id, title, source_novel_work_key, adaptation_policy_json, bible_version, bible_json, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, NULL, ?4, 1, ?5, 'active', ?6, ?6)",
+        params![
+            story_id,
+            project_id,
+            final_title,
+            serde_json::to_string(&policy).map_err(|e| e.to_string())?,
+            serde_json::to_string(&bible).map_err(|e| e.to_string())?,
+            now,
+        ],
+    )
+    .map_err(|e| format!("写入 stories 失败：{e}"))?;
+
+    tx.execute(
+        "INSERT INTO clues (clue_id, story_id, entity_id, description, planted_shot_id, payoff_shot_id, status, metadata_json, updated_at)
+         VALUES (?1, ?2, ?3, ?4, NULL, NULL, 'planned', '{}', ?5)",
+        params![
+            clue_id,
+            story_id,
+            prop_assets.first().map(|p| p.1.as_str()),
+            plan.clue_desc,
+            now
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO episodes (episode_id, story_id, episode_no, title, synopsis, target_duration_sec, hook_ending, status, created_at, updated_at)
+         VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, 'storyboarded', ?7, ?7)",
+        params![
+            episode_id,
+            story_id,
+            format!("第 1 集 · {final_title}"),
+            plan.logline,
+            total_dur_est.round().max(10.0) as i64,
+            plan.hook_ending,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO sequences (sequence_id, episode_id, sort_order, title, dramatic_arc, pacing_target)
+         VALUES (?1, ?2, 1, '主线剧幕', 'main_arc', 'cinematic_fast')",
+        params![seq_id, episode_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO scenes (scene_id, sequence_id, episode_id, sort_order, title, location_asset_id, day_index, clock_order, display_time, scene_meta_json)
+         VALUES (?1, ?2, ?3, 1, ?4, ?5, 1, 10, 'DAY_001_SCENE_1', ?6)",
+        params![
+            scene_id,
+            seq_id,
+            episode_id,
+            plan.loc_name,
+            loc_asset_id,
+            json!({ "fromScreenplay": from_screenplay }).to_string(),
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    // 将审核/生成的影视剧本持久化到既有 script_paragraphs 表（零 Schema 迁移复用）
+    let para_id = new_prefixed_id("sp");
+    tx.execute(
+        "INSERT INTO script_paragraphs (paragraph_id, scene_id, sort_order, payload_json)
+         VALUES (?1, ?2, 1, ?3)",
+        params![
+            para_id,
+            scene_id,
+            json!({
+                "title": final_title,
+                "screenplayText": plan.stored_screenplay,
+                "sourceExcerpt": novel.chars().take(600).collect::<String>(),
+            })
+            .to_string(),
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    tx.execute(
+        "INSERT INTO beats (beat_id, scene_id, paragraph_id, sort_order, beat_type, dramatic_purpose, payload_json)
+         VALUES (?1, ?2, ?3, 1, 'action', '主剧情节拍', '{}')",
+        params![beat_id, scene_id, para_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    for (i, (name, vis, gender, voice_id)) in plan.char_specs.iter().enumerate() {
+        insert_story_bootstrap_asset(
+            tx,
+            &story_id,
+            &project_id,
+            now,
+            &char_asset_ids[i].0,
+            Some(&char_asset_ids[i].1),
+            "character",
+            name,
+            vis,
+            Some(gender.as_str()),
+            Some(voice_id.as_str()),
+        )?;
+    }
+    insert_story_bootstrap_asset(
+        tx,
+        &story_id,
+        &project_id,
+        now,
+        &loc_asset_id,
+        Some(&loc_entity_id),
+        "location",
+        &plan.loc_name,
+        &plan.loc_visual,
+        None,
+        None,
+    )?;
+    for (paid, peid, pname, pvis) in &prop_assets {
+        insert_story_bootstrap_asset(
+            tx,
+            &story_id,
+            &project_id,
+            now,
+            paid,
+            Some(peid),
+            "prop",
+            pname,
+            pvis,
+            None,
+            None,
+        )?;
+    }
+    insert_story_bootstrap_asset(
+        tx,
+        &story_id,
+        &project_id,
+        now,
+        &style_asset_id,
+        None,
+        "style",
+        "剧集电影影调",
+        visual_style,
+        None,
+        None,
+    )?;
+
+    Ok(StorySkeletonIds {
+        story_id,
+        project_id,
+        episode_id,
+        scene_id,
+        para_id,
+        loc_asset_id,
+        char_asset_ids,
+        prop_assets,
+        now,
+    })
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn resolve_novel_shot_cast_and_props(
+    s: &Value,
+    shot_type: &str,
+    camera_angle: &str,
+    purpose: &str,
+    primary_action: &str,
+    secondary_action: &str,
+    emotion: &str,
+    speaker_name: &str,
+    speaker_idx: usize,
+    char_specs: &[(String, String, String, String)],
+    char_asset_ids: &[(String, String, String)],
+    prop_assets: &[(String, String, String, String)],
+) -> (Vec<DslCastItem>, Vec<DslPropRef>) {
+    // 视听化角色绑定：道具大特写允许 0 角色；单人特写仅绑定 1 角色；双人/过肩镜严格区分主/前景角色
+    let is_prop_insert = shot_type == "insert_prop" || camera_angle == "top_down_insert";
+    let is_single_closeup = matches!(shot_type, "single_closeup" | "reaction_closeup");
+    let mut matched_char_indices: Vec<usize> = Vec::new();
+    if !is_prop_insert {
+        if let Some(arr) = s.get("castNames").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(cname) = item.as_str().map(str::trim).filter(|n| !n.is_empty()) {
+                    if let Some(ci) = char_specs.iter().position(|(n, _, _, _)| {
+                        n == cname || cname.contains(n.as_str()) || n.contains(cname)
+                    }) {
+                        if !matched_char_indices.contains(&ci) {
+                            matched_char_indices.push(ci);
+                        }
+                    }
+                }
+            }
+        }
+        if matched_char_indices.is_empty() {
+            if !speaker_name.is_empty() {
+                matched_char_indices.push(speaker_idx);
+            } else {
+                let hay = format!("{purpose} {primary_action}");
+                for (ci, (n, _, _, _)) in char_specs.iter().enumerate() {
+                    if hay.contains(n.as_str()) && !matched_char_indices.contains(&ci) {
+                        matched_char_indices.push(ci);
+                    }
+                }
+            }
+        }
+        if matched_char_indices.is_empty() {
+            matched_char_indices.push(0);
+        }
+        if is_single_closeup && matched_char_indices.len() > 1 {
+            let focus_ci = if !speaker_name.is_empty() {
+                speaker_idx
+            } else {
+                matched_char_indices[0]
+            };
+            matched_char_indices = vec![focus_ci];
+        }
+    }
+
+    let is_ots = camera_angle == "over_shoulder_left" || camera_angle == "over_shoulder_right";
+    let cast_items: Vec<DslCastItem> = matched_char_indices
+        .iter()
+        .enumerate()
+        .map(|(pos_idx, &ci)| {
+            let screen_position = if matched_char_indices.len() == 1 {
+                "center_focus"
+            } else if is_ots {
+                if pos_idx == 0 {
+                    "focus_subject_midground"
+                } else {
+                    "foreground_shoulder_blurred"
+                }
+            } else if pos_idx == 0 {
+                "left_third"
+            } else {
+                "right_third"
+            };
+            let act = if pos_idx == 0 {
+                primary_action.to_owned()
+            } else if !secondary_action.is_empty() {
+                secondary_action.to_owned()
+            } else if is_ots {
+                "前景虚化过肩背影，凝视对手".to_owned()
+            } else {
+                "在画内做出紧张戒备的呼应姿态".to_owned()
+            };
+            let eyeline = if matched_char_indices.len() == 1 {
+                if camera_angle == "high_angle" {
+                    "down_right"
+                } else if camera_angle == "low_angle" {
+                    "up_left"
+                } else {
+                    "offscreen_subject"
+                }
+            } else if pos_idx == 0 {
+                "right"
+            } else {
+                "left"
+            };
+            DslCastItem {
+                asset_id: char_asset_ids[ci].0.clone(),
+                entity_id: Some(char_asset_ids[ci].1.clone()),
+                state_version_id: None,
+                screen_position: screen_position.to_owned(),
+                action: act,
+                performance: "自然电影微表情与肢体表演".to_owned(),
+                emotion: emotion.to_owned(),
+                eyeline: eyeline.to_owned(),
+            }
+        })
+        .collect();
+
+    // 道具按镜头精准绑定（优先 propNames，其次文本语义匹配，道具插入镜必带主道具）
+    let mut bound_props: Vec<DslPropRef> = Vec::new();
+    let mut matched_prop_indices: Vec<usize> = Vec::new();
+    if let Some(arr) = s.get("propNames").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(pname) = item.as_str().map(str::trim).filter(|n| !n.is_empty()) {
+                if let Some(pi) = prop_assets.iter().position(|(_, _, n, _)| {
+                    n == pname || pname.contains(n.as_str()) || n.contains(pname)
+                }) {
+                    if !matched_prop_indices.contains(&pi) {
+                        matched_prop_indices.push(pi);
+                    }
+                }
+            }
+        }
+    }
+    if matched_prop_indices.is_empty() {
+        let hay = format!("{purpose} {primary_action} {secondary_action}");
+        for (pi, (_, _, n, _)) in prop_assets.iter().enumerate() {
+            if hay.contains(n.as_str()) {
+                matched_prop_indices.push(pi);
+            }
+        }
+    }
+    if matched_prop_indices.is_empty() && is_prop_insert && !prop_assets.is_empty() {
+        matched_prop_indices.push(0);
+    }
+    for pi in matched_prop_indices {
+        let (paid, peid, _, _) = &prop_assets[pi];
+        bound_props.push(DslPropRef {
+            asset_id: paid.clone(),
+            entity_id: Some(peid.clone()),
+            state_version_id: None,
+            prominence: if is_prop_insert {
+                "extreme_macro_focus"
+            } else {
+                "hero_focus"
+            }
+            .to_owned(),
+            interaction: "key_prop".to_owned(),
+        });
+    }
+
+    (cast_items, bound_props)
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn insert_novel_shot_row(
+    tx: &rusqlite::Transaction<'_>,
+    ids: &StorySkeletonIds,
+    plan: &NovelStoryPlan,
+    genre: &str,
+    visual_style: &str,
+    idx: usize,
+    s: &Value,
+) -> Result<(), String> {
+    let order = (idx + 1) as i32;
+    let shot_id = format!(
+        "sh_{}_{order:03}",
+        &ids.story_id[4..10.min(ids.story_id.len())]
+    );
+    let purpose = s
+        .get("purpose")
+        .and_then(|v| v.as_str())
+        .unwrap_or("叙事镜头")
+        .to_owned();
+    let primary_action = s
+        .get("primaryAction")
+        .or_else(|| s.get("action"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(&purpose)
+        .to_owned();
+    let secondary_action = s
+        .get("secondaryAction")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_owned();
+    let shot_type = s
+        .get("shotType")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("medium_shot");
+    let framing = s
+        .get("framing")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(match shot_type {
+            "establishing" => "wide_establishing",
+            "insert_prop" => "extreme_closeup",
+            "single_closeup" | "reaction_closeup" => "close_up",
+            "ots_over_shoulder" => "medium_closeup",
+            _ => "medium_shot",
+        })
+        .to_owned();
+    let camera_angle = s
+        .get("cameraAngle")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(match shot_type {
+            "insert_prop" => "top_down_insert",
+            "ots_over_shoulder" => {
+                if idx % 2 == 0 {
+                    "over_shoulder_left"
+                } else {
+                    "over_shoulder_right"
+                }
+            }
+            "establishing" => "high_angle",
+            _ => "eye_level",
+        })
+        .to_owned();
+    let lens_mm = s
+        .get("lensMm")
+        .and_then(|v| v.as_u64())
+        .map(|n| (n as u32).clamp(18, 135))
+        .unwrap_or_else(|| match framing.as_str() {
+            "extreme_wide" | "wide_establishing" => 24,
+            "medium_shot" => 35,
+            "medium_closeup" | "close_up" => 85,
+            "extreme_closeup" => 100,
+            _ => 50,
+        });
+    let composition = s
+        .get("composition")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(match camera_angle.as_str() {
+            "over_shoulder_left" => {
+                "85mm过左肩正打构图，前景左肩浅景深虚化，焦点锁定对面人物面部表情"
+            }
+            "over_shoulder_right" => {
+                "85mm过右肩反打构图，前景右肩浅景深虚化，焦点锁定对面人物面部表情"
+            }
+            "high_angle" => "高位俯拍纵深构图，强化居高临下压迫感",
+            "low_angle" => "低位仰拍构图，增强人物威慑与空间层次",
+            "top_down_insert" => "垂直微距道具居中大特写，细节清晰锐利",
+            _ => "电影浅景深非对称构图",
+        })
+        .to_owned();
+    let motion = s
+        .get("cameraMotion")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("slow_push_in")
+        .to_owned();
+    let emotion = s
+        .get("emotion")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("专注克制")
+        .to_owned();
+    let sfx_list: Vec<String> = s
+        .get("sfx")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|v| vec![v.to_owned()])
+        .unwrap_or_default();
+
+    let dlg_text = s
+        .get("dialogue")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let speaker_name = s
+        .get("speaker")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let speaker_idx = if !speaker_name.is_empty() {
+        plan.char_specs
+            .iter()
+            .position(|(n, _, _, _)| {
+                n == speaker_name
+                    || speaker_name.contains(n.as_str())
+                    || n.contains(speaker_name)
+            })
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    // 对白驱动时长校准：避免短台词配超长冷场镜头，同时保留动作呼吸感
+    let raw_dur = s
+        .get("durationSec")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(if dlg_text.is_empty() { 4.0 } else { 4.5 });
+    let duration_sec = raw_dur.clamp(2.5, 8.0);
+
+    let dialogue = if dlg_text.is_empty() {
+        vec![]
+    } else {
+        vec![DslDialogueLine {
+            speaker_asset_id: ids.char_asset_ids[speaker_idx].0.clone(),
+            speaker_entity_id: Some(ids.char_asset_ids[speaker_idx].1.clone()),
+            text: dlg_text.to_owned(),
+            emotion: emotion.clone(),
+            start_offset_sec: 0.35,
+            referenced_clue_ids: vec![],
+        }]
+    };
+
+    let (cast_items, bound_props) = resolve_novel_shot_cast_and_props(
+        s,
+        shot_type,
+        &camera_angle,
+        &purpose,
+        &primary_action,
+        &secondary_action,
+        &emotion,
+        speaker_name,
+        speaker_idx,
+        &plan.char_specs,
+        &ids.char_asset_ids,
+        &ids.prop_assets,
+    );
+
+    let view_angle = match camera_angle.as_str() {
+        "high_angle" => "exterior_high_angle",
+        "low_angle" => "exterior_low_angle",
+        "top_down_insert" => "macro_insert_closeup",
+        "over_shoulder_left" | "over_shoulder_right" => "over_shoulder_depth",
+        _ => match framing.as_str() {
+            "extreme_wide" | "wide_establishing" => "wide_environment",
+            "close_up" | "extreme_closeup" => "shallow_dof_closeup",
+            _ => "cinematic_medium",
+        },
+    };
+
+    // 每镜同步写入独立 beat 记录，保持剧本节拍与镜头可追溯
+    let shot_beat_id = format!(
+        "bt_{}_{order:03}",
+        &ids.story_id[4..10.min(ids.story_id.len())]
+    );
+    tx.execute(
+        "INSERT INTO beats (beat_id, scene_id, paragraph_id, sort_order, beat_type, dramatic_purpose, payload_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            shot_beat_id,
+            ids.scene_id,
+            ids.para_id,
+            order + 1,
+            shot_type,
+            purpose,
+            json!({
+                "framing": framing,
+                "cameraAngle": camera_angle,
+                "sfx": sfx_list,
+                "dialogue": dlg_text,
+                "speaker": speaker_name,
+            })
+            .to_string(),
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let dsl = StoryFilmDsl {
+        dsl_version: 1,
+        cast: cast_items,
+        location: DslLocationRef {
+            asset_id: ids.loc_asset_id.clone(),
+            state_version_id: None,
+            view_angle: view_angle.to_owned(),
+        },
+        props: bound_props,
+        camera: DslCameraSpec {
+            framing,
+            angle: camera_angle,
+            lens_mm: Some(lens_mm),
+            composition,
+            motion,
+            motion_speed: "medium".to_owned(),
+            continuity_axis: "keep_180_rule".to_owned(),
+        },
+        lighting: DslLightingSpec {
+            key_light: visual_style.to_owned(),
+            fill_and_rim: "自然电影层次逆光与轮廓光".to_owned(),
+            atmosphere: genre.to_owned(),
+        },
+        audio: DslAudioSpec {
+            dialogue,
+            sfx: sfx_list,
+            ambience: "现场自然环境底噪".to_owned(),
+            music_cue: "契合情绪的电影配乐".to_owned(),
+        },
+        start_state_assertions: vec![],
+        end_state_deltas: vec![],
+        transition_out: DslTransitionSpec {
+            r#type: "cut_on_action".to_owned(),
+            next_shot_continuity_hint: String::new(),
+            inherits_prev_tail_frame: false,
+        },
+        pin_locked: false,
+        is_key_turning_shot: idx + 1 == plan.shot_specs.len(),
+    };
+
+    tx.execute(
+        "INSERT INTO shots
+         (shot_id, story_id, episode_id, scene_id, beat_id, episode_shot_order, day_index, clock_order,
+          display_time, shot_purpose, duration_sec, film_dsl_json, reference_pack_id, compiled_prompts_json,
+          lifecycle_state, active_take_id, stale_reason, version, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, 'DAY_001_SCENE_1', ?8, ?9, ?10, NULL, NULL, 'draft', NULL, NULL, 1, ?11, ?11)",
+        params![
+            shot_id,
+            ids.story_id,
+            ids.episode_id,
+            ids.scene_id,
+            shot_beat_id,
+            order,
+            order * 10,
+            purpose,
+            duration_sec,
+            serde_json::to_string(&dsl).map_err(|e| e.to_string())?,
+            ids.now,
+        ],
+    )
+    .map_err(|e| format!("写入镜头 {shot_id} 失败：{e}"))?;
+    Ok(())
+}
+
+/// 3. 从短篇小说文本创建结构化 Story + StoryBible + 资产 + 分镜（优先 LLM，离线/异常明确回退确定性拆镜）。
+pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value, String> {
+    let title = args.title.trim();
+    let novel = args.novel_text.trim();
+    if novel.is_empty() {
+        return Err("请输入短篇小说或故事正文后再创建剧集。".to_owned());
+    }
+    let final_title = if title.is_empty() {
+        novel.chars().take(16).collect::<String>()
+    } else {
+        title.to_owned()
+    };
+    let genre = args
+        .genre
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("悬疑剧情")
+        .to_owned();
+    let visual_style = args
+        .visual_style
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("电影写实光影，克制叙事构图，35mm胶片质感")
+        .to_owned();
+    let ratio = args
+        .aspect_ratio
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| matches!(*s, "16:9" | "9:16" | "1:1"))
+        .unwrap_or("16:9")
+        .to_owned();
+    let target_shots = args.target_shots.unwrap_or(8).clamp(3, 20);
+    let screenplay_input = args
+        .screenplay_text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+
+    let (ai_plan, generation_source, fallback_reason) = plan_novel_storyboard_with_llm(
+        root,
+        args.use_ai,
+        novel,
+        screenplay_input.as_deref(),
+        target_shots,
+        &genre,
+        &visual_style,
+    );
+
+    let plan = parse_novel_story_plan(
+        ai_plan.as_ref(),
+        &final_title,
+        novel,
+        screenplay_input.as_deref(),
+        &visual_style,
+        target_shots,
+    );
+
+    let (story_id, project_id) = {
         let _guard = lock_db();
         let mut db = open_db(root)?;
         let tx = db
@@ -1238,659 +2067,25 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("开启建剧事务失败：{e}"))?;
 
-        let total_dur_est: f64 = shot_specs
-            .iter()
-            .map(|s| {
-                s.get("durationSec")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(4.5)
-                    .clamp(2.0, 10.0)
-            })
-            .sum();
-        let policy = AdaptationPolicy {
-            genre: genre.clone(),
-            visual_style_summary: visual_style.clone(),
-            aspect_ratio: ratio.clone(),
-            target_episode_count: 1,
-            target_episode_duration_sec: total_dur_est.round().max(10.0) as u32,
-            adaptation_freedom: "faithful_visual".to_owned(),
-            language: "zh-CN".to_owned(),
-            strict_serial_commit: true,
-        };
-
-        let mut char_asset_ids: Vec<(String, String, String)> = Vec::new();
-        for (name, vis, _, _) in &char_specs {
-            let aid = new_prefixed_id("ast_char");
-            let eid = new_prefixed_id("ent_char");
-            char_asset_ids.push((aid, eid, format!("{name}::{vis}")));
-        }
-        let loc_asset_id = new_prefixed_id("ast_loc");
-        let loc_entity_id = new_prefixed_id("ent_loc");
-        let style_asset_id = new_prefixed_id("ast_style");
-        let prop_assets: Vec<(String, String, String, String)> = prop_specs
-            .iter()
-            .map(|(n, vis)| {
-                (
-                    new_prefixed_id("ast_prop"),
-                    new_prefixed_id("ent_prop"),
-                    n.clone(),
-                    vis.clone(),
-                )
-            })
-            .collect();
-        let clue_id = new_prefixed_id("clu");
-
-        let bible = StoryBible {
-            story_overview: json!({
-                "logline": logline,
-                "hookEnding": hook_ending,
-                "genre": genre,
-                "visualStyle": visual_style,
-                "screenplayText": stored_screenplay,
-                "fromScreenplay": screenplay_input.is_some(),
-            }),
-            main_plot: json!({ "sourceExcerpt": novel.chars().take(400).collect::<String>() }),
-            character_bible: char_specs
-                .iter()
-                .enumerate()
-                .map(|(i, (name, vis, gender, voice_id))| {
-                    json!({
-                        "entityId": char_asset_ids[i].1,
-                        "assetId": char_asset_ids[i].0,
-                        "name": name,
-                        "gender": gender,
-                        "voiceId": voice_id,
-                        "visualAnchors": vis,
-                    })
-                })
-                .collect(),
-            clue_registry: vec![yz_story_video::models::ClueSpec {
-                clue_id: clue_id.clone(),
-                entity_id: prop_assets.first().map(|p| p.1.clone()),
-                description: clue_desc.clone(),
-                planted_in: Some("sh_1".to_owned()),
-                payoff_in: Some(format!("sh_{}", shot_specs.len())),
-                status: "planned".to_owned(),
-            }],
-            ..Default::default()
-        };
-
-        tx.execute(
-            "INSERT INTO stories (story_id, project_id, title, source_novel_work_key, adaptation_policy_json, bible_version, bible_json, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, NULL, ?4, 1, ?5, 'active', ?6, ?6)",
-            params![
-                story_id,
-                project_id,
-                final_title,
-                serde_json::to_string(&policy).map_err(|e| e.to_string())?,
-                serde_json::to_string(&bible).map_err(|e| e.to_string())?,
-                now,
-            ],
-        )
-        .map_err(|e| format!("写入 stories 失败：{e}"))?;
-
-        tx.execute(
-            "INSERT INTO clues (clue_id, story_id, entity_id, description, planted_shot_id, payoff_shot_id, status, metadata_json, updated_at)
-             VALUES (?1, ?2, ?3, ?4, NULL, NULL, 'planned', '{}', ?5)",
-            params![clue_id, story_id, prop_assets.first().map(|p| p.1.as_str()), clue_desc, now],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "INSERT INTO episodes (episode_id, story_id, episode_no, title, synopsis, target_duration_sec, hook_ending, status, created_at, updated_at)
-             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, 'storyboarded', ?7, ?7)",
-            params![
-                episode_id,
-                story_id,
-                format!("第 1 集 · {final_title}"),
-                logline,
-                total_dur_est.round().max(10.0) as i64,
-                hook_ending,
-                now,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "INSERT INTO sequences (sequence_id, episode_id, sort_order, title, dramatic_arc, pacing_target)
-             VALUES (?1, ?2, 1, '主线剧幕', 'main_arc', 'cinematic_fast')",
-            params![seq_id, episode_id],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "INSERT INTO scenes (scene_id, sequence_id, episode_id, sort_order, title, location_asset_id, day_index, clock_order, display_time, scene_meta_json)
-             VALUES (?1, ?2, ?3, 1, ?4, ?5, 1, 10, 'DAY_001_SCENE_1', ?6)",
-            params![
-                scene_id,
-                seq_id,
-                episode_id,
-                loc_name,
-                loc_asset_id,
-                json!({ "fromScreenplay": screenplay_input.is_some() }).to_string(),
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-
-        // 将审核/生成的影视剧本持久化到既有 script_paragraphs 表（零 Schema 迁移复用）
-        let para_id = new_prefixed_id("sp");
-        tx.execute(
-            "INSERT INTO script_paragraphs (paragraph_id, scene_id, sort_order, payload_json)
-             VALUES (?1, ?2, 1, ?3)",
-            params![
-                para_id,
-                scene_id,
-                json!({
-                    "title": final_title,
-                    "screenplayText": stored_screenplay,
-                    "sourceExcerpt": novel.chars().take(600).collect::<String>(),
-                })
-                .to_string(),
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-
-        tx.execute(
-            "INSERT INTO beats (beat_id, scene_id, paragraph_id, sort_order, beat_type, dramatic_purpose, payload_json)
-             VALUES (?1, ?2, ?3, 1, 'action', '主剧情节拍', '{}')",
-            params![beat_id, scene_id, para_id],
-        )
-        .map_err(|e| e.to_string())?;
-
-        let insert_asset = |tx: &rusqlite::Transaction<'_>,
-                            aid: &str,
-                            eid: Option<&str>,
-                            family: &str,
-                            name: &str,
-                            prompt: &str,
-                            gender: Option<&str>,
-                            voice_id: Option<&str>|
-         -> Result<(), String> {
-            let spec = AssetCanonicalSpec {
-                identity_lock_prompt: prompt.to_owned(),
-                immutable_traits: vec![name.to_owned()],
-                forbidden_drift: vec!["画风突变为卡通".to_owned(), "人脸变形".to_owned()],
-                gender: gender.map(str::to_owned),
-                voice_id: voice_id.map(str::to_owned),
-            };
-            if let Some(entity_id) = eid {
-                tx.execute(
-                    "INSERT INTO nkg_entities (entity_id, story_id, entity_type, name, asset_id, canonical_json, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
-                    params![
-                        entity_id,
-                        story_id,
-                        family,
-                        name,
-                        aid,
-                        serde_json::to_string(&spec).unwrap_or_default(),
-                        now,
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
-            }
-            let ver_id = new_prefixed_id("asv");
-            tx.execute(
-                "INSERT INTO assets (asset_id, story_id, project_id, entity_id, asset_family, scope, name, aliases_json, canonical_spec_json, active_version_id, lock_status, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'story', ?6, '[]', ?7, ?8, 'locked', ?9, ?9)",
-                params![
-                    aid,
-                    story_id,
-                    project_id,
-                    eid,
-                    family,
-                    name,
-                    serde_json::to_string(&spec).unwrap_or_default(),
-                    ver_id,
-                    now,
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-            tx.execute(
-                "INSERT INTO asset_versions (version_id, asset_id, version_no, parent_version_id, approval_status, visual_slots_json, spec_delta_note, created_at)
-                 VALUES (?1, ?2, 1, NULL, 'approved', '[]', '文本设定初始版（可点击生成定妆图升级）', ?3)",
-                params![ver_id, aid, now],
-            )
-            .map_err(|e| e.to_string())?;
-            tx.execute(
-                "INSERT INTO asset_story_states (state_id, asset_id, story_id, base_version_id, valid_from_day, valid_from_order, valid_to_day, valid_to_order, caused_by_shot_id, caused_by_event_id, state_payload_json, state_visual_override_cas_sha256, commit_status, created_at)
-                 VALUES (?1, ?2, ?3, ?4, 1, 0, NULL, NULL, NULL, NULL, '{\"status\":\"initial\"}', NULL, 'committed', ?5)",
-                params![new_prefixed_id("ass"), aid, story_id, ver_id, now],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        };
-
-        for (i, (name, vis, gender, voice_id)) in char_specs.iter().enumerate() {
-            insert_asset(
-                &tx,
-                &char_asset_ids[i].0,
-                Some(&char_asset_ids[i].1),
-                "character",
-                name,
-                vis,
-                Some(gender.as_str()),
-                Some(voice_id.as_str()),
-            )?;
-        }
-        insert_asset(
+        let ids = insert_story_skeleton_rows(
             &tx,
-            &loc_asset_id,
-            Some(&loc_entity_id),
-            "location",
-            &loc_name,
-            &loc_visual,
-            None,
-            None,
-        )?;
-        for (paid, peid, pname, pvis) in &prop_assets {
-            insert_asset(&tx, paid, Some(peid), "prop", pname, pvis, None, None)?;
-        }
-        insert_asset(
-            &tx,
-            &style_asset_id,
-            None,
-            "style",
-            "剧集电影影调",
+            &plan,
+            &final_title,
+            novel,
+            &genre,
             &visual_style,
-            None,
-            None,
+            &ratio,
+            screenplay_input.is_some(),
         )?;
 
-        for (idx, s) in shot_specs.iter().enumerate() {
-            let order = (idx + 1) as i32;
-            let shot_id = format!("sh_{}_{order:03}", &story_id[4..10.min(story_id.len())]);
-            let purpose = s
-                .get("purpose")
-                .and_then(|v| v.as_str())
-                .unwrap_or("叙事镜头")
-                .to_owned();
-            let primary_action = s
-                .get("primaryAction")
-                .or_else(|| s.get("action"))
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(&purpose)
-                .to_owned();
-            let secondary_action = s
-                .get("secondaryAction")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("")
-                .to_owned();
-            let shot_type = s
-                .get("shotType")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("medium_shot");
-            let framing = s
-                .get("framing")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(match shot_type {
-                    "establishing" => "wide_establishing",
-                    "insert_prop" => "extreme_closeup",
-                    "single_closeup" | "reaction_closeup" => "close_up",
-                    "ots_over_shoulder" => "medium_closeup",
-                    _ => "medium_shot",
-                })
-                .to_owned();
-            let camera_angle = s
-                .get("cameraAngle")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(match shot_type {
-                    "insert_prop" => "top_down_insert",
-                    "ots_over_shoulder" => {
-                        if idx % 2 == 0 {
-                            "over_shoulder_left"
-                        } else {
-                            "over_shoulder_right"
-                        }
-                    }
-                    "establishing" => "high_angle",
-                    _ => "eye_level",
-                })
-                .to_owned();
-            let lens_mm = s
-                .get("lensMm")
-                .and_then(|v| v.as_u64())
-                .map(|n| (n as u32).clamp(18, 135))
-                .unwrap_or_else(|| match framing.as_str() {
-                    "extreme_wide" | "wide_establishing" => 24,
-                    "medium_shot" => 35,
-                    "medium_closeup" | "close_up" => 85,
-                    "extreme_closeup" => 100,
-                    _ => 50,
-                });
-            let composition = s
-                .get("composition")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(match camera_angle.as_str() {
-                    "over_shoulder_left" => {
-                        "85mm过左肩正打构图，前景左肩浅景深虚化，焦点锁定对面人物面部表情"
-                    }
-                    "over_shoulder_right" => {
-                        "85mm过右肩反打构图，前景右肩浅景深虚化，焦点锁定对面人物面部表情"
-                    }
-                    "high_angle" => "高位俯拍纵深构图，强化居高临下压迫感",
-                    "low_angle" => "低位仰拍构图，增强人物威慑与空间层次",
-                    "top_down_insert" => "垂直微距道具居中大特写，细节清晰锐利",
-                    _ => "电影浅景深非对称构图",
-                })
-                .to_owned();
-            let motion = s
-                .get("cameraMotion")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or("slow_push_in")
-                .to_owned();
-            let emotion = s
-                .get("emotion")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or("专注克制")
-                .to_owned();
-            let sfx_list: Vec<String> = s
-                .get("sfx")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(|v| vec![v.to_owned()])
-                .unwrap_or_default();
-
-            let dlg_text = s
-                .get("dialogue")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("");
-            let speaker_name = s
-                .get("speaker")
-                .and_then(|v| v.as_str())
-                .map(str::trim)
-                .unwrap_or("");
-            let speaker_idx = if !speaker_name.is_empty() {
-                char_specs
-                    .iter()
-                    .position(|(n, _, _, _)| {
-                        n == speaker_name
-                            || speaker_name.contains(n.as_str())
-                            || n.contains(speaker_name)
-                    })
-                    .unwrap_or(0)
-            } else {
-                0
-            };
-            // 对白驱动时长校准：避免短台词配超长冷场镜头，同时保留动作呼吸感
-            let raw_dur = s
-                .get("durationSec")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(if dlg_text.is_empty() { 4.0 } else { 4.5 });
-            let duration_sec = raw_dur.clamp(2.5, 8.0);
-
-            let dialogue = if dlg_text.is_empty() {
-                vec![]
-            } else {
-                vec![DslDialogueLine {
-                    speaker_asset_id: char_asset_ids[speaker_idx].0.clone(),
-                    speaker_entity_id: Some(char_asset_ids[speaker_idx].1.clone()),
-                    text: dlg_text.to_owned(),
-                    emotion: emotion.clone(),
-                    start_offset_sec: 0.35,
-                    referenced_clue_ids: vec![],
-                }]
-            };
-
-            // 视听化角色绑定：道具大特写允许 0 角色；单人特写仅绑定 1 角色；双人/过肩镜严格区分主/前景角色
-            let is_prop_insert = shot_type == "insert_prop" || camera_angle == "top_down_insert";
-            let is_single_closeup = matches!(shot_type, "single_closeup" | "reaction_closeup");
-            let mut matched_char_indices: Vec<usize> = Vec::new();
-            if !is_prop_insert {
-                if let Some(arr) = s.get("castNames").and_then(|v| v.as_array()) {
-                    for item in arr {
-                        if let Some(cname) = item.as_str().map(str::trim).filter(|n| !n.is_empty())
-                        {
-                            if let Some(ci) = char_specs.iter().position(|(n, _, _, _)| {
-                                n == cname || cname.contains(n.as_str()) || n.contains(cname)
-                            }) {
-                                if !matched_char_indices.contains(&ci) {
-                                    matched_char_indices.push(ci);
-                                }
-                            }
-                        }
-                    }
-                }
-                if matched_char_indices.is_empty() {
-                    if !speaker_name.is_empty() {
-                        matched_char_indices.push(speaker_idx);
-                    } else {
-                        let hay = format!("{purpose} {primary_action}");
-                        for (ci, (n, _, _, _)) in char_specs.iter().enumerate() {
-                            if hay.contains(n.as_str()) && !matched_char_indices.contains(&ci) {
-                                matched_char_indices.push(ci);
-                            }
-                        }
-                    }
-                }
-                if matched_char_indices.is_empty() {
-                    matched_char_indices.push(0);
-                }
-                if is_single_closeup && matched_char_indices.len() > 1 {
-                    let focus_ci = if !speaker_name.is_empty() {
-                        speaker_idx
-                    } else {
-                        matched_char_indices[0]
-                    };
-                    matched_char_indices = vec![focus_ci];
-                }
-            }
-
-            let is_ots =
-                camera_angle == "over_shoulder_left" || camera_angle == "over_shoulder_right";
-            let cast_items: Vec<DslCastItem> = matched_char_indices
-                .iter()
-                .enumerate()
-                .map(|(pos_idx, &ci)| {
-                    let screen_position = if matched_char_indices.len() == 1 {
-                        "center_focus"
-                    } else if is_ots {
-                        if pos_idx == 0 {
-                            "focus_subject_midground"
-                        } else {
-                            "foreground_shoulder_blurred"
-                        }
-                    } else if pos_idx == 0 {
-                        "left_third"
-                    } else {
-                        "right_third"
-                    };
-                    let act = if pos_idx == 0 {
-                        primary_action.clone()
-                    } else if !secondary_action.is_empty() {
-                        secondary_action.clone()
-                    } else if is_ots {
-                        "前景虚化过肩背影，凝视对手".to_owned()
-                    } else {
-                        "在画内做出紧张戒备的呼应姿态".to_owned()
-                    };
-                    let eyeline = if matched_char_indices.len() == 1 {
-                        if camera_angle == "high_angle" {
-                            "down_right"
-                        } else if camera_angle == "low_angle" {
-                            "up_left"
-                        } else {
-                            "offscreen_subject"
-                        }
-                    } else if pos_idx == 0 {
-                        "right"
-                    } else {
-                        "left"
-                    };
-                    DslCastItem {
-                        asset_id: char_asset_ids[ci].0.clone(),
-                        entity_id: Some(char_asset_ids[ci].1.clone()),
-                        state_version_id: None,
-                        screen_position: screen_position.to_owned(),
-                        action: act,
-                        performance: "自然电影微表情与肢体表演".to_owned(),
-                        emotion: emotion.clone(),
-                        eyeline: eyeline.to_owned(),
-                    }
-                })
-                .collect();
-
-            // 道具按镜头精准绑定（优先 propNames，其次文本语义匹配，道具插入镜必带主道具）
-            let mut bound_props: Vec<DslPropRef> = Vec::new();
-            let mut matched_prop_indices: Vec<usize> = Vec::new();
-            if let Some(arr) = s.get("propNames").and_then(|v| v.as_array()) {
-                for item in arr {
-                    if let Some(pname) = item.as_str().map(str::trim).filter(|n| !n.is_empty()) {
-                        if let Some(pi) = prop_assets.iter().position(|(_, _, n, _)| {
-                            n == pname || pname.contains(n.as_str()) || n.contains(pname)
-                        }) {
-                            if !matched_prop_indices.contains(&pi) {
-                                matched_prop_indices.push(pi);
-                            }
-                        }
-                    }
-                }
-            }
-            if matched_prop_indices.is_empty() {
-                let hay = format!("{purpose} {primary_action} {secondary_action}");
-                for (pi, (_, _, n, _)) in prop_assets.iter().enumerate() {
-                    if hay.contains(n.as_str()) {
-                        matched_prop_indices.push(pi);
-                    }
-                }
-            }
-            if matched_prop_indices.is_empty() && is_prop_insert && !prop_assets.is_empty() {
-                matched_prop_indices.push(0);
-            }
-            for pi in matched_prop_indices {
-                let (paid, peid, _, _) = &prop_assets[pi];
-                bound_props.push(DslPropRef {
-                    asset_id: paid.clone(),
-                    entity_id: Some(peid.clone()),
-                    state_version_id: None,
-                    prominence: if is_prop_insert {
-                        "extreme_macro_focus"
-                    } else {
-                        "hero_focus"
-                    }
-                    .to_owned(),
-                    interaction: "key_prop".to_owned(),
-                });
-            }
-
-            let view_angle = match camera_angle.as_str() {
-                "high_angle" => "exterior_high_angle",
-                "low_angle" => "exterior_low_angle",
-                "top_down_insert" => "macro_insert_closeup",
-                "over_shoulder_left" | "over_shoulder_right" => "over_shoulder_depth",
-                _ => match framing.as_str() {
-                    "extreme_wide" | "wide_establishing" => "wide_environment",
-                    "close_up" | "extreme_closeup" => "shallow_dof_closeup",
-                    _ => "cinematic_medium",
-                },
-            };
-
-            // 每镜同步写入独立 beat 记录，保持剧本节拍与镜头可追溯
-            let shot_beat_id = format!("bt_{}_{order:03}", &story_id[4..10.min(story_id.len())]);
-            tx.execute(
-                "INSERT INTO beats (beat_id, scene_id, paragraph_id, sort_order, beat_type, dramatic_purpose, payload_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    shot_beat_id,
-                    scene_id,
-                    para_id,
-                    order + 1,
-                    shot_type,
-                    purpose,
-                    json!({
-                        "framing": framing,
-                        "cameraAngle": camera_angle,
-                        "sfx": sfx_list,
-                        "dialogue": dlg_text,
-                        "speaker": speaker_name,
-                    })
-                    .to_string(),
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-
-            let dsl = StoryFilmDsl {
-                dsl_version: 1,
-                cast: cast_items,
-                location: DslLocationRef {
-                    asset_id: loc_asset_id.clone(),
-                    state_version_id: None,
-                    view_angle: view_angle.to_owned(),
-                },
-                props: bound_props,
-                camera: DslCameraSpec {
-                    framing,
-                    angle: camera_angle,
-                    lens_mm: Some(lens_mm),
-                    composition,
-                    motion,
-                    motion_speed: "medium".to_owned(),
-                    continuity_axis: "keep_180_rule".to_owned(),
-                },
-                lighting: DslLightingSpec {
-                    key_light: visual_style.clone(),
-                    fill_and_rim: "自然电影层次逆光与轮廓光".to_owned(),
-                    atmosphere: genre.clone(),
-                },
-                audio: DslAudioSpec {
-                    dialogue,
-                    sfx: sfx_list,
-                    ambience: "现场自然环境底噪".to_owned(),
-                    music_cue: "契合情绪的电影配乐".to_owned(),
-                },
-                start_state_assertions: vec![],
-                end_state_deltas: vec![],
-                transition_out: DslTransitionSpec {
-                    r#type: "cut_on_action".to_owned(),
-                    next_shot_continuity_hint: String::new(),
-                    inherits_prev_tail_frame: false,
-                },
-                pin_locked: false,
-                is_key_turning_shot: idx + 1 == shot_specs.len(),
-            };
-
-            tx.execute(
-                "INSERT INTO shots
-                 (shot_id, story_id, episode_id, scene_id, beat_id, episode_shot_order, day_index, clock_order,
-                  display_time, shot_purpose, duration_sec, film_dsl_json, reference_pack_id, compiled_prompts_json,
-                  lifecycle_state, active_take_id, stale_reason, version, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, 'DAY_001_SCENE_1', ?8, ?9, ?10, NULL, NULL, 'draft', NULL, NULL, 1, ?11, ?11)",
-                params![
-                    shot_id,
-                    story_id,
-                    episode_id,
-                    scene_id,
-                    shot_beat_id,
-                    order,
-                    order * 10,
-                    purpose,
-                    duration_sec,
-                    serde_json::to_string(&dsl).map_err(|e| e.to_string())?,
-                    now,
-                ],
-            )
-            .map_err(|e| format!("写入镜头 {shot_id} 失败：{e}"))?;
+        for (idx, s) in plan.shot_specs.iter().enumerate() {
+            insert_novel_shot_row(&tx, &ids, &plan, &genre, &visual_style, idx, s)?;
         }
 
         tx.commit()
             .map_err(|e| format!("提交新剧集事务失败：{e}"))?;
-    }
+        (ids.story_id, ids.project_id)
+    };
 
     let _ = crate::design_db::set_work_link(
         root,
