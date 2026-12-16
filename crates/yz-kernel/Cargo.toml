@@ -4,8 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+# 旧 egui 壳（apps/desktop、apps/installer、modules/image-*）用的控件、主题与 FeatureModule。
+# Tauri 主程序不开启：否则每次都要把 egui / winit / wgpu 整套编一遍。
+egui = ["dep:eframe"]
+
 [dependencies]
-eframe.workspace = true
+eframe = { workspace = true, optional = true }
 image.workspace = true
 dirs.workspace = true
 rusqlite.workspace = true

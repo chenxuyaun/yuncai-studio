@@ -1,3 +1,4 @@
+#[cfg(feature = "egui")]
 pub use eframe::egui;
 
 mod auth;
@@ -8,6 +9,7 @@ mod prompts;
 mod provider;
 mod settings;
 mod user_data;
+#[cfg(feature = "egui")]
 pub mod ui_kit;
 
 pub use auth::{
@@ -34,6 +36,7 @@ pub use provider::{
     save_bridge_config, save_volcengine_config, validate_credential_url,
 };
 pub use user_data::{UserData, default_data_root};
+#[cfg(feature = "egui")]
 pub use ui_kit::{
     Glyph, accent_button, field_label, filter_chip, label_with_rule, nav_item, paint_glyph,
     quiet_button, quiet_button_with, ratio_card, section_label, select_value, show_empty_zone,
@@ -42,6 +45,7 @@ pub use ui_kit::{
 
 use std::path::PathBuf;
 
+#[cfg(feature = "egui")]
 pub mod palette {
     use eframe::egui::Color32;
 
@@ -208,6 +212,7 @@ pub enum ModuleCommand {
     ReusePrompt(String),
 }
 
+#[cfg(feature = "egui")]
 pub trait FeatureModule {
     fn descriptor(&self) -> ModuleDescriptor;
     fn show_preview(&mut self, ui: &mut egui::Ui);
@@ -243,6 +248,7 @@ pub fn is_supported_image(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(feature = "egui")]
 pub fn show_empty_canvas(ui: &mut egui::Ui, headline: &str, detail: &str) {
     show_empty_canvas_opt(ui, None, headline, detail);
 }
@@ -252,6 +258,7 @@ pub fn show_empty_canvas(ui: &mut egui::Ui, headline: &str, detail: &str) {
 /// 版式：插图在上、标题在中、说明在下，三者**各自占位**（`show_asset_image` 会真的
 /// 申请空间）。早前的写法把插图按「可用区域的 320×220」画、又用 `centered_and_justified`
 /// 叠一层，结果插图和文字压在一起、网格底纹还铺满整块画布，看起来像渲染坏了。
+#[cfg(feature = "egui")]
 pub fn show_empty_canvas_opt(
     ui: &mut egui::Ui,
     illustration_rel: Option<&str>,
@@ -303,6 +310,7 @@ pub fn show_empty_canvas_opt(
         });
 }
 
+#[cfg(feature = "egui")]
 pub fn primary_button(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Response {
     ui.add_sized(
         [width, 46.0],
@@ -313,6 +321,7 @@ pub fn primary_button(ui: &mut egui::Ui, label: &str, width: f32) -> egui::Respo
 }
 
 /// 解码本地图片为 egui 纹理数据（PNG/JPG/WebP）。失败返回 `None`。
+#[cfg(feature = "egui")]
 pub fn load_color_image(path: &std::path::Path) -> Option<egui::ColorImage> {
     let image = image::open(path).ok()?;
     let rgba = image.to_rgba8();
@@ -421,6 +430,7 @@ pub fn asset_bytes(rel: &str) -> Option<Vec<u8>> {
 
 /// 应用统一视觉风格（建筑制图工作台）：硬朗少圆角、层级色、朱橙强调。
 /// 应在应用启动时、设置字体后调用一次。
+#[cfg(feature = "egui")]
 pub fn apply_app_style(ctx: &egui::Context) {
     ctx.style_mut_of(egui::Theme::Light, |style| {
         style.spacing.item_spacing = egui::vec2(10.0, 8.0);
@@ -483,6 +493,7 @@ pub fn apply_app_style(ctx: &egui::Context) {
 }
 
 /// 绘制制图网格底纹（淡网格 + 每隔若干格的深网格），用于空态画布等。
+#[cfg(feature = "egui")]
 pub fn draw_grid_background(ui: &egui::Ui, rect: egui::Rect) {
     let painter = ui.painter();
     let step = 28.0f32;
@@ -519,6 +530,7 @@ pub fn draw_grid_background(ui: &egui::Ui, rect: egui::Rect) {
 
 /// 加载系统中文字体（微软黑体/雅黑等）并以 fallback 追加，
 /// 解决 egui 默认字体不含 CJK 导致的「方块乱码」。应在应用启动时调用一次。
+#[cfg(feature = "egui")]
 pub fn install_system_cjk_fonts(ctx: &egui::Context) {
     let candidates = [
         "C:/Windows/Fonts/simhei.ttf",
@@ -551,6 +563,7 @@ pub fn install_system_cjk_fonts(ctx: &egui::Context) {
 }
 
 /// 解码随程序分发的资源图片（磁盘优先，内嵌兜底；均缺失返回 None）。
+#[cfg(feature = "egui")]
 pub fn load_asset_color_image(rel: &str) -> Option<egui::ColorImage> {
     let bytes = asset_bytes(rel)?;
     let image = image::load_from_memory(&bytes).ok()?;
@@ -593,6 +606,7 @@ pub fn ensure_thumbnail(user_data: &UserData, asset: &std::path::Path) -> Option
 /// 100% 缩放的普通屏（ppp=1）完全不受影响，高缩放小屏则换成更小的缩放换更多可用空间。
 ///
 /// 注意：物理像素 = 逻辑点 × ppp 恒等，所以每帧重算得到的是同一个目标值，不会来回抖。
+#[cfg(feature = "egui")]
 pub fn clamp_ui_scale(ctx: &egui::Context) {
     let ppp = ctx.pixels_per_point();
     let physical = ctx.content_rect().size() * ppp;
@@ -608,6 +622,7 @@ pub fn clamp_ui_scale(ctx: &egui::Context) {
 
 /// 资产图纹理（带缓存）。**每帧都 `load_texture` 会重复上传同一张图**，
 /// 导航图标、品牌标识这种常驻元素必须走缓存。
+#[cfg(feature = "egui")]
 pub fn asset_texture(ctx: &egui::Context, rel: &str) -> Option<egui::TextureHandle> {
     let key = egui::Id::new(("yz-asset-texture", rel));
     if let Some(handle) = ctx.data(|data| data.get_temp::<egui::TextureHandle>(key)) {
@@ -620,6 +635,7 @@ pub fn asset_texture(ctx: &egui::Context, rel: &str) -> Option<egui::TextureHand
 }
 
 /// 若资源存在，在指定尺寸内等比绘制；不存在则返回 false（调用方决定占位）。
+#[cfg(feature = "egui")]
 pub fn show_asset_image(ui: &mut egui::Ui, rel: &str, size: egui::Vec2) -> bool {
     let Some(texture) = asset_texture(ui.ctx(), rel) else {
         return false;
@@ -642,6 +658,7 @@ pub fn show_asset_image(ui: &mut egui::Ui, rel: &str, size: egui::Vec2) -> bool 
 }
 
 /// 把纹理按目标区域等比缩放居中绘制（保持宽高比）。
+#[cfg(feature = "egui")]
 pub fn show_fitted_image(
     ui: &mut egui::Ui,
     texture: &egui::TextureHandle,
