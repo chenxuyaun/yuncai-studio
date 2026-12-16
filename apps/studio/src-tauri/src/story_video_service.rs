@@ -2100,309 +2100,283 @@ pub fn create_from_novel(root: &Path, args: CreateFromNovelArgs) -> Result<Value
     Ok(detail)
 }
 
-/// 4. 获取单个故事的完整水合生产快照（Story / Shots / Takes / ReferencePack / Assets / Clues / JEV / Exports）。
-pub fn story_detail(root: &Path, story_id: &str) -> Result<Value, String> {
-    let _guard = lock_db();
-    let db = open_db(root)?;
-    let conn = db.conn();
-
-    let (project_id, title, policy_raw, bible_version, bible_raw, status, created_at, updated_at): (
-        String,
-        String,
-        String,
-        i64,
-        String,
-        String,
-        i64,
-        i64,
-    ) = conn
-        .query_row(
-            "SELECT project_id, title, adaptation_policy_json, bible_version, bible_json, status, created_at, updated_at
-             FROM stories WHERE story_id = ?1",
-            params![story_id],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                ))
-            },
-        )
-        .map_err(|e| format!("找不到剧集 {story_id}：{e}"))?;
-
-    let policy: Value = serde_json::from_str(&policy_raw).unwrap_or_else(|_| json!({}));
-    let bible: Value = serde_json::from_str(&bible_raw).unwrap_or_else(|_| json!({}));
-
-    // 资产 + 激活版本 + 时间态历史
+#[inline(never)]
+fn load_story_detail_assets(
+    root: &Path,
+    conn: &rusqlite::Connection,
+    story_id: &str,
+) -> Result<Vec<Value>, String> {
     let mut assets_out = Vec::new();
-    {
-        let mut stmt = conn
-            .prepare(
-                "SELECT asset_id, entity_id, asset_family, scope, name, canonical_spec_json, active_version_id, lock_status
-                 FROM assets WHERE story_id = ?1 ORDER BY asset_family, name",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(params![story_id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, Option<String>>(6)?,
-                    r.get::<_, String>(7)?,
-                ))
-            })
-            .map_err(|e| e.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT asset_id, entity_id, asset_family, scope, name, canonical_spec_json, active_version_id, lock_status
+             FROM assets WHERE story_id = ?1 ORDER BY asset_family, name",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![story_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, String>(7)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
 
-        for row in rows {
-            let (aid, eid, family, scope, name, spec_raw, active_vid, lock_status) =
-                row.map_err(|e| e.to_string())?;
-            let spec: Value = serde_json::from_str(&spec_raw).unwrap_or_else(|_| json!({}));
-            let mut active_ver_no = 1i32;
-            let mut preview_path: Option<String> = None;
-            let mut active_cas: Option<String> = None;
-            if let Some(vid) = active_vid.as_deref() {
-                if let Ok(Some((vno, slots_raw))) = conn
-                    .query_row(
-                        "SELECT version_no, visual_slots_json FROM asset_versions WHERE version_id = ?1",
-                        params![vid],
-                        |r| Ok((r.get::<_, i32>(0)?, r.get::<_, String>(1)?)),
-                    )
-                    .optional()
-                {
-                    active_ver_no = vno;
-                    if let Ok(slots) = serde_json::from_str::<Vec<AssetVisualSlot>>(&slots_raw) {
-                        if let Some(first) = slots.first() {
-                            active_cas = Some(first.cas_sha256.clone());
-                            preview_path = resolve_cas_path(root, &first.cas_sha256);
-                        }
+    for row in rows {
+        let (aid, eid, family, scope, name, spec_raw, active_vid, lock_status) =
+            row.map_err(|e| e.to_string())?;
+        let spec: Value = serde_json::from_str(&spec_raw).unwrap_or_else(|_| json!({}));
+        let mut active_ver_no = 1i32;
+        let mut preview_path: Option<String> = None;
+        let mut active_cas: Option<String> = None;
+        if let Some(vid) = active_vid.as_deref() {
+            if let Ok(Some((vno, slots_raw))) = conn
+                .query_row(
+                    "SELECT version_no, visual_slots_json FROM asset_versions WHERE version_id = ?1",
+                    params![vid],
+                    |r| Ok((r.get::<_, i32>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()
+            {
+                active_ver_no = vno;
+                if let Ok(slots) = serde_json::from_str::<Vec<AssetVisualSlot>>(&slots_raw) {
+                    if let Some(first) = slots.first() {
+                        active_cas = Some(first.cas_sha256.clone());
+                        preview_path = resolve_cas_path(root, &first.cas_sha256);
                     }
                 }
             }
-
-            // 故事时刻状态列表
-            let mut st_stmt = conn
-                .prepare(
-                    "SELECT state_id, valid_from_day, valid_from_order, caused_by_shot_id, state_payload_json, commit_status
-                     FROM asset_story_states WHERE asset_id = ?1 ORDER BY valid_from_day ASC, valid_from_order ASC, created_at ASC",
-                )
-                .map_err(|e| e.to_string())?;
-            let states: Vec<Value> = st_stmt
-                .query_map(params![&aid], |r| {
-                    let payload_str: String = r.get(4)?;
-                    Ok(json!({
-                        "stateId": r.get::<_, String>(0)?,
-                        "validFromDay": r.get::<_, i32>(1)?,
-                        "validFromOrder": r.get::<_, i32>(2)?,
-                        "causedByShotId": r.get::<_, Option<String>>(3)?,
-                        "statePayload": serde_json::from_str::<Value>(&payload_str).unwrap_or(json!({})),
-                        "commitStatus": r.get::<_, String>(5)?,
-                    }))
-                })
-                .map_err(|e| e.to_string())?
-                .filter_map(Result::ok)
-                .collect();
-
-            // 全部历史版本列表（支持前端对比与回切触发精确 STALE）
-            let mut ver_stmt = conn
-                .prepare(
-                    "SELECT version_id, version_no, approval_status, visual_slots_json, spec_delta_note, created_at
-                     FROM asset_versions WHERE asset_id = ?1 ORDER BY version_no DESC",
-                )
-                .map_err(|e| e.to_string())?;
-            let versions: Vec<Value> = ver_stmt
-                .query_map(params![&aid], |r| {
-                    let vid: String = r.get(0)?;
-                    let vno: i32 = r.get(1)?;
-                    let status: String = r.get(2)?;
-                    let slots_raw: String = r.get(3)?;
-                    let note: String = r.get(4)?;
-                    let created_at: i64 = r.get(5)?;
-                    let v_preview = serde_json::from_str::<Vec<AssetVisualSlot>>(&slots_raw)
-                        .ok()
-                        .and_then(|slots| slots.first().map(|s| s.cas_sha256.clone()))
-                        .and_then(|sha| resolve_cas_path(root, &sha));
-                    Ok(json!({
-                        "versionId": vid,
-                        "versionNo": vno,
-                        "approvalStatus": status,
-                        "specDeltaNote": note,
-                        "previewPath": v_preview,
-                        "isActive": active_vid.as_deref() == Some(vid.as_str()),
-                        "createdAt": created_at,
-                    }))
-                })
-                .map_err(|e| e.to_string())?
-                .filter_map(Result::ok)
-                .collect();
-
-            assets_out.push(json!({
-                "assetId": aid,
-                "entityId": eid,
-                "assetFamily": family,
-                "scope": scope,
-                "name": name,
-                "canonicalSpec": spec,
-                "activeVersionId": active_vid,
-                "activeVersionNo": active_ver_no,
-                "activeCasSha256": active_cas,
-                "previewPath": preview_path,
-                "lockStatus": lock_status,
-                "versions": versions,
-                "storyStates": states,
-            }));
         }
-    }
 
-    // 全部镜头 + Takes + ReferencePack + 最新 JEV Report
-    let mut shots_out = Vec::new();
-    {
-        let mut stmt = conn
+        // 故事时刻状态列表
+        let mut st_stmt = conn
             .prepare(
-                "SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC",
+                "SELECT state_id, valid_from_day, valid_from_order, caused_by_shot_id, state_payload_json, commit_status
+                 FROM asset_story_states WHERE asset_id = ?1 ORDER BY valid_from_day ASC, valid_from_order ASC, created_at ASC",
             )
             .map_err(|e| e.to_string())?;
-        let shot_ids: Vec<String> = stmt
-            .query_map(params![story_id], |r| r.get(0))
+        let states: Vec<Value> = st_stmt
+            .query_map(params![&aid], |r| {
+                let payload_str: String = r.get(4)?;
+                Ok(json!({
+                    "stateId": r.get::<_, String>(0)?,
+                    "validFromDay": r.get::<_, i32>(1)?,
+                    "validFromOrder": r.get::<_, i32>(2)?,
+                    "causedByShotId": r.get::<_, Option<String>>(3)?,
+                    "statePayload": serde_json::from_str::<Value>(&payload_str).unwrap_or(json!({})),
+                    "commitStatus": r.get::<_, String>(5)?,
+                }))
+            })
             .map_err(|e| e.to_string())?
             .filter_map(Result::ok)
             .collect();
 
-        for sid in shot_ids {
-            let shot = load_shot(conn, &sid)?;
-            let rfp = shot
-                .reference_pack_id
-                .as_deref()
-                .and_then(|pid| load_reference_pack(conn, pid).ok());
+        // 全部历史版本列表（支持前端对比与回切触发精确 STALE）
+        let mut ver_stmt = conn
+            .prepare(
+                "SELECT version_id, version_no, approval_status, visual_slots_json, spec_delta_note, created_at
+                 FROM asset_versions WHERE asset_id = ?1 ORDER BY version_no DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let versions: Vec<Value> = ver_stmt
+            .query_map(params![&aid], |r| {
+                let vid: String = r.get(0)?;
+                let vno: i32 = r.get(1)?;
+                let status: String = r.get(2)?;
+                let slots_raw: String = r.get(3)?;
+                let note: String = r.get(4)?;
+                let created_at: i64 = r.get(5)?;
+                let v_preview = serde_json::from_str::<Vec<AssetVisualSlot>>(&slots_raw)
+                    .ok()
+                    .and_then(|slots| slots.first().map(|s| s.cas_sha256.clone()))
+                    .and_then(|sha| resolve_cas_path(root, &sha));
+                Ok(json!({
+                    "versionId": vid,
+                    "versionNo": vno,
+                    "approvalStatus": status,
+                    "specDeltaNote": note,
+                    "previewPath": v_preview,
+                    "isActive": active_vid.as_deref() == Some(vid.as_str()),
+                    "createdAt": created_at,
+                }))
+            })
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
 
-            let mut t_stmt = conn
-                .prepare("SELECT take_id FROM takes WHERE shot_id = ?1 ORDER BY created_at DESC")
-                .map_err(|e| e.to_string())?;
-            let take_ids: Vec<String> = t_stmt
-                .query_map(params![&sid], |r| r.get(0))
-                .map_err(|e| e.to_string())?
-                .filter_map(Result::ok)
-                .collect();
+        assets_out.push(json!({
+            "assetId": aid,
+            "entityId": eid,
+            "assetFamily": family,
+            "scope": scope,
+            "name": name,
+            "canonicalSpec": spec,
+            "activeVersionId": active_vid,
+            "activeVersionNo": active_ver_no,
+            "activeCasSha256": active_cas,
+            "previewPath": preview_path,
+            "lockStatus": lock_status,
+            "versions": versions,
+            "storyStates": states,
+        }));
+    }
+    Ok(assets_out)
+}
 
-            let mut takes_json = Vec::new();
-            let mut latest_keyframe_path: Option<String> = None;
-            let mut latest_video_path: Option<String> = None;
-            let mut latest_audio_path: Option<String> = None;
-            for tid in take_ids {
-                if let Ok(tk) = load_take(conn, &tid) {
-                    let kf_path = tk
-                        .keyframe_cas_sha256
-                        .as_deref()
-                        .and_then(|h| resolve_cas_path(root, h));
-                    let vid_path = tk
-                        .video_cas_sha256
-                        .as_deref()
-                        .and_then(|h| resolve_cas_path(root, h));
-                    let aud_path = tk
-                        .audio_cas_sha256
-                        .as_deref()
-                        .and_then(|h| resolve_cas_path(root, h));
-                    let first_f = tk
-                        .observation
-                        .as_ref()
-                        .and_then(|o| o.first_frame_cas_sha256.as_deref())
-                        .and_then(|h| resolve_cas_path(root, h));
-                    let mid_f = tk
-                        .observation
-                        .as_ref()
-                        .and_then(|o| o.middle_frame_cas_sha256.as_deref())
-                        .and_then(|h| resolve_cas_path(root, h));
-                    let last_f = tk
-                        .observation
-                        .as_ref()
-                        .and_then(|o| o.last_frame_cas_sha256.as_deref())
-                        .and_then(|h| resolve_cas_path(root, h));
-                    if latest_keyframe_path.is_none() && kf_path.is_some() {
-                        latest_keyframe_path = kf_path.clone();
-                    }
-                    if latest_video_path.is_none() && vid_path.is_some() {
-                        latest_video_path = vid_path.clone();
-                    }
-                    if latest_audio_path.is_none() && aud_path.is_some() {
-                        latest_audio_path = aud_path.clone();
-                    }
-                    let mut v = serde_json::to_value(&tk).unwrap_or_else(|_| json!({}));
-                    v["keyframePath"] = kf_path.map(Value::String).unwrap_or(Value::Null);
-                    v["videoPath"] = vid_path.map(Value::String).unwrap_or(Value::Null);
-                    v["audioPath"] = aud_path.map(Value::String).unwrap_or(Value::Null);
-                    v["observedFramePaths"] = json!({
-                        "first": first_f,
-                        "middle": mid_f,
-                        "last": last_f,
-                    });
-                    takes_json.push(v);
+#[inline(never)]
+fn load_story_detail_shots(
+    root: &Path,
+    conn: &rusqlite::Connection,
+    story_id: &str,
+) -> Result<Vec<Value>, String> {
+    let mut shots_out = Vec::new();
+    let mut stmt = conn
+        .prepare("SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC")
+        .map_err(|e| e.to_string())?;
+    let shot_ids: Vec<String> = stmt
+        .query_map(params![story_id], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+
+    for sid in shot_ids {
+        let shot = load_shot(conn, &sid)?;
+        let rfp = shot
+            .reference_pack_id
+            .as_deref()
+            .and_then(|pid| load_reference_pack(conn, pid).ok());
+
+        let mut t_stmt = conn
+            .prepare("SELECT take_id FROM takes WHERE shot_id = ?1 ORDER BY created_at DESC")
+            .map_err(|e| e.to_string())?;
+        let take_ids: Vec<String> = t_stmt
+            .query_map(params![&sid], |r| r.get(0))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+
+        let mut takes_json = Vec::new();
+        let mut latest_keyframe_path: Option<String> = None;
+        let mut latest_video_path: Option<String> = None;
+        let mut latest_audio_path: Option<String> = None;
+        for tid in take_ids {
+            if let Ok(tk) = load_take(conn, &tid) {
+                let kf_path = tk
+                    .keyframe_cas_sha256
+                    .as_deref()
+                    .and_then(|h| resolve_cas_path(root, h));
+                let vid_path = tk
+                    .video_cas_sha256
+                    .as_deref()
+                    .and_then(|h| resolve_cas_path(root, h));
+                let aud_path = tk
+                    .audio_cas_sha256
+                    .as_deref()
+                    .and_then(|h| resolve_cas_path(root, h));
+                let first_f = tk
+                    .observation
+                    .as_ref()
+                    .and_then(|o| o.first_frame_cas_sha256.as_deref())
+                    .and_then(|h| resolve_cas_path(root, h));
+                let mid_f = tk
+                    .observation
+                    .as_ref()
+                    .and_then(|o| o.middle_frame_cas_sha256.as_deref())
+                    .and_then(|h| resolve_cas_path(root, h));
+                let last_f = tk
+                    .observation
+                    .as_ref()
+                    .and_then(|o| o.last_frame_cas_sha256.as_deref())
+                    .and_then(|h| resolve_cas_path(root, h));
+                if latest_keyframe_path.is_none() && kf_path.is_some() {
+                    latest_keyframe_path = kf_path.clone();
                 }
+                if latest_video_path.is_none() && vid_path.is_some() {
+                    latest_video_path = vid_path.clone();
+                }
+                if latest_audio_path.is_none() && aud_path.is_some() {
+                    latest_audio_path = aud_path.clone();
+                }
+                let mut v = serde_json::to_value(&tk).unwrap_or_else(|_| json!({}));
+                v["keyframePath"] = kf_path.map(Value::String).unwrap_or(Value::Null);
+                v["videoPath"] = vid_path.map(Value::String).unwrap_or(Value::Null);
+                v["audioPath"] = aud_path.map(Value::String).unwrap_or(Value::Null);
+                v["observedFramePaths"] = json!({
+                    "first": first_f,
+                    "middle": mid_f,
+                    "last": last_f,
+                });
+                takes_json.push(v);
             }
+        }
 
-            // 最新 JEV 评审报告
-            let latest_jev: Option<Value> = conn
-                .query_row(
-                    "SELECT report_id, stage, verdict, overall_score, domain_scores_json, tier_trace_json, findings_json, repair_plan_json, created_at
-                     FROM jev_reports WHERE shot_id = ?1 ORDER BY created_at DESC LIMIT 1",
-                    params![&sid],
-                    |r| {
-                        let ds: String = r.get(4)?;
-                        let tt: String = r.get(5)?;
-                        let fn_raw: String = r.get(6)?;
-                        let rp_raw: Option<String> = r.get(7)?;
-                        Ok(json!({
-                            "reportId": r.get::<_, String>(0)?,
-                            "stage": r.get::<_, String>(1)?,
-                            "verdict": r.get::<_, String>(2)?,
-                            "overallScore": r.get::<_, f64>(3)?,
-                            "domainScores": serde_json::from_str::<Value>(&ds).unwrap_or(json!({})),
-                            "tierTrace": serde_json::from_str::<Value>(&tt).unwrap_or(json!({})),
-                            "findings": serde_json::from_str::<Value>(&fn_raw).unwrap_or(json!([])),
-                            "repairPlan": rp_raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
-                            "createdAt": r.get::<_, i64>(8)?,
-                        }))
-                    },
-                )
-                .optional()
-                .unwrap_or(None);
+        // 最新 JEV 评审报告
+        let latest_jev: Option<Value> = conn
+            .query_row(
+                "SELECT report_id, stage, verdict, overall_score, domain_scores_json, tier_trace_json, findings_json, repair_plan_json, created_at
+                 FROM jev_reports WHERE shot_id = ?1 ORDER BY created_at DESC LIMIT 1",
+                params![&sid],
+                |r| {
+                    let ds: String = r.get(4)?;
+                    let tt: String = r.get(5)?;
+                    let fn_raw: String = r.get(6)?;
+                    let rp_raw: Option<String> = r.get(7)?;
+                    Ok(json!({
+                        "reportId": r.get::<_, String>(0)?,
+                        "stage": r.get::<_, String>(1)?,
+                        "verdict": r.get::<_, String>(2)?,
+                        "overallScore": r.get::<_, f64>(3)?,
+                        "domainScores": serde_json::from_str::<Value>(&ds).unwrap_or(json!({})),
+                        "tierTrace": serde_json::from_str::<Value>(&tt).unwrap_or(json!({})),
+                        "findings": serde_json::from_str::<Value>(&fn_raw).unwrap_or(json!([])),
+                        "repairPlan": rp_raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+                        "createdAt": r.get::<_, i64>(8)?,
+                    }))
+                },
+            )
+            .optional()
+            .unwrap_or(None);
 
-            let mut sv = serde_json::to_value(&shot).unwrap_or_else(|_| json!({}));
-            sv["referencePack"] = match rfp {
-                Some(pack) => {
-                    let mut pv = serde_json::to_value(&pack).unwrap_or(Value::Null);
-                    if let Some(arr) = pv.get_mut("items").and_then(|v| v.as_array_mut()) {
-                        for (idx, item) in pack.items.iter().enumerate() {
-                            if let Some(obj) = arr.get_mut(idx) {
-                                obj["previewPath"] = resolve_cas_path(root, &item.cas_sha256)
-                                    .map(Value::String)
-                                    .unwrap_or(Value::Null);
-                            }
+        let mut sv = serde_json::to_value(&shot).unwrap_or_else(|_| json!({}));
+        sv["referencePack"] = match rfp {
+            Some(pack) => {
+                let mut pv = serde_json::to_value(&pack).unwrap_or(Value::Null);
+                if let Some(arr) = pv.get_mut("items").and_then(|v| v.as_array_mut()) {
+                    for (idx, item) in pack.items.iter().enumerate() {
+                        if let Some(obj) = arr.get_mut(idx) {
+                            obj["previewPath"] = resolve_cas_path(root, &item.cas_sha256)
+                                .map(Value::String)
+                                .unwrap_or(Value::Null);
                         }
                     }
-                    pv
                 }
-                None => Value::Null,
-            };
-            sv["takes"] = Value::Array(takes_json);
-            sv["latestJevReport"] = latest_jev.unwrap_or(Value::Null);
-            sv["previewKeyframePath"] = latest_keyframe_path
-                .map(Value::String)
-                .unwrap_or(Value::Null);
-            sv["previewVideoPath"] = latest_video_path.map(Value::String).unwrap_or(Value::Null);
-            sv["previewAudioPath"] = latest_audio_path.map(Value::String).unwrap_or(Value::Null);
-            shots_out.push(sv);
-        }
+                pv
+            }
+            None => Value::Null,
+        };
+        sv["takes"] = Value::Array(takes_json);
+        sv["latestJevReport"] = latest_jev.unwrap_or(Value::Null);
+        sv["previewKeyframePath"] = latest_keyframe_path
+            .map(Value::String)
+            .unwrap_or(Value::Null);
+        sv["previewVideoPath"] = latest_video_path.map(Value::String).unwrap_or(Value::Null);
+        sv["previewAudioPath"] = latest_audio_path.map(Value::String).unwrap_or(Value::Null);
+        shots_out.push(sv);
     }
+    Ok(shots_out)
+}
 
-    // 线索与导出历史
+#[inline(never)]
+fn load_story_detail_clues_and_exports(
+    conn: &rusqlite::Connection,
+    story_id: &str,
+) -> Result<(Vec<Value>, Vec<Value>), String> {
     let clues: Vec<Value> = {
         let mut stmt = conn
             .prepare("SELECT clue_id, entity_id, description, planted_shot_id, payoff_shot_id, status FROM clues WHERE story_id = ?1")
@@ -2443,6 +2417,50 @@ pub fn story_detail(root: &Path, story_id: &str) -> Result<Value, String> {
         .collect()
     };
 
+    Ok((clues, exports))
+}
+
+/// 4. 获取单个故事的完整水合生产快照（Story / Shots / Takes / ReferencePack / Assets / Clues / JEV / Exports）。
+pub fn story_detail(root: &Path, story_id: &str) -> Result<Value, String> {
+    let _guard = lock_db();
+    let db = open_db(root)?;
+    let conn = db.conn();
+
+    let (project_id, title, policy_raw, bible_version, bible_raw, status, created_at, updated_at): (
+        String,
+        String,
+        String,
+        i64,
+        String,
+        String,
+        i64,
+        i64,
+    ) = conn
+        .query_row(
+            "SELECT project_id, title, adaptation_policy_json, bible_version, bible_json, status, created_at, updated_at
+             FROM stories WHERE story_id = ?1",
+            params![story_id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
+        )
+        .map_err(|e| format!("找不到剧集 {story_id}：{e}"))?;
+
+    let policy: Value = serde_json::from_str(&policy_raw).unwrap_or_else(|_| json!({}));
+    let bible: Value = serde_json::from_str(&bible_raw).unwrap_or_else(|_| json!({}));
+
+    let assets_out = load_story_detail_assets(root, conn, story_id)?;
+    let shots_out = load_story_detail_shots(root, conn, story_id)?;
+    let (clues, exports) = load_story_detail_clues_and_exports(conn, story_id)?;
     let experiences = list_experiences(conn, story_id).unwrap_or_default();
 
     let entity_count: i64 = conn
