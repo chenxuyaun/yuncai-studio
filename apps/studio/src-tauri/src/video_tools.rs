@@ -1564,16 +1564,16 @@ mod tests {
         value.clips[0].path = a.to_string_lossy().to_string();
         value.clips[1].path = b.to_string_lossy().to_string();
         let graph = build_filter(&value, None).unwrap().0;
-        assert!(graph.contains("zoompan=z=1+0.12*on/90"));
+        assert!(graph.contains("zoompan=z=1+0.07*on/90"));
         assert!(graph.contains("concat=n=2:v=1:a=0[vout]"));
         assert!(graph.contains("fade=t=in"));
         assert!(graph.contains("format=yuv420p"));
 
-        // contain：改为 2× 超采样缩放后 pad，不裁切，并启用 Lanczos + 轻度锐化
+        // contain：改为 1.25× 超采样缩放后 pad，不裁切，并启用 Lanczos + 轻度锐化
         value.fit = Some("contain".to_owned());
         let (padded, _) = build_filter(&value, None).unwrap();
         assert!(padded.contains("force_original_aspect_ratio=decrease:flags=lanczos"));
-        assert!(padded.contains("pad=2560:1440"));
+        assert!(padded.contains("pad=1600:900"));
         assert!(padded.contains("unsharp=3:3:0.35:3:3:0.0"));
 
         // slide：xfade 链，不再用 concat；offset = 前一段累计 - 默认转场 0.6
@@ -2058,8 +2058,8 @@ mod tests {
         assert!(ass.contains("PlayResY: 1920"), "{ass}");
         // 抖音竖屏 1920 * 0.22 = 422 安全区
         assert!(ass.contains(",422,1"), "{ass}");
-        // 关键词高亮标签
-        assert!(ass.contains("\\c&H00E1FF&\\fscx112\\fscy112}完播率翻倍{"), "{ass}");
+        // 关键词高亮标签（暖亮金 4CD4FF）
+        assert!(ass.contains("\\c&H4CD4FF&\\fscx112\\fscy112}完播率翻倍{"), "{ass}");
         // 顶栏钩子事件
         assert!(ass.contains("Dialogue: 2,0:00:00.05,0:00:02.80,Hook"), "{ass}");
     }

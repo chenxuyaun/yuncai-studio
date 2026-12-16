@@ -7,6 +7,27 @@
 >
 > 桌面壳说明：**正式发布的是 `apps/studio/src-tauri`（Tauri 2 + React）**；`apps/desktop`（egui）已标记 LEGACY/冻结，只保留编译与历史入口，不再加新特性。
 
+## 快速开始（Yuncai Studio）
+
+前置：Windows 10/11、Rust stable、Node.js 22+、`pnpm` 10+，视频剪辑/检验功能需本机安装 `ffmpeg` / `ffprobe`。
+
+```bash
+cd apps/studio
+pnpm install
+pnpm dev          # 启动前端开发服务（浏览器预览）
+pnpm tauri dev    # 启动完整 Tauri 桌面端
+```
+
+常用质量检查（同 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：
+
+```bash
+pnpm --dir apps/studio exec tsc -b
+pnpm --dir apps/studio lint
+pnpm --dir apps/studio test:unit
+pnpm --dir apps/studio build
+cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib
+```
+
 
 ## 已实现（新工作室）
 
@@ -159,15 +180,16 @@ pwsh -File scripts/gen-nav-icons.ps1           # 重生成三枚模块导航图�
 
 ## 结构
 
-- `engine/harness`：**执行/评估/控制引擎（harness-rs）**，独立 Cargo 包、与云章同一个 workspace；
-  内置 `benchmarks/`、`templates/`、`scripts/probe/`（模型补丁与网关代理），安装包会把它放到 `engine/harness/`。
-
-- `apps/desktop`：窗口、导航、任务调度（后台线程执行 provider，不阻塞 UI）。
-- `crates/yz-kernel`：模块协议、主题色、图片工具、SQLite 历史、图像服务商接口
-  （`ImageProvider`：`BridgeProvider` / `MockImageProvider` / `DisconnectedProvider`）。
-- `modules/image-generate`：文字生成图片。
-- `modules/image-edit`：导入图片并按文字要求修改（原图保留）。
-- `modules/image-history`：生成记录与图片历史（缩略图/筛选/打开/复制提示词）。
+- `apps/studio`：**主力桌面端（Tauri 2 + React 19 + TypeScript + Tailwind v4）**
+  - `src/`：对话中枢（`LiveDialoguePage`）、视频 OS 与 NLE 工作台（`redesign/video-os`、`redesign/nle`）、拉片分析、无限画布、圆桌探讨与模型中心。
+  - `src-tauri/src/`：Rust 桌面宿主与领域编排层，含模块化后的 `dialogue_agent/`（对话上下文/工具注册/读写执行/流水线/运行生命周期/记忆）、`nle/`（扫描/字幕渲染与校验/在线曲库/I2V 台账/原画检索）、`saios_store.rs`、`video_checkup.rs` 等。
+- `crates/yz-kernel`：模块协议、主题色、图片工具、SQLite 历史、Windows 凭据管理器与图像服务商接口（`ImageProvider`：`BridgeProvider` / `OpenAiImageProvider` / `VolcengineProvider` / `MockImageProvider`）。
+- `crates/yz-story-video`：Story-to-Video OS 领域内核（Story/NKG/Asset/JEV/Hooks/Outbox/Provider 能力矩阵）。
+- `engine/harness`：**执行/评估/控制引擎（harness-rs）**，独立 Cargo 包、与云章同一个 workspace；内置 `benchmarks/`、`templates/`、`scripts/probe/`（模型补丁与网关代理），安装包会把它放到 `engine/harness/`。
+- `apps/model-gateway`：基于 `axum` + `tokio` + `rusqlite` 的本地 Rust 模型代理网关与凭据隔离服务。
+- `services/`：可选外围服务，含 `director-hub`（零依赖 Node 导演策略热更新与复盘中心）与 `scnet-media-bridge`（算力集群图像/图生视频控制面）。
+- `apps/desktop`：早期 egui 原生壳（窗口、导航、任务调度，已标记 legacy 冻结对照）。
+- `modules/image-generate` / `image-edit` / `image-history`：早期独立功能 crate（通过 `FeatureModule` 接口接入 `apps/desktop`）。
 
 功能模块编译进同一个程序，通过 `FeatureModule` 接口接入，模块之间不互相依赖。
 新功能独立 crate 开发，完成后在桌面程序注册一次。

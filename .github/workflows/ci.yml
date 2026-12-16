@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  frontend:
+    name: Frontend (TypeScript / Lint / Vitest / Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/studio/pnpm-lock.yaml
+
+      - name: Install studio dependencies
+        run: pnpm --dir apps/studio install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir apps/studio exec tsc -b
+
+      - name: Lint
+        run: pnpm --dir apps/studio lint
+
+      - name: Unit tests
+        run: pnpm --dir apps/studio test:unit
+
+      - name: Vite build
+        run: pnpm --dir apps/studio build
+
+  rust:
+    name: Rust Workspace (Tests & Check)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/studio/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install FFmpeg
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Build frontend dist for Tauri
+        run: |
+          pnpm --dir apps/studio install --frozen-lockfile
+          pnpm --dir apps/studio build
+
+      - name: Run Rust library unit tests
+        run: cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib
+
+      - name: Check auxiliary binaries
+        run: cargo check -p yuncai-model-gateway -p yuncai-desktop

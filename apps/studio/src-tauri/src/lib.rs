@@ -4976,8 +4976,12 @@ mod tests {
         assert_eq!((w, h), (1024, 1536));
         assert_eq!(e.label(), "2:3");
 
-        // 未知标签兜底 3:2（旧行为兼容）。
         let (e, w, h) = ratio_dimensions("9:16", 1024);
+        assert_eq!(e, AspectRatio::Portrait);
+        assert_eq!((w, h), (576, 1024));
+
+        // 未知标签兜底 3:2（旧行为兼容）。
+        let (e, w, h) = ratio_dimensions("unknown", 1024);
         assert_eq!(e, AspectRatio::Landscape);
 
         // 极端尺寸必须在后端夹紧在 256..=4096，防止整数溢出或 OOM。
