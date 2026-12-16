@@ -28,7 +28,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 rusqlite = { workspace = true }
 # 引擎直接链进本进程（不再启动 harness-rs serve，也不走 HTTP）。
-harness-rs = { path = "../../../engine/harness" }
+harness-rs = { path = "../../../engine/harness", default-features = false }
 # provider.rs 仍用 ureq 打媒体桥/远端服务（那是外部依赖，不在引擎迁移范围）。
 ureq = { workspace = true }
 base64 = { workspace = true }

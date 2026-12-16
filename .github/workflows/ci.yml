@@ -75,5 +75,8 @@ jobs:
           $hit = cargo tree -p yuncai-studio -e normal --prefix none | Select-String -Pattern '^(eframe|egui) v'
           if ($hit) { Write-Error "yuncai-studio 的依赖树里出现了 egui：$hit"; exit 1 }
 
+      - name: Check harness without HTTP transport
+        run: cargo check -p harness-rs --lib --no-default-features
+
       - name: Check auxiliary binaries
         run: cargo check -p yuncai-model-gateway -p yuncai-desktop
