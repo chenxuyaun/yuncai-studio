@@ -39,8 +39,8 @@ lto = false
 codegen-units = 16
 strip = true
 
-# yuncai-studio 主 crate 含超 2 万行 dialogue_agent 模块，Windows 低剩余虚拟内存下 LLVM 优化阶段易 OOM；
-# 仅对主包关闭 LLVM 优化（依赖 crate 仍保留 opt-level = "s" 全量优化），保障 Release 打包稳定通过。
+# yuncai-studio 主 crate 拆大函数后恢复 Release 优化；配合 codegen-units = 64 与串行构建压低单分片峰值内存。
 [profile.release.package.yuncai-studio]
-opt-level = 0
+opt-level = 1
+codegen-units = 64
 
