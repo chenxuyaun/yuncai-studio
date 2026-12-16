@@ -258,8 +258,8 @@ mod catalog_tests {
     const SPECIAL_WRITE_TOOLS: &[&str] = &["handoff_to_bot"];
 
     /// 已注册、但还没有执行体的只读工具。**只减不增**：补上实现或从注册表删掉后，
-    /// `known_gaps_are_still_gaps` 会失败，提醒你把名字从这里移走。
-    const KNOWN_UNIMPLEMENTED_READONLY: &[&str] = &["list_project_memory"];
+    /// `known_gaps_are_still_gaps` 会失败，提醒你把名字从这里移走。目前为空，新增工具请直接补执行体。
+    const KNOWN_UNIMPLEMENTED_READONLY: &[&str] = &[];
 
     fn registered(read_only: bool) -> BTreeSet<String> {
         tool_registry()

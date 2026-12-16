@@ -1016,6 +1016,7 @@ pub(super) static READONLY_HANDLERS: &[(&str, ReadonlyHandler)] = &[
     ("list_project_characters_assets", ro_list_project_characters_assets),
     ("check_task_status", ro_check_task_status),
     ("verify_work_reopenable", ro_verify_work_reopenable),
+    ("list_project_memory", ro_list_project_memory),
 ];
 
 pub(super) fn execute_readonly_tool(
@@ -1782,6 +1783,66 @@ fn ro_verify_work_reopenable(
     Ok((detail, vec![cit]))
 }
 
+/// 只读列出当前项目的记忆（`list_project_memory`）。
+///
+/// 必须已有项目：`dialogue_memory_list(root, None)` 会返回**所有项目**的记忆，
+/// 所以这里先拦住空 `effective_pid`，绝不退化成跨项目列表。
+/// 引用的格式与 `search_project_materials` 里的记忆命中一致；摘录经过 `sanitize_untrusted_text`。
+#[inline(never)]
+fn ro_list_project_memory(
+    root: &Path,
+    _args: &Value,
+    effective_pid: &str,
+) -> Result<(Value, Vec<DialogueCitation>), String> {
+    if effective_pid.is_empty() {
+        return Err("未绑定当前项目，无法查看项目记忆".to_owned());
+    }
+    let listed = dialogue_memory_list(root, Some(effective_pid))?;
+    let items = listed
+        .get("memories")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let field = |m: &Value, key: &str| m.get(key).and_then(|v| v.as_str()).unwrap_or("").to_owned();
+    let citations: Vec<DialogueCitation> = items
+        .iter()
+        .map(|m| {
+            let category = field(m, "category");
+            DialogueCitation {
+                source_type: "memory".to_owned(),
+                source_id: field(m, "id"),
+                title: format!("项目记忆 · {category}"),
+                location: format!("project:{effective_pid}"),
+                project_id: Some(effective_pid.to_owned()),
+                work_key: None,
+                target_page: "dialogue".to_owned(),
+                excerpt: sanitize_untrusted_text(&field(m, "content"), 140),
+                ..Default::default()
+            }
+        })
+        .collect();
+    let summary = if items.is_empty() {
+        "当前项目还没有已保存的项目记忆。".to_owned()
+    } else {
+        let mut s = format!("当前项目有 {} 条项目记忆：", items.len());
+        for m in items.iter().take(12) {
+            let confirmed = m.get("confirmed").and_then(|v| v.as_bool()).unwrap_or(false);
+            s.push_str(&format!(
+                "\n- [{}] {}（{}，{}）",
+                field(m, "id"),
+                sanitize_untrusted_text(&field(m, "content"), 140),
+                field(m, "scope"),
+                if confirmed { "已确认" } else { "推断，待确认" },
+            ));
+        }
+        s
+    };
+    Ok((
+        json!({ "memories": items, "count": items.len(), "summary": summary }),
+        citations,
+    ))
+}
+
 pub(super) fn execute_readonly_tool_for_bot(
     root: &Path,
     bot: Option<&saios_store::AgentBotProfile>,
@@ -1808,3 +1869,68 @@ pub(super) fn ensure_bot_dialogue_tool_allowed(
     Ok(())
 }
 
+#[cfg(test)]
+mod list_project_memory_tests {
+    use super::*;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("yuncai-ro-mem-{}-{}", name, new_id("t")));
+        std::fs::create_dir_all(dir.join("workspace")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn lists_only_the_bound_project_with_citations() {
+        let root = temp_root("scope");
+        dialogue_memory_confirm(&root, "proj-a", "project_fact", "canon", "主角瞳色为琥珀金").unwrap();
+        dialogue_memory_confirm(&root, "proj-b", "project_fact", "canon", "另一项目的设定").unwrap();
+
+        let (out, cits) = execute_readonly_tool(
+            &root,
+            "list_project_memory",
+            &json!({ "projectId": "proj-a" }),
+            Some("proj-a"),
+        )
+        .unwrap();
+        let mems = out["memories"].as_array().unwrap();
+        assert_eq!(mems.len(), 1);
+        assert_eq!(mems[0]["content"], "主角瞳色为琥珀金");
+        assert_eq!(out["count"], 1);
+        assert_eq!(cits.len(), 1);
+        assert_eq!(cits[0].source_type, "memory");
+        assert_eq!(cits[0].project_id.as_deref(), Some("proj-a"));
+        assert!(out["summary"].as_str().unwrap().contains("已确认"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_cross_project_read() {
+        let root = temp_root("cross");
+        dialogue_memory_confirm(&root, "proj-b", "project_fact", "canon", "另一项目的设定").unwrap();
+        let err = execute_readonly_tool(
+            &root,
+            "list_project_memory",
+            &json!({ "projectId": "proj-b" }),
+            Some("proj-a"),
+        )
+        .unwrap_err();
+        assert!(err.contains("禁止跨项目"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_project_reports_no_memories() {
+        let root = temp_root("empty");
+        let (out, cits) = execute_readonly_tool(
+            &root,
+            "list_project_memory",
+            &json!({ "projectId": "proj-empty" }),
+            Some("proj-empty"),
+        )
+        .unwrap();
+        assert_eq!(out["count"], 0);
+        assert!(cits.is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
