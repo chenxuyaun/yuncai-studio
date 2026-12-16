@@ -3994,6 +3994,240 @@ pub fn commit_shot(
     Ok(detail)
 }
 
+#[inline(never)]
+fn resolve_shot_export_media(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    sid: &str,
+    shot: &ShotRecord,
+    allow_keyframe_fallback: bool,
+) -> Option<(String, &'static str, f64)> {
+    // 优先取 active_take_id 的视频，其次取该镜最新视频，其次（若允许）取首帧图
+    let mut chosen_path: Option<(String, &'static str, f64)> = None;
+    if let Some(active_tid) = shot.active_take_id.as_deref() {
+        if let Ok(tk) = load_take(conn, active_tid) {
+            if let Some(vp) = tk
+                .video_cas_sha256
+                .as_deref()
+                .and_then(|h| resolve_cas_path(root, h))
+            {
+                let dur = tk
+                    .observation
+                    .as_ref()
+                    .and_then(|o| o.duration_sec)
+                    .unwrap_or(shot.duration_sec)
+                    .clamp(1.0, 15.0);
+                chosen_path = Some((vp, "committed_video", dur));
+            } else if allow_keyframe_fallback {
+                if let Some(kp) = tk
+                    .keyframe_cas_sha256
+                    .as_deref()
+                    .and_then(|h| resolve_cas_path(root, h))
+                {
+                    chosen_path = Some((
+                        kp,
+                        "committed_keyframe",
+                        shot.duration_sec.clamp(1.0, 15.0),
+                    ));
+                }
+            }
+        }
+    }
+    if chosen_path.is_none() {
+        let latest_vid: Option<(String, Option<String>)> = conn
+            .query_row(
+                "SELECT video_cas_sha256, observation_json FROM takes
+                 WHERE shot_id = ?1 AND video_cas_sha256 IS NOT NULL
+                 ORDER BY created_at DESC LIMIT 1",
+                params![sid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .unwrap_or(None);
+        if let Some((vsha, obs_raw)) = latest_vid {
+            if let Some(vp) = resolve_cas_path(root, &vsha) {
+                let dur = obs_raw
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<MediaObservation>(s).ok())
+                    .and_then(|o| o.duration_sec)
+                    .unwrap_or(shot.duration_sec)
+                    .clamp(1.0, 15.0);
+                chosen_path = Some((vp, "candidate_video", dur));
+            }
+        }
+    }
+    if chosen_path.is_none() && allow_keyframe_fallback {
+        let latest_kf: Option<String> = conn
+            .query_row(
+                "SELECT keyframe_cas_sha256 FROM takes
+                 WHERE shot_id = ?1 AND keyframe_cas_sha256 IS NOT NULL
+                 ORDER BY created_at DESC LIMIT 1",
+                params![sid],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap_or(None);
+        if let Some(ksha) = latest_kf {
+            if let Some(kp) = resolve_cas_path(root, &ksha) {
+                chosen_path = Some((kp, "keyframe_fallback", shot.duration_sec.clamp(1.0, 15.0)));
+            }
+        }
+    }
+    chosen_path
+}
+
+#[inline(never)]
+#[allow(clippy::type_complexity)]
+fn collect_episode_export_plan(
+    root: &Path,
+    story_id: &str,
+    allow_keyframe_fallback: bool,
+    burn_subtitles: bool,
+    include_voice_audio: bool,
+) -> Result<
+    (
+        String,
+        Vec<crate::video_tools::VideoClip>,
+        Vec<Value>,
+        Vec<(f64, String)>,
+    ),
+    String,
+> {
+    let _guard = lock_db();
+    let db = open_db(root)?;
+    let ratio: String = db
+        .conn()
+        .query_row(
+            "SELECT adaptation_policy_json FROM stories WHERE story_id = ?1",
+            params![story_id],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| {
+            v.get("aspectRatio")
+                .and_then(|r| r.as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "16:9".to_owned());
+
+    let mut stmt = db
+        .conn()
+        .prepare("SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC")
+        .map_err(|e| e.to_string())?;
+    let shot_ids: Vec<String> = stmt
+        .query_map(params![story_id], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .collect();
+
+    let mut clips = Vec::new();
+    let mut sources = Vec::new();
+    let mut voices: Vec<(f64, String)> = Vec::new();
+    let mut cursor_sec: f64 = 0.0;
+    for sid in shot_ids {
+        let shot = load_shot(db.conn(), &sid)?;
+        if shot.lifecycle_state == ShotLifecycleState::Stale {
+            return Err(format!(
+                "导出被门禁拦截：镜头 #{}（{}）处于已过期（stale）状态，请先增量重算后再定版导出。",
+                shot.episode_shot_order,
+                shot.stale_reason.as_deref().unwrap_or("上游资产已变更")
+            ));
+        }
+        let chosen_path =
+            resolve_shot_export_media(db.conn(), root, &sid, &shot, allow_keyframe_fallback);
+
+        if let Some((path, kind, dur)) = chosen_path {
+            if include_voice_audio {
+                let audio_sha: Option<String> = db
+                    .conn()
+                    .query_row(
+                        "SELECT audio_cas_sha256 FROM takes
+                         WHERE shot_id = ?1 AND audio_cas_sha256 IS NOT NULL
+                         ORDER BY created_at DESC LIMIT 1",
+                        params![&sid],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .unwrap_or(None);
+                if let Some(ap) = audio_sha.as_deref().and_then(|h| resolve_cas_path(root, h)) {
+                    let start_off = shot
+                        .film_dsl
+                        .audio
+                        .dialogue
+                        .first()
+                        .map(|d| d.start_offset_sec.clamp(0.15, (dur - 0.5).max(0.15)))
+                        .unwrap_or(0.25);
+                    voices.push((cursor_sec + start_off, ap));
+                }
+            }
+            let caption = if burn_subtitles {
+                shot.film_dsl
+                    .audio
+                    .dialogue
+                    .first()
+                    .map(|d| d.text.clone())
+                    .filter(|s| !s.trim().is_empty())
+            } else {
+                None
+            };
+            // 真实视频保留自身运动；若为首帧补位（预览版），自动按镜头运镜意图映射 FFmpeg Ken Burns 缓动，告别静止死图
+            let is_still_fallback = matches!(kind, "committed_keyframe" | "keyframe_fallback");
+            let clip_motion = if is_still_fallback {
+                let m = shot.film_dsl.camera.motion.to_ascii_lowercase();
+                if m.contains("pull") || m.contains("out") {
+                    "out"
+                } else if m.contains("left") {
+                    "left"
+                } else if m.contains("track") || m.contains("pan") || m.contains("right") {
+                    "right"
+                } else if m.contains("push") || m.contains("in") || m.contains("tilt") {
+                    "in"
+                } else if shot.episode_shot_order % 2 == 0 {
+                    "out"
+                } else {
+                    "in"
+                }
+            } else {
+                "none"
+            };
+            clips.push(crate::video_tools::VideoClip {
+                path: path.clone(),
+                duration: dur,
+                motion: clip_motion.to_owned(),
+                caption,
+            });
+            sources.push(json!({
+                "shotId": sid,
+                "order": shot.episode_shot_order,
+                "sourceKind": kind,
+                "clipMotion": clip_motion,
+                "path": path,
+                "durationSec": dur,
+                "timelineOffsetSec": cursor_sec,
+            }));
+            cursor_sec += dur;
+        }
+    }
+    Ok((ratio, clips, sources, voices))
+}
+
+#[inline(never)]
+fn record_episode_exported_event(root: &Path, story_id: &str, payload: &Value) -> Result<(), String> {
+    let _guard = lock_db();
+    let db = open_db(root)?;
+    let now = now_ms();
+    let eid = new_prefixed_id("evt");
+    db.conn()
+        .execute(
+            "INSERT INTO domain_events (event_id, story_id, event_type, aggregate_kind, aggregate_id, idempotency_key, payload_json, occurred_at)
+             VALUES (?1, ?2, 'episode.exported.v1', 'story', ?2, ?3, ?4, ?5)",
+            params![eid, story_id, format!("export:{story_id}:{now}"), payload.to_string(), now],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// 12. 导出整集 MP4（复用 `video_tools::render` + P3 对白配音轨与 BGM 混音；诚实区分纯视频镜头 vs 首帧补位）。
 pub fn export_episode(
     data: &UserData,
@@ -4004,204 +4238,13 @@ pub fn export_episode(
     bgm_mood: Option<&str>,
 ) -> Result<Value, String> {
     let root = data.root();
-    let (ratio, clips, clip_sources, voice_tracks): (
-        String,
-        Vec<crate::video_tools::VideoClip>,
-        Vec<Value>,
-        Vec<(f64, String)>,
-    ) = {
-        let _guard = lock_db();
-        let db = open_db(root)?;
-        let ratio: String = db
-            .conn()
-            .query_row(
-                "SELECT adaptation_policy_json FROM stories WHERE story_id = ?1",
-                params![story_id],
-                |r| r.get::<_, String>(0),
-            )
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .and_then(|v| {
-                v.get("aspectRatio")
-                    .and_then(|r| r.as_str())
-                    .map(str::to_owned)
-            })
-            .unwrap_or_else(|| "16:9".to_owned());
-
-        let mut stmt = db
-            .conn()
-            .prepare(
-                "SELECT shot_id FROM shots WHERE story_id = ?1 ORDER BY episode_shot_order ASC",
-            )
-            .map_err(|e| e.to_string())?;
-        let shot_ids: Vec<String> = stmt
-            .query_map(params![story_id], |r| r.get(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(Result::ok)
-            .collect();
-
-        let mut clips = Vec::new();
-        let mut sources = Vec::new();
-        let mut voices: Vec<(f64, String)> = Vec::new();
-        let mut cursor_sec: f64 = 0.0;
-        for sid in shot_ids {
-            let shot = load_shot(db.conn(), &sid)?;
-            if shot.lifecycle_state == ShotLifecycleState::Stale {
-                return Err(format!(
-                    "导出被门禁拦截：镜头 #{}（{}）处于已过期（stale）状态，请先增量重算后再定版导出。",
-                    shot.episode_shot_order,
-                    shot.stale_reason.as_deref().unwrap_or("上游资产已变更")
-                ));
-            }
-            // 优先取 active_take_id 的视频，其次取该镜最新视频，其次（若允许）取首帧图
-            let mut chosen_path: Option<(String, &str, f64)> = None;
-            if let Some(active_tid) = shot.active_take_id.as_deref() {
-                if let Ok(tk) = load_take(db.conn(), active_tid) {
-                    if let Some(vp) = tk
-                        .video_cas_sha256
-                        .as_deref()
-                        .and_then(|h| resolve_cas_path(root, h))
-                    {
-                        let dur = tk
-                            .observation
-                            .as_ref()
-                            .and_then(|o| o.duration_sec)
-                            .unwrap_or(shot.duration_sec)
-                            .clamp(1.0, 15.0);
-                        chosen_path = Some((vp, "committed_video", dur));
-                    } else if allow_keyframe_fallback {
-                        if let Some(kp) = tk
-                            .keyframe_cas_sha256
-                            .as_deref()
-                            .and_then(|h| resolve_cas_path(root, h))
-                        {
-                            chosen_path = Some((
-                                kp,
-                                "committed_keyframe",
-                                shot.duration_sec.clamp(1.0, 15.0),
-                            ));
-                        }
-                    }
-                }
-            }
-            if chosen_path.is_none() {
-                let latest_vid: Option<(String, Option<String>)> = db
-                    .conn()
-                    .query_row(
-                        "SELECT video_cas_sha256, observation_json FROM takes
-                         WHERE shot_id = ?1 AND video_cas_sha256 IS NOT NULL
-                         ORDER BY created_at DESC LIMIT 1",
-                        params![&sid],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()
-                    .unwrap_or(None);
-                if let Some((vsha, obs_raw)) = latest_vid {
-                    if let Some(vp) = resolve_cas_path(root, &vsha) {
-                        let dur = obs_raw
-                            .as_deref()
-                            .and_then(|s| serde_json::from_str::<MediaObservation>(s).ok())
-                            .and_then(|o| o.duration_sec)
-                            .unwrap_or(shot.duration_sec)
-                            .clamp(1.0, 15.0);
-                        chosen_path = Some((vp, "candidate_video", dur));
-                    }
-                }
-            }
-            if chosen_path.is_none() && allow_keyframe_fallback {
-                let latest_kf: Option<String> = db
-                    .conn()
-                    .query_row(
-                        "SELECT keyframe_cas_sha256 FROM takes
-                         WHERE shot_id = ?1 AND keyframe_cas_sha256 IS NOT NULL
-                         ORDER BY created_at DESC LIMIT 1",
-                        params![&sid],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .unwrap_or(None);
-                if let Some(ksha) = latest_kf {
-                    if let Some(kp) = resolve_cas_path(root, &ksha) {
-                        chosen_path =
-                            Some((kp, "keyframe_fallback", shot.duration_sec.clamp(1.0, 15.0)));
-                    }
-                }
-            }
-
-            if let Some((path, kind, dur)) = chosen_path {
-                if include_voice_audio {
-                    let audio_sha: Option<String> = db
-                        .conn()
-                        .query_row(
-                            "SELECT audio_cas_sha256 FROM takes
-                             WHERE shot_id = ?1 AND audio_cas_sha256 IS NOT NULL
-                             ORDER BY created_at DESC LIMIT 1",
-                            params![&sid],
-                            |r| r.get(0),
-                        )
-                        .optional()
-                        .unwrap_or(None);
-                    if let Some(ap) = audio_sha.as_deref().and_then(|h| resolve_cas_path(root, h)) {
-                        let start_off = shot
-                            .film_dsl
-                            .audio
-                            .dialogue
-                            .first()
-                            .map(|d| d.start_offset_sec.clamp(0.15, (dur - 0.5).max(0.15)))
-                            .unwrap_or(0.25);
-                        voices.push((cursor_sec + start_off, ap));
-                    }
-                }
-                let caption = if burn_subtitles {
-                    shot.film_dsl
-                        .audio
-                        .dialogue
-                        .first()
-                        .map(|d| d.text.clone())
-                        .filter(|s| !s.trim().is_empty())
-                } else {
-                    None
-                };
-                // 真实视频保留自身运动；若为首帧补位（预览版），自动按镜头运镜意图映射 FFmpeg Ken Burns 缓动，告别静止死图
-                let is_still_fallback = matches!(kind, "committed_keyframe" | "keyframe_fallback");
-                let clip_motion = if is_still_fallback {
-                    let m = shot.film_dsl.camera.motion.to_ascii_lowercase();
-                    if m.contains("pull") || m.contains("out") {
-                        "out"
-                    } else if m.contains("left") {
-                        "left"
-                    } else if m.contains("track") || m.contains("pan") || m.contains("right") {
-                        "right"
-                    } else if m.contains("push") || m.contains("in") || m.contains("tilt") {
-                        "in"
-                    } else if shot.episode_shot_order % 2 == 0 {
-                        "out"
-                    } else {
-                        "in"
-                    }
-                } else {
-                    "none"
-                };
-                clips.push(crate::video_tools::VideoClip {
-                    path: path.clone(),
-                    duration: dur,
-                    motion: clip_motion.to_owned(),
-                    caption,
-                });
-                sources.push(json!({
-                    "shotId": sid,
-                    "order": shot.episode_shot_order,
-                    "sourceKind": kind,
-                    "clipMotion": clip_motion,
-                    "path": path,
-                    "durationSec": dur,
-                    "timelineOffsetSec": cursor_sec,
-                }));
-                cursor_sec += dur;
-            }
-        }
-        (ratio, clips, sources, voices)
-    };
+    let (ratio, clips, clip_sources, voice_tracks) = collect_episode_export_plan(
+        root,
+        story_id,
+        allow_keyframe_fallback,
+        burn_subtitles,
+        include_voice_audio,
+    )?;
 
     if clips.is_empty() {
         return Err(if allow_keyframe_fallback {
@@ -4256,31 +4299,19 @@ pub fn export_episode(
     }
 
     // 记录 episode.exported.v1 领域事件
-    {
-        let _guard = lock_db();
-        let db = open_db(root)?;
-        let now = now_ms();
-        let eid = new_prefixed_id("evt");
-        let payload = json!({
-            "path": result.path,
-            "width": result.width,
-            "height": result.height,
-            "durationSec": result.duration,
-            "shotCount": clip_sources.len(),
-            "allowKeyframeFallback": allow_keyframe_fallback,
-            "hasAudio": has_audio,
-            "voiceTrackCount": voice_tracks.len(),
-            "bgmMood": clean_bgm.unwrap_or("none"),
-            "clips": clip_sources,
-        });
-        db.conn()
-            .execute(
-                "INSERT INTO domain_events (event_id, story_id, event_type, aggregate_kind, aggregate_id, idempotency_key, payload_json, occurred_at)
-                 VALUES (?1, ?2, 'episode.exported.v1', 'story', ?2, ?3, ?4, ?5)",
-                params![eid, story_id, format!("export:{story_id}:{now}"), payload.to_string(), now],
-            )
-            .map_err(|e| e.to_string())?;
-    }
+    let payload = json!({
+        "path": result.path,
+        "width": result.width,
+        "height": result.height,
+        "durationSec": result.duration,
+        "shotCount": clip_sources.len(),
+        "allowKeyframeFallback": allow_keyframe_fallback,
+        "hasAudio": has_audio,
+        "voiceTrackCount": voice_tracks.len(),
+        "bgmMood": clean_bgm.unwrap_or("none"),
+        "clips": clip_sources,
+    });
+    record_episode_exported_event(root, story_id, &payload)?;
 
     let mut detail = story_detail(root, story_id)?;
     detail["exportResult"] = json!({
