@@ -521,9 +521,8 @@ pub fn provider_by_id_with_key(root: &Path, id: &str) -> Option<VideoServiceReco
     })
 }
 
-/// 按服务商主机名（如 `volces.com` / `siliconflow.cn`）查找已配置密钥的服务：
-/// 优先选用 `kind == "video"` 的专属条目；若用户仅配置了同主机的 image/speech/chat 密钥，
-/// 则安全复用同一账号密钥并套用默认视频模型 ID，避免重复录入密钥。
+/// 按服务商主机名（如 `volces.com` / `siliconflow.cn`）查找已配置密钥的专属视频服务（严格匹配 `kind == "video"`）：
+/// 避免把同主机的对话 VLM（如硅基流动 Qwen3-VL）或生图服务（如火山方舟 Seedream）密钥误借去探测视频模型。
 pub fn provider_by_host_with_key(
     root: &Path,
     host_substr: &str,
@@ -536,36 +535,21 @@ pub fn provider_by_host_with_key(
     let store = load_store(root);
     let matches_host = |p: &&ModelProvider| p.base_url.to_ascii_lowercase().contains(&needle);
 
-    if let Some((chosen, key)) = store
-        .providers
-        .iter()
-        .filter(|p| p.kind == "video" && matches_host(p))
-        .find_map(|p| yz_kernel::load_secret(&key_target(&p.id)).map(|k| (p, k)))
-    {
-        return Some(VideoServiceRecord {
-            id: chosen.id.clone(),
-            label: chosen.name.clone(),
-            base_url: chosen.base_url.clone(),
-            model: if chosen.model.trim().is_empty() {
-                default_video_model.to_owned()
-            } else {
-                chosen.model.clone()
-            },
-            key,
-        });
-    }
-
     let (chosen, key) = store
         .providers
         .iter()
-        .filter(matches_host)
+        .filter(|p| p.kind == "video" && matches_host(p))
         .find_map(|p| yz_kernel::load_secret(&key_target(&p.id)).map(|k| (p, k)))?;
 
     Some(VideoServiceRecord {
         id: chosen.id.clone(),
         label: chosen.name.clone(),
         base_url: chosen.base_url.clone(),
-        model: default_video_model.to_owned(),
+        model: if chosen.model.trim().is_empty() {
+            default_video_model.to_owned()
+        } else {
+            chosen.model.clone()
+        },
         key,
     })
 }
@@ -1122,6 +1106,8 @@ mod tests {
         assert!(!is_vision_model_id("deepseek-flash"));
         assert!(is_vision_model_id("Qwen/Qwen3-VL-8B-Instruct"));
         assert!(is_vision_model_id("glm-4v-flash"));
+        // 严格隔离 kind：chat / image 服务不能被误判为可用视频服务
+        assert!(provider_by_host_with_key(&root, "siliconflow", "Wan-AI/Wan2.2-I2V-A14B").is_none());
 
         let _ = delete(&root, &text_id);
         let _ = delete(&root, &sf_id);

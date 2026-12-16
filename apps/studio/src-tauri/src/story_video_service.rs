@@ -188,14 +188,14 @@ fn collect_provider_runtime_status(root: &Path) -> Value {
                 "label": "火山方舟 Seedance",
                 "configured": seedance.is_some(),
                 "model": seedance.as_ref().map(|s| s.model.clone()).unwrap_or_else(|| DEFAULT_VOLCENGINE_SEEDANCE_MODEL.to_owned()),
-                "note": if seedance.is_some() { "可复用火山方舟密钥（需在方舟控制台开通对应 Seedance 端点）" } else { "需在系统设置 → 模型中心配置火山方舟密钥" },
+                "note": if seedance.is_some() { "已配置火山方舟 Seedance 视频服务" } else { "需在系统设置 → 模型中心配置火山方舟视频服务" },
             },
             {
                 "id": PROTOCOL_SILICONFLOW_WAN,
                 "label": "硅基流动 Wan2.2-14B",
                 "configured": siliconflow.is_some(),
                 "model": siliconflow.as_ref().map(|s| s.model.clone()).unwrap_or_else(|| DEFAULT_SILICONFLOW_WAN_I2V_MODEL.to_owned()),
-                "note": if siliconflow.is_some() { "可复用硅基流动密钥（需账号开通 Wan2.2 视频模型权限）" } else { "需在系统设置 → 模型中心配置硅基流动密钥" },
+                "note": if siliconflow.is_some() { "已配置硅基流动 Wan2.2 视频服务" } else { "需在系统设置 → 模型中心配置硅基流动视频服务" },
             },
             {
                 "id": PROTOCOL_MUSE_VIDEO,
