@@ -9,16 +9,16 @@
 //! 4. 安全与人机接力：检测登录/验证码或高危发布/提交/支付操作时强制暂停，交由用户在可见页面亲自确认或接管。
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{
-    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
-    window::WindowBuilder,
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewUrl,
     WindowEvent,
+    webview::{DownloadEvent, NewWindowResponse, PageLoadEvent, WebviewBuilder},
+    window::WindowBuilder,
 };
 
 const POPOUT_WINDOW_LABEL: &str = "browser-popout";
@@ -100,10 +100,10 @@ fn calamine_cell_to_string(cell: &calamine::Data) -> String {
 
 /// 解析 `.xls`（BIFF8/OLE2）与 `.xlsx/.xlsm/.ods` 字节流为二维字符串表（0 外部脚本依赖）。
 pub fn parse_excel_bytes_to_rows(bytes: &[u8]) -> Result<Vec<Vec<String>>, String> {
-    use calamine::{open_workbook_auto_from_rs, Reader};
+    use calamine::{Reader, open_workbook_auto_from_rs};
     let cursor = std::io::Cursor::new(bytes);
-    let mut wb = open_workbook_auto_from_rs(cursor)
-        .map_err(|e| format!("解析 Excel 报表失败：{e}"))?;
+    let mut wb =
+        open_workbook_auto_from_rs(cursor).map_err(|e| format!("解析 Excel 报表失败：{e}"))?;
     let names = wb.sheet_names();
     for name in names {
         if let Ok(range) = wb.worksheet_range(&name) {
@@ -287,7 +287,8 @@ pub fn normalize_browser_url(raw: &str) -> Result<Url, String> {
             urlencoding_basic(trimmed)
         )
     };
-    let parsed = Url::parse(&with_scheme).map_err(|e| format!("网址格式不正确（{with_scheme}）：{e}"))?;
+    let parsed =
+        Url::parse(&with_scheme).map_err(|e| format!("网址格式不正确（{with_scheme}）：{e}"))?;
     match parsed.scheme() {
         "http" | "https" => Ok(parsed),
         other => Err(format!("不支持的网址协议：{other}")),
@@ -361,21 +362,51 @@ pub fn classify_action_risk_with_enter(
         format!("{target_label} {text}").to_ascii_lowercase()
     };
     let high_keywords_zh = [
-        "发布", "发表", "群发", "立即发布", "确认发布", "提交发布", "正式发布",
-        "确认提交", "提交审核", "提交订单",
-        "投稿", "立即投稿", "发布笔记", "发布作品", "发布视频", "发布文章",
-        "删除", "永久删除", "清空", "注销", "解绑",
-        "支付", "立即支付", "付款", "结算", "下单", "充值", "提现",
+        "发布",
+        "发表",
+        "群发",
+        "立即发布",
+        "确认发布",
+        "提交发布",
+        "正式发布",
+        "确认提交",
+        "提交审核",
+        "提交订单",
+        "投稿",
+        "立即投稿",
+        "发布笔记",
+        "发布作品",
+        "发布视频",
+        "发布文章",
+        "删除",
+        "永久删除",
+        "清空",
+        "注销",
+        "解绑",
+        "支付",
+        "立即支付",
+        "付款",
+        "结算",
+        "下单",
+        "充值",
+        "提现",
     ];
     let high_keywords_en = [
-        "publish", "post now", "submit order", "pay now", "checkout", "delete permanently",
+        "publish",
+        "post now",
+        "submit order",
+        "pay now",
+        "checkout",
+        "delete permanently",
     ];
     for kw in high_keywords_zh {
         if combined.contains(kw) {
             return BrowserActionRisk {
                 requires_approval: true,
                 risk_level: "high".to_owned(),
-                reason: format!("命中高危/外发动作关键词「{kw}」，需由你在确认卡点击批准后才执行。"),
+                reason: format!(
+                    "命中高危/外发动作关键词「{kw}」，需由你在确认卡点击批准后才执行。"
+                ),
             };
         }
     }
@@ -444,7 +475,11 @@ pub fn parse_cdp_key_combo(keys: &[String]) -> Result<CdpKeySpec, String> {
             if ch.is_ascii_alphabetic() {
                 let up = ch.to_ascii_uppercase();
                 (
-                    if modifiers & 8 != 0 { up.to_string() } else { ch.to_ascii_lowercase().to_string() },
+                    if modifiers & 8 != 0 {
+                        up.to_string()
+                    } else {
+                        ch.to_ascii_lowercase().to_string()
+                    },
                     format!("Key{up}"),
                     up as u32,
                 )
@@ -549,9 +584,11 @@ async fn cdp_call_async(
     params: Value,
     timeout_ms: u64,
 ) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || cdp_call_blocking(&webview, method, params, timeout_ms))
-        .await
-        .map_err(|e| format!("CDP 后台任务中断：{e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        cdp_call_blocking(&webview, method, params, timeout_ms)
+    })
+    .await
+    .map_err(|e| format!("CDP 后台任务中断：{e}"))?
 }
 
 /// 抽取页面可交互元素并打上 `data-yc-ref="eN"` 索引，同时检测登录弹窗与人机验证。
@@ -1013,7 +1050,11 @@ fn apply_tab_visibility(app: &AppHandle, manager: &BrowserManager) {
     };
     let popout_size = if detached {
         app.get_window(POPOUT_WINDOW_LABEL)
-            .and_then(|w| w.inner_size().ok().map(|s| (s, w.scale_factor().unwrap_or(1.0))))
+            .and_then(|w| {
+                w.inner_size()
+                    .ok()
+                    .map(|s| (s, w.scale_factor().unwrap_or(1.0)))
+            })
             .map(|(s, sf)| BrowserBounds {
                 x: 0.0,
                 y: 0.0,
@@ -1038,7 +1079,8 @@ fn apply_tab_visibility(app: &AppHandle, manager: &BrowserManager) {
             } else if !detached && visible && is_active {
                 let _ = wv.set_bounds(Rect {
                     position: LogicalPosition::new(bounds.x, bounds.y).into(),
-                    size: LogicalSize::new(bounds.width.max(120.0), bounds.height.max(120.0)).into(),
+                    size: LogicalSize::new(bounds.width.max(120.0), bounds.height.max(120.0))
+                        .into(),
                 });
                 let _ = wv.show();
                 #[cfg(target_os = "windows")]
@@ -1057,7 +1099,9 @@ fn apply_tab_visibility(app: &AppHandle, manager: &BrowserManager) {
 // ── Tauri Async Commands（防 Windows WebView2 死锁） ────────────────────────
 
 #[tauri::command]
-pub async fn browser_state(manager: tauri::State<'_, BrowserManager>) -> Result<BrowserStateSnapshot, String> {
+pub async fn browser_state(
+    manager: tauri::State<'_, BrowserManager>,
+) -> Result<BrowserStateSnapshot, String> {
     Ok(manager.snapshot())
 }
 
@@ -1098,7 +1142,13 @@ pub async fn browser_open_tab(
         g.tabs.push(info);
         g.tab_order_map.insert(id.clone(), idx);
         g.active_tab_id = Some(id.clone());
-        (id, label, g.profile_dir.clone(), g.bounds.clone(), g.detached)
+        (
+            id,
+            label,
+            g.profile_dir.clone(),
+            g.bounds.clone(),
+            g.detached,
+        )
     };
 
     let host_window = if is_detached {
@@ -1258,7 +1308,12 @@ pub async fn browser_open_tab(
         let sf = host_window.scale_factor().unwrap_or(1.0);
         let sz = host_window
             .inner_size()
-            .map(|s| LogicalSize::new((s.width as f64 / sf).max(320.0), (s.height as f64 / sf).max(240.0)))
+            .map(|s| {
+                LogicalSize::new(
+                    (s.width as f64 / sf).max(320.0),
+                    (s.height as f64 / sf).max(240.0),
+                )
+            })
             .unwrap_or_else(|_| LogicalSize::new(1180.0, 800.0));
         (LogicalPosition::new(0.0, 0.0), sz)
     } else {
@@ -1329,7 +1384,14 @@ pub async fn browser_navigate(
     // 若还没有任何标签页，直接新建一个
     let has_tabs = !manager.inner.lock().unwrap().tabs.is_empty();
     if !has_tabs {
-        return browser_open_tab(app, manager, Some(target_url.as_str().to_owned()), None, Some(true)).await;
+        return browser_open_tab(
+            app,
+            manager,
+            Some(target_url.as_str().to_owned()),
+            None,
+            Some(true),
+        )
+        .await;
     }
     let (tid, label) = manager.active_label(tab_id.as_deref())?;
     let wv = app
@@ -1667,7 +1729,9 @@ fn quad_bounds(quad: &[f64]) -> Option<(f64, f64, f64, f64)> {
 
 async fn enrich_elements_with_ax_tree(wv: Webview, elements: &mut Vec<BrowserElementRef>) -> usize {
     let _ = cdp_call_async(wv.clone(), "Accessibility.enable", json!({}), 1000).await;
-    let Ok(ax_resp) = cdp_call_async(wv.clone(), "Accessibility.getFullAXTree", json!({}), 1800).await else {
+    let Ok(ax_resp) =
+        cdp_call_async(wv.clone(), "Accessibility.getFullAXTree", json!({}), 1800).await
+    else {
         return 0;
     };
     let ax_nodes = extract_ax_interactive_nodes(&ax_resp);
@@ -1682,10 +1746,7 @@ async fn enrich_elements_with_ax_tree(wv: Webview, elements: &mut Vec<BrowserEle
             continue;
         }
         let low = el.label.to_ascii_lowercase();
-        if let Some(matched) = ax_nodes
-            .iter()
-            .find(|n| n.name.to_ascii_lowercase() == low)
-        {
+        if let Some(matched) = ax_nodes.iter().find(|n| n.name.to_ascii_lowercase() == low) {
             el.role = matched.role.clone();
             touched += 1;
         }
@@ -1727,7 +1788,7 @@ async fn enrich_elements_with_ax_tree(wv: Webview, elements: &mut Vec<BrowserEle
         let Some((cx, cy, width, height)) = quad_bounds(&quad) else {
             continue;
         };
-        if cx < 0.0 || cy < 0.0 || cy > 2000.0 {
+        if cx < 0.0 || !(0.0..=2000.0).contains(&cy) {
             continue;
         }
         let Ok(resolved) = cdp_call_async(
@@ -1740,7 +1801,10 @@ async fn enrich_elements_with_ax_tree(wv: Webview, elements: &mut Vec<BrowserEle
         else {
             continue;
         };
-        let Some(object_id) = resolved.pointer("/object/objectId").and_then(|v| v.as_str()) else {
+        let Some(object_id) = resolved
+            .pointer("/object/objectId")
+            .and_then(|v| v.as_str())
+        else {
             continue;
         };
         let ref_id = format!("e{next_seq}");
@@ -1810,8 +1874,16 @@ pub async fn browser_snapshot(
     )
     .await?;
     let val = eval_result_value(&resp)?;
-    let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_owned();
-    let title = val.get("title").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+    let url = val
+        .get("url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
+    let title = val
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
     let text_summary = val
         .get("textSummary")
         .and_then(|v| v.as_str())
@@ -2044,7 +2116,11 @@ pub async fn browser_type(
     )
     .await?;
     let pre_info = eval_result_value(&pre)?;
-    if !pre_info.get("found").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if !pre_info
+        .get("found")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         return Err(format!("输入框 {ref_id} 已不在当前页面，请重新快照。"));
     }
     if should_clear {
@@ -2293,7 +2369,9 @@ pub async fn browser_upload_files(
         .get_webview(&label)
         .ok_or_else(|| format!("内置浏览器视图 {label} 不存在"))?;
 
-    let (css, accepts_multiple) = if let Some(ref s) = selector.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let (css, accepts_multiple) = if let Some(ref s) =
+        selector.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    {
         ((*s).to_owned(), true)
     } else {
         // 即使 LLM 误传了「上传图片」按钮的 refId，也要校验其是否为真实 <input type="file">；
@@ -2369,8 +2447,14 @@ pub async fn browser_upload_files(
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
         let parsed: Value = serde_json::from_str(&raw_pick).unwrap_or_else(|_| json!({}));
-        let picked = parsed.get("picked").and_then(|v| v.as_bool()).unwrap_or(false);
-        let multiple = parsed.get("multiple").and_then(|v| v.as_bool()).unwrap_or(true);
+        let picked = parsed
+            .get("picked")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let multiple = parsed
+            .get("multiple")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
         if picked {
             ("[data-yc-upload-target=\"1\"]".to_owned(), multiple)
         } else {
@@ -2392,7 +2476,8 @@ pub async fn browser_upload_files(
             for node in nodes {
                 if let Some(attrs) = node.get("attributes").and_then(|v| v.as_array()) {
                     let matched = attrs.chunks_exact(2).any(|pair| {
-                        pair[0].as_str() == Some("data-yc-upload-target") && pair[1].as_str() == Some("1")
+                        pair[0].as_str() == Some("data-yc-upload-target")
+                            && pair[1].as_str() == Some("1")
                     });
                     if matched {
                         node_id = node.get("nodeId").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -2504,8 +2589,16 @@ pub async fn browser_read_downloaded_file(
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .or_else(|| g.last_download.as_ref().filter(|d| d.success).map(|d| PathBuf::from(&d.path)))
-            .ok_or_else(|| "内置浏览器暂未记录到已完成的下载文件，请先点击页面中的「导出数据 / 导出表格」。".to_owned())?;
+            .or_else(|| {
+                g.last_download
+                    .as_ref()
+                    .filter(|d| d.success)
+                    .map(|d| PathBuf::from(&d.path))
+            })
+            .ok_or_else(|| {
+                "内置浏览器暂未记录到已完成的下载文件，请先点击页面中的「导出数据 / 导出表格」。"
+                    .to_owned()
+            })?;
         (g.downloads_dir.clone(), requested)
     };
 
@@ -2518,7 +2611,8 @@ pub async fn browser_read_downloaded_file(
     if !canon_file.starts_with(&canon_dir) {
         return Err("安全策略仅允许读取内置浏览器下载目录中的导出文件".to_owned());
     }
-    let meta = std::fs::metadata(&canon_file).map_err(|e| format!("读取下载文件元数据失败：{e}"))?;
+    let meta =
+        std::fs::metadata(&canon_file).map_err(|e| format!("读取下载文件元数据失败：{e}"))?;
     if meta.len() > 20 * 1024 * 1024 {
         return Err("下载文件超过 20MB 上限".to_owned());
     }
@@ -2594,7 +2688,9 @@ pub(crate) fn classify_media_kind(name_or_url: &str) -> &'static str {
 
 fn guess_media_ext(url: &str, content_type: &str) -> &'static str {
     let clean_url = url.split('?').next().unwrap_or(url).to_ascii_lowercase();
-    for ext in ["mp4", "webm", "mov", "mkv", "mp3", "wav", "ogg", "m4a", "aac", "png", "jpg", "webp"] {
+    for ext in [
+        "mp4", "webm", "mov", "mkv", "mp3", "wav", "ogg", "m4a", "aac", "png", "jpg", "webp",
+    ] {
         if clean_url.ends_with(&format!(".{ext}")) {
             return ext;
         }
@@ -2628,7 +2724,10 @@ fn sanitize_dl_stem(raw: &str) -> String {
         .trim()
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') || ('\u{4E00}'..='\u{9FFF}').contains(&c) {
+            if c.is_ascii_alphanumeric()
+                || matches!(c, '-' | '_' | '.')
+                || ('\u{4E00}'..='\u{9FFF}').contains(&c)
+            {
                 c
             } else {
                 '_'
@@ -2652,52 +2751,54 @@ pub async fn browser_list_downloads(
         let g = manager.inner.lock().unwrap();
         g.downloads_dir.clone()
     };
-    let entries = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<BrowserDownloadEntry>, String> {
-        if !dl_dir.is_dir() {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        let Ok(rd) = std::fs::read_dir(&dl_dir) else {
-            return Ok(Vec::new());
-        };
-        for item in rd.flatten() {
-            let p = item.path();
-            if !p.is_file() {
-                continue;
+    let entries = tauri::async_runtime::spawn_blocking(
+        move || -> Result<Vec<BrowserDownloadEntry>, String> {
+            if !dl_dir.is_dir() {
+                return Ok(Vec::new());
             }
-            let file_name = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_owned();
-            let kind = classify_media_kind(&file_name);
-            if kind == "other" {
-                continue;
-            }
-            let Ok(meta) = item.metadata() else {
-                continue;
+            let mut out = Vec::new();
+            let Ok(rd) = std::fs::read_dir(&dl_dir) else {
+                return Ok(Vec::new());
             };
-            if meta.len() < 512 {
-                continue;
+            for item in rd.flatten() {
+                let p = item.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let file_name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_owned();
+                let kind = classify_media_kind(&file_name);
+                if kind == "other" {
+                    continue;
+                }
+                let Ok(meta) = item.metadata() else {
+                    continue;
+                };
+                if meta.len() < 512 {
+                    continue;
+                }
+                let modified_ms = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                out.push(BrowserDownloadEntry {
+                    path: p.to_string_lossy().into_owned(),
+                    file_name,
+                    kind: kind.to_owned(),
+                    size_bytes: meta.len(),
+                    modified_ms,
+                });
             }
-            let modified_ms = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-            out.push(BrowserDownloadEntry {
-                path: p.to_string_lossy().into_owned(),
-                file_name,
-                kind: kind.to_owned(),
-                size_bytes: meta.len(),
-                modified_ms,
-            });
-        }
-        out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
-        out.truncate(40);
-        Ok(out)
-    })
+            out.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+            out.truncate(40);
+            Ok(out)
+        },
+    )
     .await
     .map_err(|e| format!("读取浏览器下载列表线程失败：{e}"))??;
 
@@ -2728,94 +2829,111 @@ pub async fn browser_fetch_media_to_downloads(
         g.downloads_dir.clone()
     };
 
-    let entry = tauri::async_runtime::spawn_blocking(move || -> Result<BrowserDownloadEntry, String> {
-        use sha2::{Digest, Sha256};
-        use std::io::Read as _;
+    let entry =
+        tauri::async_runtime::spawn_blocking(move || -> Result<BrowserDownloadEntry, String> {
+            use sha2::{Digest, Sha256};
+            use std::io::Read as _;
 
-        std::fs::create_dir_all(&dl_dir).map_err(|e| format!("创建浏览器下载目录失败：{e}"))?;
-        let mut hasher = Sha256::new();
-        hasher.update(clean_url.as_bytes());
-        let hash = format!("{:x}", hasher.finalize());
-        let short_hash = &hash[..10];
-        let stem = sanitize_dl_stem(title.as_deref().unwrap_or("web-media"));
+            std::fs::create_dir_all(&dl_dir).map_err(|e| format!("创建浏览器下载目录失败：{e}"))?;
+            let mut hasher = Sha256::new();
+            hasher.update(clean_url.as_bytes());
+            let hash = format!("{:x}", hasher.finalize());
+            let short_hash = &hash[..10];
+            let stem = sanitize_dl_stem(title.as_deref().unwrap_or("web-media"));
 
-        // 复用已缓存的同名同 URL 媒体，避免重复拉取
-        if let Ok(rd) = std::fs::read_dir(&dl_dir) {
-            let prefix = format!("grab-{short_hash}-");
-            for item in rd.flatten() {
-                let p = item.path();
-                if p.is_file() {
-                    if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                        if name.starts_with(&prefix) {
-                            if let Ok(meta) = item.metadata() {
-                                if meta.len() >= 1024 {
-                                    let modified_ms = meta
-                                        .modified()
-                                        .ok()
-                                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                                        .map(|d| d.as_millis() as u64)
-                                        .unwrap_or(0);
-                                    return Ok(BrowserDownloadEntry {
-                                        path: p.to_string_lossy().into_owned(),
-                                        file_name: name.to_owned(),
-                                        kind: classify_media_kind(name).to_owned(),
-                                        size_bytes: meta.len(),
-                                        modified_ms,
-                                    });
+            // 复用已缓存的同名同 URL 媒体，避免重复拉取
+            if let Ok(rd) = std::fs::read_dir(&dl_dir) {
+                let prefix = format!("grab-{short_hash}-");
+                for item in rd.flatten() {
+                    let p = item.path();
+                    if p.is_file() {
+                        if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                            if name.starts_with(&prefix) {
+                                if let Ok(meta) = item.metadata() {
+                                    if meta.len() >= 1024 {
+                                        let modified_ms = meta
+                                            .modified()
+                                            .ok()
+                                            .and_then(|t| {
+                                                t.duration_since(std::time::UNIX_EPOCH).ok()
+                                            })
+                                            .map(|d| d.as_millis() as u64)
+                                            .unwrap_or(0);
+                                        return Ok(BrowserDownloadEntry {
+                                            path: p.to_string_lossy().into_owned(),
+                                            file_name: name.to_owned(),
+                                            kind: classify_media_kind(name).to_owned(),
+                                            size_bytes: meta.len(),
+                                            modified_ms,
+                                        });
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        let mut req = ureq::get(&clean_url)
-            .set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) YunCaiStudio/0.1")
-            .timeout(std::time::Duration::from_secs(45));
-        if let Some(ref_url) = referer.as_deref().map(str::trim).filter(|s| s.starts_with("http")) {
-            req = req.set("Referer", ref_url);
-        }
-        let resp = req.call().map_err(|e| format!("拉取网页媒体失败：{e}"))?;
-        let ctype = resp.header("Content-Type").unwrap_or("").to_owned();
-        let ext = guess_media_ext(&clean_url, &ctype);
+            let mut req = ureq::get(&clean_url)
+                .set(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) YunCaiStudio/0.1",
+                )
+                .timeout(std::time::Duration::from_secs(45));
+            if let Some(ref_url) = referer
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| s.starts_with("http"))
+            {
+                req = req.set("Referer", ref_url);
+            }
+            let resp = req.call().map_err(|e| format!("拉取网页媒体失败：{e}"))?;
+            let ctype = resp.header("Content-Type").unwrap_or("").to_owned();
+            let ext = guess_media_ext(&clean_url, &ctype);
 
-        const MAX_MEDIA_BYTES: usize = 48 * 1024 * 1024;
-        let mut buf = Vec::new();
-        let mut reader = resp.into_reader().take((MAX_MEDIA_BYTES + 1) as u64);
-        reader
-            .read_to_end(&mut buf)
-            .map_err(|e| format!("读取媒体字节流失败：{e}"))?;
-        if buf.len() > MAX_MEDIA_BYTES {
-            return Err("该媒体文件超过 48MB 上限，建议在网页中直接点击下载后从「已下载」区导入".to_owned());
-        }
-        if buf.len() < 1024 {
-            return Err("抓到的媒体内容过小或为受保护页面，请在页面点原下载按钮后再导入".to_owned());
-        }
+            const MAX_MEDIA_BYTES: usize = 48 * 1024 * 1024;
+            let mut buf = Vec::new();
+            let mut reader = resp.into_reader().take((MAX_MEDIA_BYTES + 1) as u64);
+            reader
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("读取媒体字节流失败：{e}"))?;
+            if buf.len() > MAX_MEDIA_BYTES {
+                return Err(
+                    "该媒体文件超过 48MB 上限，建议在网页中直接点击下载后从「已下载」区导入"
+                        .to_owned(),
+                );
+            }
+            if buf.len() < 1024 {
+                return Err(
+                    "抓到的媒体内容过小或为受保护页面，请在页面点原下载按钮后再导入".to_owned(),
+                );
+            }
 
-        let file_name = format!("grab-{short_hash}-{stem}.{ext}");
-        let out_path = dl_dir.join(&file_name);
-        std::fs::write(&out_path, &buf).map_err(|e| format!("保存抓获媒体失败：{e}"))?;
-        let modified_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
+            let file_name = format!("grab-{short_hash}-{stem}.{ext}");
+            let out_path = dl_dir.join(&file_name);
+            std::fs::write(&out_path, &buf).map_err(|e| format!("保存抓获媒体失败：{e}"))?;
+            let modified_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
 
-        Ok(BrowserDownloadEntry {
-            path: out_path.to_string_lossy().into_owned(),
-            file_name: file_name.clone(),
-            kind: classify_media_kind(&file_name).to_owned(),
-            size_bytes: buf.len() as u64,
-            modified_ms,
+            Ok(BrowserDownloadEntry {
+                path: out_path.to_string_lossy().into_owned(),
+                file_name: file_name.clone(),
+                kind: classify_media_kind(&file_name).to_owned(),
+                size_bytes: buf.len() as u64,
+                modified_ms,
+            })
         })
-    })
-    .await
-    .map_err(|e| format!("网页媒体抓取线程失败：{e}"))??;
+        .await
+        .map_err(|e| format!("网页媒体抓取线程失败：{e}"))??;
 
     #[cfg(feature = "protocol-asset")]
     {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&entry.path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&entry.path));
     }
     Ok(entry)
 }
@@ -2823,7 +2941,10 @@ pub async fn browser_fetch_media_to_downloads(
 #[tauri::command]
 pub async fn browser_parse_excel_base64(bytes_base64: String) -> Result<Vec<Vec<String>>, String> {
     use base64::Engine as _;
-    let clean: String = bytes_base64.chars().filter(|c| !c.is_whitespace()).collect();
+    let clean: String = bytes_base64
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(clean)
         .map_err(|e| format!("Excel 文件编码解析失败：{e}"))?;
@@ -2837,14 +2958,18 @@ mod tests {
     #[test]
     fn normalizes_urls_and_blocks_dangerous_schemes() {
         assert_eq!(
-            normalize_browser_url("creator.xiaohongshu.com").unwrap().as_str(),
+            normalize_browser_url("creator.xiaohongshu.com")
+                .unwrap()
+                .as_str(),
             "https://creator.xiaohongshu.com/"
         );
         assert!(normalize_browser_url("https://mp.weixin.qq.com/").is_ok());
-        assert!(normalize_browser_url("云章工作室 教程")
-            .unwrap()
-            .as_str()
-            .starts_with("https://www.bing.com/search?q="));
+        assert!(
+            normalize_browser_url("云章工作室 教程")
+                .unwrap()
+                .as_str()
+                .starts_with("https://www.bing.com/search?q=")
+        );
         assert!(normalize_browser_url("javascript:alert(1)").is_err());
         assert!(normalize_browser_url("file:///C:/Windows/win.ini").is_err());
     }
@@ -2871,7 +2996,9 @@ mod tests {
     #[test]
     fn rejects_sensitive_or_missing_upload_files() {
         assert!(validate_upload_file_paths(&[]).is_err());
-        assert!(validate_upload_file_paths(&["Z:/definitely-missing-file-12345.png".into()]).is_err());
+        assert!(
+            validate_upload_file_paths(&["Z:/definitely-missing-file-12345.png".into()]).is_err()
+        );
     }
 
     #[test]
@@ -2929,24 +3056,36 @@ mod tests {
         assert_eq!(extracted[0].name, "发布笔记");
         assert_eq!(extracted[0].backend_dom_node_id, Some(42));
 
-        let bounds = quad_bounds(&[100.0, 200.0, 220.0, 200.0, 220.0, 240.0, 100.0, 240.0]).unwrap();
+        let bounds =
+            quad_bounds(&[100.0, 200.0, 220.0, 200.0, 220.0, 240.0, 100.0, 240.0]).unwrap();
         assert_eq!(bounds, (160.0, 220.0, 120.0, 40.0));
         assert!(quad_bounds(&[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]).is_none());
 
-        let r_type_enter = classify_action_risk_with_enter("type_at", "确认提交按钮", "普通文本", true);
+        let r_type_enter =
+            classify_action_risk_with_enter("type_at", "确认提交按钮", "普通文本", true);
         assert!(r_type_enter.requires_approval);
-        let r_type_body = classify_action_risk_with_enter("type_at", "标题框", "如何发布爆款笔记", true);
+        let r_type_body =
+            classify_action_risk_with_enter("type_at", "标题框", "如何发布爆款笔记", true);
         assert!(!r_type_body.requires_approval);
     }
 
     #[test]
     fn classifies_media_kinds_and_extensions() {
-        assert_eq!(classify_media_kind("https://cdn.example.com/clip.mp4?token=1"), "video");
+        assert_eq!(
+            classify_media_kind("https://cdn.example.com/clip.mp4?token=1"),
+            "video"
+        );
         assert_eq!(classify_media_kind("song-01.MP3"), "audio");
         assert_eq!(classify_media_kind("poster.webp"), "image");
         assert_eq!(classify_media_kind("report.xlsx"), "other");
-        assert_eq!(guess_media_ext("https://example.com/a?x=1", "audio/mpeg"), "mp3");
-        assert_eq!(guess_media_ext("https://example.com/v.webm", "application/octet-stream"), "webm");
+        assert_eq!(
+            guess_media_ext("https://example.com/a?x=1", "audio/mpeg"),
+            "mp3"
+        );
+        assert_eq!(
+            guess_media_ext("https://example.com/v.webm", "application/octet-stream"),
+            "webm"
+        );
         assert_eq!(sanitize_dl_stem("CLANNAD / 01?"), "CLANNAD___01");
     }
 }

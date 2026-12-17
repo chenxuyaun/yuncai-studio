@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use harness_rs::checks;
 use harness_rs::{
     accept, checkpoint, dsh, fingerprint, gates, jev, policy, prompt, rollback, server, state::Run,
 };
-use harness_rs::checks;
 const EXIT_COMPLETE: i32 = 0;
 const EXIT_BUDGET: i32 = 2;
 const EXIT_BLOCKED: i32 = 3;
@@ -208,7 +208,9 @@ fn parse_args() -> (String, Options) {
 /// 第二个死在 `session "<id>" already exists`。刚刚在 Rust 版又踩了一次——复制 rs-e2e-run
 /// 到 rs-tail-run 之后，第 3 轮直接 blocked。
 fn run_key(run_dir: &Path) -> String {
-    let canonical = run_dir.canonicalize().unwrap_or_else(|_| run_dir.to_path_buf());
+    let canonical = run_dir
+        .canonicalize()
+        .unwrap_or_else(|_| run_dir.to_path_buf());
     let text = canonical.display().to_string().to_lowercase();
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in text.as_bytes() {
@@ -342,11 +344,17 @@ fn cmd_status(o: &Options) -> i32 {
             let budget = run.budget();
             println!(
                 "run        {}",
-                run.state.get("run_id").and_then(|v| v.as_str()).unwrap_or("?")
+                run.state
+                    .get("run_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?")
             );
             println!(
                 "workspace  {}",
-                run.state.get("workspace").and_then(|v| v.as_str()).unwrap_or("?")
+                run.state
+                    .get("workspace")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?")
             );
             println!(
                 "rounds     {}/{}",
@@ -378,11 +386,9 @@ fn cmd_status(o: &Options) -> i32 {
 
 fn cmd_probe(o: &Options) -> i32 {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let dsh_home = o
-        .dsh_home
-        .clone()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("harness-rs-probe-{}", std::process::id())));
+    let dsh_home = o.dsh_home.clone().map(PathBuf::from).unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("harness-rs-probe-{}", std::process::id()))
+    });
     let cfg = match runtime_config(o, &cwd, &dsh_home) {
         Ok(c) => c,
         Err(e) => {
@@ -436,9 +442,9 @@ fn main() {
         "init" => cmd_init(&o),
         "run" => cmd_run(&o),
         "status" => cmd_status(&o),
-    "prompt" => cmd_prompt(&o),
-    "snapshot" => cmd_snapshot(&o),
-    "restore" => cmd_restore(&o),
+        "prompt" => cmd_prompt(&o),
+        "snapshot" => cmd_snapshot(&o),
+        "restore" => cmd_restore(&o),
         "probe" => cmd_probe(&o),
         "serve" => cmd_serve(&o),
         "verify" => cmd_verify(&o),
@@ -523,7 +529,11 @@ fn cmd_restore(o: &Options) -> i32 {
         rec.complete,
         rec.errors.len()
     );
-    if rec.complete { 0 } else { 1 }
+    if rec.complete {
+        0
+    } else {
+        1
+    }
 }
 fn cmd_prompt(o: &Options) -> i32 {
     let Some(dir) = &o.run else {
@@ -538,8 +548,15 @@ fn cmd_prompt(o: &Options) -> i32 {
         }
     };
     let memory = load_memory();
-    let role = if o.role.trim().is_empty() { None } else { Some(o.role.as_str()) };
-    print!("{}", prompt::build_prompt(&run, 1, None, memory.as_deref(), role));
+    let role = if o.role.trim().is_empty() {
+        None
+    } else {
+        Some(o.role.as_str())
+    };
+    print!(
+        "{}",
+        prompt::build_prompt(&run, 1, None, memory.as_deref(), role)
+    );
     0
 }
 fn cmd_run(o: &Options) -> i32 {
@@ -591,11 +608,10 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
 
     // runtime：continued 模式整个 run 共用；fresh 模式每轮换一个全新的 home（下面按轮起）
     let fresh = run.state.get("mode").and_then(|v| v.as_str()) == Some("fresh");
-    let home_root = o
-        .dsh_home
-        .clone()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join(format!("harness-rs-{}", run_key(&run.dir))));
+    let home_root =
+        o.dsh_home.clone().map(PathBuf::from).unwrap_or_else(|| {
+            std::env::temp_dir().join(format!("harness-rs-{}", run_key(&run.dir)))
+        });
     let dsh_home = home_root.join(if fresh { "dsh_home_r1" } else { "dsh_home" });
     // 工具白名单：把不允许的能力从组合里 disabled 掉（硬拦截），生成 per-run patch。
     let allowed_tools: Vec<String> = run
@@ -680,7 +696,10 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
         .unwrap_or_else(|| {
             format!(
                 "{}-{}",
-                run.state.get("run_id").and_then(|v| v.as_str()).unwrap_or("run"),
+                run.state
+                    .get("run_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("run"),
                 &run_key(&run.dir)[..8]
             )
         });
@@ -746,8 +765,12 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
 
         let before = fingerprint::workspace_fingerprint(&workspace);
         let memory = load_memory();
-    let role = if o.role.trim().is_empty() { None } else { Some(o.role.as_str()) };
-    let text = prompt::build_prompt(run, n, previous.as_ref(), memory.as_deref(), role);
+        let role = if o.role.trim().is_empty() {
+            None
+        } else {
+            Some(o.role.as_str())
+        };
+        let text = prompt::build_prompt(run, n, previous.as_ref(), memory.as_deref(), role);
 
         // Jev 快模型门（真花慢模型额度之前问一次；验收跑完后再记一次完成度旁证）。
         // 三条硬规则（见 engine/harness/src/jev.rs）：没 key/出错 = 确定性回退；
@@ -764,7 +787,10 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
             n,
             &jev::acceptance_summary(&run.acceptance()),
         );
-        run.event("jev/decision", jev::decision_event_payload("pre_round", n, &jev_pre));
+        run.event(
+            "jev/decision",
+            jev::decision_event_payload("pre_round", n, &jev_pre),
+        );
         // 先落一次盘：即使本轮 turn 失败提前 return，账上也有这条 pre_round 决策可供审计；
         // 验收跑完后会再用「pre + completion」覆盖写一次。
         let _ = run.write_round_file(
@@ -801,7 +827,11 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
                     "error": err, "evidence": [],
                     "note": "the turn could not be completed; recording blocked, not fail",
                 });
-                let _ = run.write_round_file(n, "audit.json", &serde_json::to_string_pretty(&audit).unwrap());
+                let _ = run.write_round_file(
+                    n,
+                    "audit.json",
+                    &serde_json::to_string_pretty(&audit).unwrap(),
+                );
                 if let Some(arr) = run.state["rounds"].as_array_mut() {
                     arr.push(json!({"n": n, "verdict": "blocked", "verified": false,
                                     "evidence": [], "seconds": turn_started.elapsed().as_secs_f64(),
@@ -908,11 +938,7 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
 
         let after = fingerprint::workspace_fingerprint(&workspace);
         let diff = fingerprint::fingerprint_diff(&before, &after);
-        let _ = run.write_round_file(
-            n,
-            "workspace.diff",
-            &(diff.join("\n") + "\n"),
-        );
+        let _ = run.write_round_file(n, "workspace.diff", &(diff.join("\n") + "\n"));
 
         // 执行轨迹：Python 版会裁剪后落盘，报告与分析工具要读它（format 头 + 一行一事件）
         let mut record = String::new();
@@ -952,7 +978,11 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
             "note": "",
             "evidence": evidence,
         });
-        let _ = run.write_round_file(n, "audit.json", &serde_json::to_string_pretty(&audit).unwrap());
+        let _ = run.write_round_file(
+            n,
+            "audit.json",
+            &serde_json::to_string_pretty(&audit).unwrap(),
+        );
 
         let goal = run.state.get("goal").and_then(|g| g.as_str()).unwrap_or("");
         let handoff = prompt::build_handoff(n, verdict, goal, &evidence, &diff, &report);
@@ -961,7 +991,9 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
             "handoff.json",
             &serde_json::to_string_pretty(&handoff).unwrap(),
         );
-        let handoff_bytes = serde_json::to_string(&handoff).map(|s| s.len()).unwrap_or(0);
+        let handoff_bytes = serde_json::to_string(&handoff)
+            .map(|s| s.len())
+            .unwrap_or(0);
 
         if let Some(arr) = run.state["rounds"].as_array_mut() {
             arr.push(json!({
@@ -980,11 +1012,17 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
                 "restored": rec.restored, "archived": rec.archived,
                 "complete": rec.complete, "errors": rec.errors,
             }));
-            run.event("round/rolled_back", json!({
-                "round": n, "restored": rec.restored, "archived": rec.archived,
-                "complete": rec.complete,
-            }));
-            println!("  rollback: restored {} file(s), set aside {} new file(s)", rec.restored, rec.archived);
+            run.event(
+                "round/rolled_back",
+                json!({
+                    "round": n, "restored": rec.restored, "archived": rec.archived,
+                    "complete": rec.complete,
+                }),
+            );
+            println!(
+                "  rollback: restored {} file(s), set aside {} new file(s)",
+                rec.restored, rec.archived
+            );
         }
         if let Some(rec) = &rollback_record {
             if let Some(arr) = run.state["rounds"].as_array_mut() {
@@ -997,9 +1035,12 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
         let _ = run.save_state();
         // C2 检查点：每轮留一份有上限的快照（HARNESS_CHECKPOINT=0 可关）。
         if std::env::var("HARNESS_CHECKPOINT").as_deref() != Ok("0") {
-            if let Ok(manifest) =
-                checkpoint::snapshot_capped(&workspace, &run.round_dir(n).join("checkpoint"), 200, 5 * 1024 * 1024)
-            {
+            if let Ok(manifest) = checkpoint::snapshot_capped(
+                &workspace,
+                &run.round_dir(n).join("checkpoint"),
+                200,
+                5 * 1024 * 1024,
+            ) {
                 run.event("round/checkpoint", manifest);
             }
         }
@@ -1024,9 +1065,12 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
                     "round": n,
                 });
                 let _ = run.save_state();
-                run.event("budget/tokens_exceeded", json!({
-                    "round": n, "tokens": billed, "cap": cap_tokens,
-                }));
+                run.event(
+                    "budget/tokens_exceeded",
+                    json!({
+                        "round": n, "tokens": billed, "cap": cap_tokens,
+                    }),
+                );
                 println!("  ! token budget: {billed} >= {cap_tokens} — halted");
                 break;
             }
@@ -1082,7 +1126,6 @@ fn run_rounds(run: &mut Run, o: &Options) -> i32 {
     }
 }
 
-
 /// 崩溃尾巴对账：预算说跑过 N 轮但账上缺的，补成 blocked。
 ///
 /// Python 版订单 2 实测：进程在轮中被杀（`rounds_started=3`，`rounds` 只有 1 条），
@@ -1105,7 +1148,11 @@ fn reconcile_crash_tail(run: &mut Run, started: u32) {
             "reason": "crash_tail", "evidence": [],
             "error": "round was started (rounds_started) but never closed; the process died mid-round",
         });
-        let _ = run.write_round_file(*n, "audit.json", &serde_json::to_string_pretty(&audit).unwrap());
+        let _ = run.write_round_file(
+            *n,
+            "audit.json",
+            &serde_json::to_string_pretty(&audit).unwrap(),
+        );
         if let Some(arr) = run.state["rounds"].as_array_mut() {
             arr.push(json!({"n": n, "verdict": "blocked", "verified": false,
                             "evidence": [], "crash_tail": true}));
@@ -1160,7 +1207,12 @@ fn finalize(run: &mut Run, outcome: &str) {
             let last_ok = rounds
                 .iter()
                 .rev()
-                .flat_map(|r| r.get("evidence").and_then(|e| e.as_array()).cloned().unwrap_or_default())
+                .flat_map(|r| {
+                    r.get("evidence")
+                        .and_then(|e| e.as_array())
+                        .cloned()
+                        .unwrap_or_default()
+                })
                 .find(|e| e.get("acceptance_id").and_then(|v| v.as_str()) == Some(id))
                 .and_then(|e| e.get("ok").cloned());
             json!({"id": id, "kind": a.get("kind"), "last_ok": last_ok})
@@ -1260,7 +1312,9 @@ fn cmd_serve(o: &Options) -> i32 {
     let anon = o.allow_anon
         || std::env::var("YC_HARNESS_ALLOW_ANON")
             .ok()
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+            .is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+            });
     if explicit_token.is_none() {
         if anon {
             eprintln!(
@@ -1275,7 +1329,10 @@ fn cmd_serve(o: &Options) -> i32 {
             match std::fs::write(&token_path, token.as_bytes()) {
                 Ok(_) => {
                     eprintln!("harness serve token: {token}");
-                    eprintln!("  （已写入 {}，请把它放进 X-Harness-Token 头）", token_path.display());
+                    eprintln!(
+                        "  （已写入 {}，请把它放进 X-Harness-Token 头）",
+                        token_path.display()
+                    );
                     std::env::set_var("YC_HARNESS_TOKEN", &token);
                 }
                 Err(error) => {
@@ -1303,20 +1360,3 @@ fn cmd_serve(o: &Options) -> i32 {
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

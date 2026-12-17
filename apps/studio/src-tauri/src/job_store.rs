@@ -99,7 +99,10 @@ impl JobStore {
             Ok(text) => match serde_json::from_str::<LedgerFile>(&text) {
                 Ok(file) if file.version == 1 => store.records = file.jobs,
                 Ok(file) => {
-                    eprintln!("[job-store] 账本版本 {} 不认识，留证后从空账本开始", file.version);
+                    eprintln!(
+                        "[job-store] 账本版本 {} 不认识，留证后从空账本开始",
+                        file.version
+                    );
                     store.backup_corrupt();
                 }
                 Err(error) => {
@@ -160,7 +163,8 @@ impl JobStore {
             version: 1,
             jobs: self.records.clone(),
         };
-        let text = serde_json::to_string(&file).map_err(|error| format!("账本序列化失败：{error}"))?;
+        let text =
+            serde_json::to_string(&file).map_err(|error| format!("账本序列化失败：{error}"))?;
         let tmp = PathBuf::from(format!("{}.tmp", self.path.display()));
         std::fs::write(&tmp, text).map_err(|error| format!("账本写入失败：{error}"))?;
         std::fs::rename(&tmp, &self.path).map_err(|error| format!("账本替换失败：{error}"))?;

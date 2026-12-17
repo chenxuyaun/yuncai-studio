@@ -7,14 +7,14 @@
 ## 1. 构建与启动模板
 
 ```powershell
-$env:CARGO_TARGET_DIR = 'D:\software\code\ideas\yuncai\target-review'
+$env:CARGO_TARGET_DIR = '<repo>\target-review'
 cargo build -p yuncai-studio --bin saios_server
 
-$env:YZ_DATA_DIR = 'D:\software\code\ideas\yuncai\.tmp\<数据目录>'
+$env:YZ_DATA_DIR = '<repo>\.tmp\<数据目录>'
 $env:YC_SAIOS_PORT = '<端口>'
 # 需要确定性图片上游时额外设置：
 # $env:YZ_FORCE_MOCK = '1'
-& 'D:\software\code\ideas\yuncai\target-review\debug\saios_server.exe'
+& '<repo>\target-review\debug\saios_server.exe'
 ```
 
 - 根目录 `target/` 在沙箱内可能不可写，统一用 `target-review`。
@@ -72,14 +72,14 @@ $env:YC_SAIOS_PORT = '<端口>'
 
 ```powershell
 # 1) 构建当前源码的桌面调试版（Vite devUrl 需有 dev server，或改用 release 内嵌 dist）
-$env:CARGO_TARGET_DIR='D:\software\code\ideas\yuncai\target-review'
+$env:CARGO_TARGET_DIR='<repo>\target-review'
 cargo build -p yuncai-studio --bin yuncai-studio
 
 # 2) 用隔离数据目录启动（示例已由 .tmp/ui-seed.mjs 写入一个项目 + 六类作品）
-$env:YZ_DATA_DIR='D:\software\code\ideas\yuncai\.tmp\ui-verify-data'
+$env:YZ_DATA_DIR='<repo>\.tmp\ui-verify-data'
 $env:YZ_FORCE_MOCK='1'
-$env:WEBVIEW2_USER_DATA_FOLDER='D:\software\code\ideas\yuncai\.tmp\webview-ui'
-& 'D:\software\code\ideas\yuncai\target-review\debug\yuncai-studio.exe'
+$env:WEBVIEW2_USER_DATA_FOLDER='<repo>\.tmp\webview-ui'
+& '<repo>\target-review\debug\yuncai-studio.exe'
 ```
 
 - 同一应用标识的 WebView2 用户数据目录会被占用；用 `WEBVIEW2_USER_DATA_FOLDER` 指向独立目录，避免与用户已开实例冲突。

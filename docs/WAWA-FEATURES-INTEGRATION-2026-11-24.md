@@ -1,6 +1,6 @@
 # 蛙蛙写作功能融入云章 —— 落地与技术方案（2026-11-24）
 
-本文记录用 REA 逆向分析蛙蛙写作（`D:\software\devtool\wawawriter`，Electron 薄壳 + 远程 Web 应用）后，
+本文记录用 REA 逆向分析蛙蛙写作（`<wawawriter-dir>`，Electron 薄壳 + 远程 Web 应用）后，
 将能力融入云章 studio 的结果。竞品分析来源：REA MCP 的 `analyze_javascript_application`（app.asar，149 个 JS 文件、
 1454 条发现）、`analyze_web_bundle`（62 个脚本、186 条路由、API 端点候选）与关键 chunk 源码。
 
@@ -44,7 +44,7 @@
 
 **已实现（2026-11-24 追加）**：
 
-- **服务端**：`yuncai-site/src/marketplace.rs`（本地源码副本在 `D:\software\code\ideas\yuncai-site`），文件存储零依赖：
+- **服务端**：`yuncai-site/src/marketplace.rs`（本地源码副本在 `<yuncai-site-repo>`），文件存储零依赖：
   - `POST /site-api/marketplace/publish` —— 发布技能进 `data/marketplace/pending/` 待审核队列（body ≤ 64KB，按 IP 10 分钟频控）
   - `POST /site-api/marketplace/admin/approve|reject` —— Bearer 令牌审核（`YC_MARKET_ADMIN_TOKEN` 环境变量），通过后落 `skills/<slug>.json` 并计 `publishedAt`
   - `GET /site-api/marketplace/skills?category=&q=&sort=likes|newest` —— 列表搜索排序（limit ≤ 200）
@@ -111,9 +111,9 @@
 
 配置项与外部依赖的实际状态：
 
-- REA 6.10.1：MCP 可用（本会话反编译蛙蛙写作全部走它）；CLI 走便携 Node 24.22.1 包装 `D:\software\devtool\node-rea\rea.cmd`。
+- REA 6.10.1：MCP 可用（本会话反编译蛙蛙写作全部走它）；CLI 走便携 Node 24.22.1 包装 `<devtool-dir>\node-rea\rea.cmd`。
 - **Ghidra 原生引擎已配好（2026-11-24）**：REA 6.10.1 要求 Ghidra ≥12.2 + JDK ≥25（挖 dist 源码确认，12.1.4/JDK 21 均无效，已下错作废）。最终配置：
   - Ghidra 12.2（`ghidra_12.2_PUBLIC_20261016.zip`，570MB，多镜像续传；中途开头被镜像写进 144 字节 403 HTML + 一个文件数据损坏，按中心目录定位用 range 请求逐段补修后 `unzip -t` 全绿）
-  - Temurin JDK 25.0.5.1（141MB）与便携 Node 24.22.1 均在 `D:\software\devtool\` 下，不改系统 PATH/nvm
+  - Temurin JDK 25.0.5.1（141MB）与便携 Node 24.22.1 均在 `<devtool-dir>\` 下，不改系统 PATH/nvm
   - `rea doctor` 全 10 项检查通过（version 12.2 / headless / native decompile.exe pe x86_64 / java 25.0.5.1 accepted）；CLI 端 `rea analyze C:/Windows/System32/hostname.exe` 经 Ghidra 完成原生导入与分析，端到端跑通
   - MCP 侧：`%USERPROFILE%\.zcode\cli\config.json` 的 `mcpServers.rea.env` 已写入 `GHIDRA_INSTALL_DIR` 与 `JAVA_HOME`（备份 `config.json.bak-before-ghidra-env`）；**需重启 ZCode** 让 REA MCP 服务重读 env，之后 `mcp__rea__binary_session` 的 ghidra provider 才会转 available。

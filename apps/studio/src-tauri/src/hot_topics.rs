@@ -197,13 +197,23 @@ pub fn parse_toutiao_hot(val: &Value, now: u64, limit: usize) -> Vec<LiveHotTopi
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("tt-{}", url_encode(&word.chars().take(12).collect::<String>())));
+                .unwrap_or_else(|| {
+                    format!(
+                        "tt-{}",
+                        url_encode(&word.chars().take(12).collect::<String>())
+                    )
+                });
             let url = item
                 .get("Url")
                 .and_then(|v| v.as_str())
                 .filter(|s| s.starts_with("http"))
                 .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("https://www.toutiao.com/search/?keyword={}", url_encode(word)));
+                .unwrap_or_else(|| {
+                    format!(
+                        "https://www.toutiao.com/search/?keyword={}",
+                        url_encode(word)
+                    )
+                });
             let cover_url = normalize_cover_url(
                 item.pointer("/Image/url")
                     .and_then(|v| v.as_str())
@@ -214,7 +224,10 @@ pub fn parse_toutiao_hot(val: &Value, now: u64, limit: usize) -> Vec<LiveHotTopi
             Some(LiveHotTopic {
                 id: format!("live-tt-{cid}"),
                 title: word.to_owned(),
-                summary: format!("字节系公开热榜实时词条 · 当前热度 {}", format_hot_value(hot)),
+                summary: format!(
+                    "字节系公开热榜实时词条 · 当前热度 {}",
+                    format_hot_value(hot)
+                ),
                 hook: format!("全网热议「{word}」，30 秒带你拆清核心看点与机会！"),
                 category: category.to_owned(),
                 platform: "douyin".to_owned(),
@@ -237,10 +250,7 @@ pub fn parse_toutiao_hot(val: &Value, now: u64, limit: usize) -> Vec<LiveHotTopi
 }
 
 pub fn parse_bilibili_popular(val: &Value, now: u64, limit: usize) -> Vec<LiveHotTopic> {
-    let Some(list) = val
-        .pointer("/data/list")
-        .and_then(|v| v.as_array())
-    else {
+    let Some(list) = val.pointer("/data/list").and_then(|v| v.as_array()) else {
         return Vec::new();
     };
     list.iter()
@@ -262,9 +272,14 @@ pub fn parse_bilibili_popular(val: &Value, now: u64, limit: usize) -> Vec<LiveHo
                 .unwrap_or("UP主");
             let stat = item.get("stat");
             let likes = stat.and_then(|s| s.get("like")).and_then(|v| v.as_u64());
-            let favorites = stat.and_then(|s| s.get("favorite")).and_then(|v| v.as_u64());
+            let favorites = stat
+                .and_then(|s| s.get("favorite"))
+                .and_then(|v| v.as_u64());
             let comments = stat.and_then(|s| s.get("reply")).and_then(|v| v.as_u64());
-            let views = stat.and_then(|s| s.get("view")).and_then(|v| v.as_u64()).unwrap_or(0);
+            let views = stat
+                .and_then(|s| s.get("view"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
             let pubdate = item
                 .get("pubdate")
                 .and_then(|v| v.as_u64())
@@ -313,7 +328,11 @@ pub fn parse_baidu_hot(val: &Value, now: u64, limit: usize) -> Vec<LiveHotTopic>
     };
     list.iter()
         .filter_map(|item| {
-            let word = item.get("word").or_else(|| item.get("query"))?.as_str()?.trim();
+            let word = item
+                .get("word")
+                .or_else(|| item.get("query"))?
+                .as_str()?
+                .trim();
             if word.is_empty() {
                 return None;
             }
@@ -342,7 +361,10 @@ pub fn parse_baidu_hot(val: &Value, now: u64, limit: usize) -> Vec<LiveHotTopic>
             let platform = infer_target_platform(category, "xiaohongshu");
             let score = ((num as f64 / 75_000.0).min(95.0).max(56.0)) as u64;
             Some(LiveHotTopic {
-                id: format!("live-bd-{}", url_encode(&word.chars().take(16).collect::<String>())),
+                id: format!(
+                    "live-bd-{}",
+                    url_encode(&word.chars().take(16).collect::<String>())
+                ),
                 title: word.to_owned(),
                 summary: format!(
                     "百度实时热搜{} · {}",
@@ -472,7 +494,9 @@ pub fn fetch_live_hot_topics(per_source: usize) -> LiveHotTopicsResponse {
 }
 
 #[tauri::command]
-pub async fn fetch_live_hot_topics_cmd(per_source: Option<usize>) -> Result<LiveHotTopicsResponse, String> {
+pub async fn fetch_live_hot_topics_cmd(
+    per_source: Option<usize>,
+) -> Result<LiveHotTopicsResponse, String> {
     let limit = per_source.unwrap_or(8);
     tauri::async_runtime::spawn_blocking(move || fetch_live_hot_topics(limit))
         .await

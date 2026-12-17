@@ -32,7 +32,10 @@ pub fn provider_pressure(events: &[(String, Value)]) -> Option<u64> {
             .and_then(|m| m.get("usage"))
             .cloned()
             .unwrap_or(Value::Null);
-        let input = usage.get("inputTokens").and_then(|v| v.as_u64()).unwrap_or(0);
+        let input = usage
+            .get("inputTokens")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
         let cached = usage
             .get("cacheReadTokens")
             .and_then(|v| v.as_u64())
@@ -77,7 +80,10 @@ pub fn read(events: &[(String, Value)]) -> Gates {
     let reason = end
         .and_then(|(_, data)| data.get("reason").cloned())
         .unwrap_or(Value::Null);
-    let kind = reason.get("kind").and_then(|v| v.as_str()).map(|s| s.to_owned());
+    let kind = reason
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_owned());
     let code = reason
         .get("code")
         .or_else(|| reason.get("error"))
@@ -128,7 +134,10 @@ pub fn decide(gates: &Gates, threshold_tokens: Option<u64>, seconds: f64) -> Gat
         forced = Some("context/dead_turn".to_owned());
         reason = format!(
             "turn ended in a context error ({})",
-            gates.turn_end_code.clone().unwrap_or_else(|| "unknown".to_owned())
+            gates
+                .turn_end_code
+                .clone()
+                .unwrap_or_else(|| "unknown".to_owned())
         );
     } else if gates.turn_end_kind.as_deref() == Some("max-tokens") && seconds < 2.0 {
         forced = Some("context/clamped_turn".to_owned());
@@ -169,7 +178,10 @@ mod tests {
     fn overflow_beats_everything_and_forces_a_fail() {
         let events = vec![
             ev("request/context", json!({"contextWindow": 24000})),
-            ev("assistant/message", json!({"message": {"usage": {"inputTokens": 30000, "cacheReadTokens": 274}}})),
+            ev(
+                "assistant/message",
+                json!({"message": {"usage": {"inputTokens": 30000, "cacheReadTokens": 274}}}),
+            ),
             ev("turn/end", json!({"reason": {"kind": "completed"}})),
         ];
         let gates = read(&events);
@@ -183,7 +195,10 @@ mod tests {
     fn clamped_turn_needs_max_tokens_and_under_two_seconds() {
         let events = vec![ev("turn/end", json!({"reason": {"kind": "max-tokens"}}))];
         let gates = read(&events);
-        assert_eq!(decide(&gates, None, 1.2).forced.as_deref(), Some("context/clamped_turn"));
+        assert_eq!(
+            decide(&gates, None, 1.2).forced.as_deref(),
+            Some("context/clamped_turn")
+        );
         assert_eq!(decide(&gates, None, 40.0).forced, None, "慢不等于被截断");
     }
 
@@ -191,20 +206,29 @@ mod tests {
     fn silent_compaction_skip_is_an_observation_only() {
         let events = vec![
             ev("request/context", json!({"contextWindow": 2_000_000})),
-            ev("assistant/message", json!({"message": {"usage": {"inputTokens": 900_000}}})),
+            ev(
+                "assistant/message",
+                json!({"message": {"usage": {"inputTokens": 900_000}}}),
+            ),
             ev("turn/end", json!({"reason": {"kind": "completed"}})),
         ];
         let gates = read(&events);
         let d = decide(&gates, Some(800_000), 40.0);
         assert_eq!(d.forced, None, "观测项不许改判定");
-        assert_eq!(d.observation.as_deref(), Some("context/silent_compaction_skip"));
+        assert_eq!(
+            d.observation.as_deref(),
+            Some("context/silent_compaction_skip")
+        );
     }
 
     #[test]
     fn a_normal_round_stays_quiet() {
         let events = vec![
             ev("request/context", json!({"contextWindow": 24000})),
-            ev("assistant/message", json!({"message": {"usage": {"inputTokens": 1000}}})),
+            ev(
+                "assistant/message",
+                json!({"message": {"usage": {"inputTokens": 1000}}}),
+            ),
             ev("turn/end", json!({"reason": {"kind": "completed"}})),
         ];
         let d = decide(&read(&events), Some(800_000), 40.0);

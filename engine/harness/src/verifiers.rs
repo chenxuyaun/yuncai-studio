@@ -99,14 +99,19 @@ pub fn run(name: &str, workspace: &Path, item: &Value) -> Value {
 fn number(item: &Value, key: &str) -> Option<f64> {
     // YAML 子集只把整数切成数字，`tol: 0.5` 会以字符串进来 —— 两种都认
     item.get(key).and_then(|value| {
-        value
-            .as_f64()
-            .or_else(|| value.as_str().and_then(|text| text.trim().parse::<f64>().ok()))
+        value.as_f64().or_else(|| {
+            value
+                .as_str()
+                .and_then(|text| text.trim().parse::<f64>().ok())
+        })
     })
 }
 
 fn text<'a>(item: &'a Value, key: &str) -> &'a str {
-    item.get(key).and_then(|value| value.as_str()).unwrap_or("").trim()
+    item.get(key)
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .trim()
 }
 
 /// `duration`：ffprobe 量时长，和 `expect`（秒）比，容差 `tol`（默认 0.5s）。
@@ -227,7 +232,9 @@ fn changed_verifier(workspace: &Path, item: &Value) -> Value {
                         == Some(wanted.as_str())
                 })
             });
-        if let Some(hash) = hit.and_then(|entry| entry.get("sha256")).and_then(|value| value.as_str())
+        if let Some(hash) = hit
+            .and_then(|entry| entry.get("sha256"))
+            .and_then(|value| value.as_str())
         {
             recorded = Some((hash.to_owned(), label));
             break;
@@ -274,14 +281,25 @@ mod tests {
         let digest = crate::sha256::hex_digest(b"abc");
         let ok = run("sha256", &root, &json!({"path": "f.bin", "expect": digest}));
         assert_eq!(ok["ok"], json!(true), "{ok}");
-        let bad = run("sha256", &root, &json!({"path": "f.bin", "expect": digest.to_uppercase()}));
+        let bad = run(
+            "sha256",
+            &root,
+            &json!({"path": "f.bin", "expect": digest.to_uppercase()}),
+        );
         assert_eq!(bad["ok"], json!(true), "十六进制大小写不敏感：{bad}");
-        let wrong = run("sha256", &root, &json!({"path": "f.bin", "expect": "deadbeef"}));
+        let wrong = run(
+            "sha256",
+            &root,
+            &json!({"path": "f.bin", "expect": "deadbeef"}),
+        );
         assert_eq!(wrong["ok"], json!(false), "{wrong}");
         assert_eq!(wrong["actual"], json!(digest));
         let missing = run("sha256", &root, &json!({"path": "nope.bin", "expect": "x"}));
         assert_eq!(missing["ok"], json!(false));
-        assert!(missing["error"].as_str().unwrap_or("").contains("读不到文件"));
+        assert!(missing["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("读不到文件"));
     }
 
     /// 认不出的名字 → 判负 + 列出已注册的，别静默当通过。
@@ -292,7 +310,10 @@ mod tests {
         assert_eq!(evidence["ok"], json!(false));
         let error = evidence["error"].as_str().unwrap_or("");
         assert!(error.contains("没有名为 no-such-check 的验收器"), "{error}");
-        assert!(error.contains("duration"), "要把已注册的名字列出来：{error}");
+        assert!(
+            error.contains("duration"),
+            "要把已注册的名字列出来：{error}"
+        );
     }
 
     /// 可注册性本身要被验证：自定义验收器能注册、能被 `check` 调到。
@@ -311,7 +332,10 @@ mod tests {
         let ok = run("exists", &root, &json!({"path": "f.txt"}));
         assert_eq!(ok["ok"], json!(true), "{ok}");
         assert_eq!(ok["verifier"], json!("exists"));
-        assert_eq!(run("exists", &root, &json!({"path": "nope.txt"}))["ok"], json!(false));
+        assert_eq!(
+            run("exists", &root, &json!({"path": "nope.txt"}))["ok"],
+            json!(false)
+        );
         assert!(names().contains(&"exists".to_owned()));
     }
 
@@ -331,7 +355,11 @@ mod tests {
             "path": "a.bin", "manifest": "pipeline/tamper.inputs.json"
         });
         let unchanged = run("changed", &root, &item);
-        assert_eq!(unchanged["ok"], json!(false), "一个字节都没改就说过，那是在骗自己：{unchanged}");
+        assert_eq!(
+            unchanged["ok"],
+            json!(false),
+            "一个字节都没改就说过，那是在骗自己：{unchanged}"
+        );
         assert_eq!(unchanged["recorded"], unchanged["actual"]);
 
         std::fs::write(root.join("a.bin"), b"AAAB").unwrap();
@@ -345,7 +373,10 @@ mod tests {
         // 清单里根本没记过这个路径 → 判负并说清原因
         let unknown = run("changed", &root, &json!({"path": "ghost.bin"}));
         assert_eq!(unknown["ok"], json!(false));
-        assert!(unknown["error"].as_str().unwrap_or("").contains("没有 ghost.bin 的哈希记录"));
+        assert!(unknown["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("没有 ghost.bin 的哈希记录"));
     }
 
     /// `kind: check` 的入口在 accept 里；这里只测「缺 check / 缺字段」这类口径。
@@ -354,9 +385,15 @@ mod tests {
         let root = temp("missing-fields");
         let no_path = run("duration", &root, &json!({"expect": 1}));
         assert_eq!(no_path["ok"], json!(false));
-        assert!(no_path["error"].as_str().unwrap_or("").contains("需要 path"));
+        assert!(no_path["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("需要 path"));
         let no_expect = run("duration", &root, &json!({"path": "f.mp4"}));
         assert_eq!(no_expect["ok"], json!(false));
-        assert!(no_expect["error"].as_str().unwrap_or("").contains("需要 expect"));
+        assert!(no_expect["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("需要 expect"));
     }
 }

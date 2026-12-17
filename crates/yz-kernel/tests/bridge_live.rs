@@ -37,8 +37,7 @@ fn live_bridge_generate() {
         panic!("媒体桥未配置令牌");
     }
     let bytes = provider.generate(&request()).expect("真实生成应成功");
-    let ext = yz_kernel::detect_image_ext(&bytes)
-        .expect("产物必须是可识别图像（PNG/WebP/JPEG）");
+    let ext = yz_kernel::detect_image_ext(&bytes).expect("产物必须是可识别图像（PNG/WebP/JPEG）");
     let image = image::load_from_memory(&bytes).expect("产物可解码");
     eprintln!(
         "真实生成成功：{ext} {}×{}，{} 字节",

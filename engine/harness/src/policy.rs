@@ -52,7 +52,11 @@ pub fn disables_for(allowed: &[String]) -> Vec<&'static str> {
 /// 生成 per-run patch：默认 patch 原文 + 要 disabled 的插件。
 ///
 /// 返回 `None` 表示不需要改（白名单为空或没有可关的东西）。
-pub fn write_patch(base: Option<&str>, allowed: &[String], out: &Path) -> Result<Option<PathBuf>, String> {
+pub fn write_patch(
+    base: Option<&str>,
+    allowed: &[String],
+    out: &Path,
+) -> Result<Option<PathBuf>, String> {
     let disables = disables_for(allowed);
     if disables.is_empty() {
         return Ok(None);
@@ -71,8 +75,7 @@ pub fn write_patch(base: Option<&str>, allowed: &[String], out: &Path) -> Result
         text.push_str(&format!("- id: {id}\n  disabled: true\n"));
     }
     if let Some(parent) = out.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("建 patch 目录失败：{error}"))?;
+        std::fs::create_dir_all(parent).map_err(|error| format!("建 patch 目录失败：{error}"))?;
     }
     std::fs::write(out, text).map_err(|error| format!("写 per-run patch 失败：{error}"))?;
     Ok(Some(out.to_path_buf()))
@@ -100,7 +103,9 @@ pub fn violations(notifications: &[Value], allowed: &[String]) -> Vec<Value> {
     let mut order: Vec<String> = Vec::new();
     let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for note in notifications {
-        let Some(name) = tool_name(note) else { continue };
+        let Some(name) = tool_name(note) else {
+            continue;
+        };
         if has(&name) {
             continue;
         }
@@ -175,13 +180,9 @@ mod tests {
         let base = dir.join("base.yml");
         std::fs::write(&base, "- id: approval\n  config:\n    policy: never\n").unwrap();
         let out = dir.join("patch.yml");
-        let path = write_patch(
-            Some(base.to_str().unwrap()),
-            &["read".to_owned()],
-            &out,
-        )
-        .unwrap()
-        .expect("应当生成 patch");
+        let path = write_patch(Some(base.to_str().unwrap()), &["read".to_owned()], &out)
+            .unwrap()
+            .expect("应当生成 patch");
         let text = std::fs::read_to_string(path).unwrap();
         assert!(text.contains("policy: never"));
         assert!(text.contains("- id: tool-bash\n  disabled: true"));
@@ -189,8 +190,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
-
-
-
-

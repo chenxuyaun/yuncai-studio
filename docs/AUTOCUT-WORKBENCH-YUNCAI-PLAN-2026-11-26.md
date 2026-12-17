@@ -31,11 +31,11 @@
 
 | 云章已有模块 | 已具备能力 | 本次处理方式 |
 | --- | --- | --- |
-| [lapian_analyze.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/lapian_analyze.rs) | `parse_probe()`（时长/帧率）、`detect_cuts()`（自适应阈值 `0.30 → 0.18 → 0.10`）、`shots_from_cuts()`（最短 0.25s 合并、上限 400 镜）、`grab_frame()`、`equal_split()` | **直接复用**为自动剪辑的镜头切点检测引擎 |
-| [video_tools.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/video_tools.rs) | `ffmpeg_path()`、`list_videos()`、`within_videos()` 路径安全校验、`build_srt()`、`audio_filter()`、`render_tracked()`（带进度与取消） | **直接复用**路径/取消/字幕/进度基础设施，新增片段级 `trim/atrim/concat` 导出管线 |
-| [jev.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/jev.rs) 与 `engine/harness/src/jev.rs` | Windows 凭据库安全存储（`YunZhang/Jev`）、`jev_state`/`save_jev`/`clear_jev`、环境变量注入 | **直接复用**凭据与配置入口；加固为**显式固定版本号**（不默认模糊 `jev-latest`）、记录返回模型版本、禁止透传原始音视频 |
-| `video_projects` 存储与 `Works`（[work-adapters.ts](file:///d:/software/code/ideas/yuncai/apps/studio/src/core/works/work-adapters.ts)） | 统一作品归档、列表筛选、按 `workKey` 重开并恢复状态 | **直接复用**为自动剪辑工程持久化载体（同一作品体系，不另建孤立作品库） |
-| Harness 任务/检查点/审批账本与 [close-protection.ts](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/close-protection.ts) | 后台长任务恢复、修改确认审批、关闭窗口防丢保护 | **直接复用**（严格遵守不另建第二套任务账本原则） |
+| [lapian_analyze.rs](../apps/studio/src-tauri/src/lapian_analyze.rs) | `parse_probe()`（时长/帧率）、`detect_cuts()`（自适应阈值 `0.30 → 0.18 → 0.10`）、`shots_from_cuts()`（最短 0.25s 合并、上限 400 镜）、`grab_frame()`、`equal_split()` | **直接复用**为自动剪辑的镜头切点检测引擎 |
+| [video_tools.rs](../apps/studio/src-tauri/src/video_tools.rs) | `ffmpeg_path()`、`list_videos()`、`within_videos()` 路径安全校验、`build_srt()`、`audio_filter()`、`render_tracked()`（带进度与取消） | **直接复用**路径/取消/字幕/进度基础设施，新增片段级 `trim/atrim/concat` 导出管线 |
+| [jev.rs](../apps/studio/src-tauri/src/jev.rs) 与 `engine/harness/src/jev.rs` | Windows 凭据库安全存储（`YunZhang/Jev`）、`jev_state`/`save_jev`/`clear_jev`、环境变量注入 | **直接复用**凭据与配置入口；加固为**显式固定版本号**（不默认模糊 `jev-latest`）、记录返回模型版本、禁止透传原始音视频 |
+| `video_projects` 存储与 `Works`（[work-adapters.ts](../apps/studio/src/core/works/work-adapters.ts)） | 统一作品归档、列表筛选、按 `workKey` 重开并恢复状态 | **直接复用**为自动剪辑工程持久化载体（同一作品体系，不另建孤立作品库） |
+| Harness 任务/检查点/审批账本与 [close-protection.ts](../apps/studio/src/saios/close-protection.ts) | 后台长任务恢复、修改确认审批、关闭窗口防丢保护 | **直接复用**（严格遵守不另建第二套任务账本原则） |
 
 ### 真实 P0 缺口（需要自研/补齐的 4 块）
 1. **素材预检 + 静音检测 + 哈希绑定缓存（`autocut_analyze.rs`）**：扩展 `ffprobe -show_format -show_streams -of json` 检查损坏/缺失音轨/VFR/旋转角；新增 FFmpeg `silencedetect=noise=...:d=...` 解析，输出带起止时间、时长与前后保护留白的静音区间；缓存键绑定 `(content_sha256_or_size_mtime, analysis_params)`，素材变更自动失效。
@@ -94,17 +94,17 @@
 用户确认按推荐方案直接推进（入口挂在 AI 视频工作室顶部「分镜创作｜自动剪辑」切换并打通作品重开；P0 优先本地 FFmpeg 静音/切点 + 导入 `.srt/.vtt` 字幕联动 + 能力边界诚实展示）。
 
 ### 已完成代码清单
-- **Rust 本地自动剪辑引擎**（[autocut.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/autocut.rs)）：
+- **Rust 本地自动剪辑引擎**（[autocut.rs](../apps/studio/src-tauri/src/autocut.rs)）：
   - `probe_media`（`ffprobe` JSON 预检，识别音视频轨、分辨率、帧率、VFR、旋转元数据与异常警告 + 快速内容指纹 `fingerprint_file`）。
-  - `analyze_media`（FFmpeg `silencedetect` 静音/停顿检测 + 复用 [lapian_analyze.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/lapian_analyze.rs) `detect_cuts` 镜头切点检测 + 绑定 `(fingerprint, params)` 的 `<dataDir>/autocut_cache/` 原子缓存，素材变动自动失效）。
-  - `render_autocut`（`trim/atrim + concat` 非破坏性片段导出、原画幅/16:9/9:16/1:1、无字幕/外挂 `.srt`/烧录字幕、复用 [video_tools.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/video_tools.rs) 进度与取消句柄、失败/取消自动清临时文件、导出后真实 `ffprobe` 解码与时长一致性核验）。
-  - `capabilities`（如实汇报 FFmpeg/FFprobe、系统语音服务配置与 JEV 固定版本/边界；[jev.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/jev.rs) 默认回退模型改为显式 `jev-1.14`）。
+  - `analyze_media`（FFmpeg `silencedetect` 静音/停顿检测 + 复用 [lapian_analyze.rs](../apps/studio/src-tauri/src/lapian_analyze.rs) `detect_cuts` 镜头切点检测 + 绑定 `(fingerprint, params)` 的 `<dataDir>/autocut_cache/` 原子缓存，素材变动自动失效）。
+  - `render_autocut`（`trim/atrim + concat` 非破坏性片段导出、原画幅/16:9/9:16/1:1、无字幕/外挂 `.srt`/烧录字幕、复用 [video_tools.rs](../apps/studio/src-tauri/src/video_tools.rs) 进度与取消句柄、失败/取消自动清临时文件、导出后真实 `ffprobe` 解码与时长一致性核验）。
+  - `capabilities`（如实汇报 FFmpeg/FFprobe、系统语音服务配置与 JEV 固定版本/边界；[jev.rs](../apps/studio/src-tauri/src/jev.rs) 默认回退模型改为显式 `jev-1.14`）。
 - **工程持久化与双端 RPC 接入**：
-  - [saios_store.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/saios_store.rs) 为 `VideoProjectRecord` 兼容扩展可选字段 `kind` 与 `autocut_state`；
-  - [lib.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/lib.rs) 与 [http_bridge.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/http_bridge.rs) 注册 `autocut_capabilities / autocut_probe_media / autocut_analyze / autocut_render`（Tauri 命令走 `spawn_blocking` 不阻塞主线程）。
+  - [saios_store.rs](../apps/studio/src-tauri/src/saios_store.rs) 为 `VideoProjectRecord` 兼容扩展可选字段 `kind` 与 `autocut_state`；
+  - [lib.rs](../apps/studio/src-tauri/src/lib.rs) 与 [http_bridge.rs](../apps/studio/src-tauri/src/http_bridge.rs) 注册 `autocut_capabilities / autocut_probe_media / autocut_analyze / autocut_render`（Tauri 命令走 `spawn_blocking` 不阻塞主线程）。
 - **前端纯逻辑与极简自动剪辑工作台**：
-  - [autocut-engine.ts](file:///d:/software/code/ideas/yuncai/apps/studio/src/core/video/autocut-engine.ts) + [autocut-engine.test.ts](file:///d:/software/code/ideas/yuncai/apps/studio/src/core/video/autocut-engine.test.ts)：SRT/VTT 解析、非破坏性保留区间推导、播放头切分、成片字幕时间轴重映射、FR-07 导出前质检（含语音截断风险检查）、FR-06 白名单受控 JSON 脚本执行器、工程序列化与恢复。
-  - [AutoCutWorkbench.tsx](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/pages/video/AutoCutWorkbench.tsx) 与 [SaiosVideoPage.tsx](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/pages/SaiosVideoPage.tsx) / [work-adapters.ts](file:///d:/software/code/ideas/yuncai/apps/studio/src/core/works/work-adapters.ts)：落地极简三步界面、试听/逐条或批量采纳建议、Undo/Redo 与工程快照、自动草稿恢复与关窗保护、与「作品」页双向打通重开。
+  - [autocut-engine.ts](../apps/studio/src/core/video/autocut-engine.ts) + [autocut-engine.test.ts](../apps/studio/src/core/video/autocut-engine.test.ts)：SRT/VTT 解析、非破坏性保留区间推导、播放头切分、成片字幕时间轴重映射、FR-07 导出前质检（含语音截断风险检查）、FR-06 白名单受控 JSON 脚本执行器、工程序列化与恢复。
+  - [AutoCutWorkbench.tsx](../apps/studio/src/saios/pages/video/AutoCutWorkbench.tsx) 与 [SaiosVideoPage.tsx](../apps/studio/src/saios/pages/SaiosVideoPage.tsx) / [work-adapters.ts](../apps/studio/src/core/works/work-adapters.ts)：落地极简三步界面、试听/逐条或批量采纳建议、Undo/Redo 与工程快照、自动草稿恢复与关窗保护、与「作品」页双向打通重开。
 
 ### 无界面自动验证结果
 - `pnpm --dir apps/studio build`（`tsc -b && vite build`）：**通过**
@@ -115,10 +115,10 @@
 - `git diff --check`：**通过**
 
 ### 切片 D 增量落地（L1 对话中枢 + 可选语音转写 + 可选 JEV 结构化复核 + 隔离 HTTP 全链路验收）
-- **可选语音转写（FR-03）**：[voice.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/voice.rs) 新增 `transcribe_segments_blocking`（请求 `verbose_json` 分段时间码，无分段时诚实标 `estimatedTiming: true`）；[autocut.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/autocut.rs) 新增 `transcribe_media`（FFmpeg 抽单声道 16kHz 音频 → 调用模型中心语音服务 → 清理临时文件），未配置时如实报错不编造文本。
-- **可选 JEV 结构化复核（FR-10）**：[autocut.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/autocut.rs) 新增 `jev_review_suggestions`，直接复用 `harness_rs::jev::build_request_body / parse_response` 与 [jev.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/jev.rs) 凭据读取；仅传已提取静音/文本结构化摘要（绝不传原视频/音频），记录请求/返回版本与耗时，未开启或 503/超时一律透明降级为 `source: "fallback"`。
-- **L1 对话中枢接入**：[dialogue_agent.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/dialogue_agent.rs) 注册受控审批工具 `create_autocut_project` 与 `looks_like_video_autocut` 意图路由；用户说「把这段视频自动剪辑去静音 / 粗剪」时进入人工确认审批，放行后执行真实 FFmpeg 分析并保存归档为新的 `kind: "autocut"` 工程、重读核验可重开，点击作品卡片直达自动剪辑工作台。
-- **隔离 HTTP API 全链路验收**（[autocut-api-acceptance.mjs](file:///d:/software/code/ideas/yuncai/apps/studio/scripts/autocut-api-acceptance.mjs)）：**8/8 通过**（真实 `saios_server.exe` + 隔离临时目录 + FFmpeg 合成测试片 + 127.0.0.1 确定性 Mock STT/JEV，零付费外网请求、零桌面/浏览器控制）。
+- **可选语音转写（FR-03）**：[voice.rs](../apps/studio/src-tauri/src/voice.rs) 新增 `transcribe_segments_blocking`（请求 `verbose_json` 分段时间码，无分段时诚实标 `estimatedTiming: true`）；[autocut.rs](../apps/studio/src-tauri/src/autocut.rs) 新增 `transcribe_media`（FFmpeg 抽单声道 16kHz 音频 → 调用模型中心语音服务 → 清理临时文件），未配置时如实报错不编造文本。
+- **可选 JEV 结构化复核（FR-10）**：[autocut.rs](../apps/studio/src-tauri/src/autocut.rs) 新增 `jev_review_suggestions`，直接复用 `harness_rs::jev::build_request_body / parse_response` 与 [jev.rs](../apps/studio/src-tauri/src/jev.rs) 凭据读取；仅传已提取静音/文本结构化摘要（绝不传原视频/音频），记录请求/返回版本与耗时，未开启或 503/超时一律透明降级为 `source: "fallback"`。
+- **L1 对话中枢接入**：[dialogue_agent.rs](../apps/studio/src-tauri/src/dialogue_agent/mod.rs) 注册受控审批工具 `create_autocut_project` 与 `looks_like_video_autocut` 意图路由；用户说「把这段视频自动剪辑去静音 / 粗剪」时进入人工确认审批，放行后执行真实 FFmpeg 分析并保存归档为新的 `kind: "autocut"` 工程、重读核验可重开，点击作品卡片直达自动剪辑工作台。
+- **隔离 HTTP API 全链路验收**（[autocut-api-acceptance.mjs](../apps/studio/scripts/autocut-api-acceptance.mjs)）：**8/8 通过**（真实 `saios_server.exe` + 隔离临时目录 + FFmpeg 合成测试片 + 127.0.0.1 确定性 Mock STT/JEV，零付费外网请求、零桌面/浏览器控制）。
 - **回归检查**：`cargo test --lib autocut` **6/6**、`dialogue_agent` **62/62**、`pnpm build` 通过、`vitest run` **40 文件 / 288 用例** 通过、`oxlint` 0 errors、`git diff --check` 通过。
 
 ### 真实窗口集中验收记录（2026-11-27，用户授权「可以控制电脑」后执行）
@@ -152,14 +152,14 @@
 
 ### 7.2 已完成增量清单
 1. **三大工坊渐进披露精简与暖纸语义配色统一**：
-   - [SaiosComicPage.tsx](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/pages/SaiosComicPage.tsx)：顶栏收拢为「项目选择 / 保存 / AI 拆镜 / 更多 ▾」，右栏 sticky 化并将提示词、角色锚点与画风收进折叠抽屉，消除 `#050d20`/`#fff` 等暗色硬编码。
-   - [SaiosMusicPage.tsx](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/pages/SaiosMusicPage.tsx)：横幅收拢为「保存 / 试听旋律 / 更多 ▾」，左栏曲风/情绪紧凑胶囊化并折叠音色参数，中栏步进音符格全面改用暖纸语义变量，折叠编曲与歌词备注。
-   - [SaiosCharacterPage.tsx](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/pages/SaiosCharacterPage.tsx)：顶栏收拢 JSON 导入导出与删除到「更多 ▾」，中栏将 5 个跨模块联动按钮收进「跨模块联动 ▾」下拉并折叠原型/服装/画风约束，右栏将「AI 生成立绘 / 生成三视图」就近置于立绘下方并折叠音色标签与本地图库绑定。
+   - [SaiosComicPage.tsx](../apps/studio/src/saios/pages/SaiosComicPage.tsx)：顶栏收拢为「项目选择 / 保存 / AI 拆镜 / 更多 ▾」，右栏 sticky 化并将提示词、角色锚点与画风收进折叠抽屉，消除 `#050d20`/`#fff` 等暗色硬编码。
+   - [SaiosMusicPage.tsx](../apps/studio/src/saios/pages/SaiosMusicPage.tsx)：横幅收拢为「保存 / 试听旋律 / 更多 ▾」，左栏曲风/情绪紧凑胶囊化并折叠音色参数，中栏步进音符格全面改用暖纸语义变量，折叠编曲与歌词备注。
+   - [SaiosCharacterPage.tsx](../apps/studio/src/saios/pages/SaiosCharacterPage.tsx)：顶栏收拢 JSON 导入导出与删除到「更多 ▾」，中栏将 5 个跨模块联动按钮收进「跨模块联动 ▾」下拉并折叠原型/服装/画风约束，右栏将「AI 生成立绘 / 生成三视图」就近置于立绘下方并折叠音色标签与本地图库绑定。
 2. **自动剪辑 P1/P2 全链路落地**：
-   - **说话人支持（P1）**：[voice.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/voice.rs) 与 [autocut.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/autocut.rs) 扩展 `speaker` 字段并写入导出 `.srt`；[autocut-engine.ts](file:///d:/software/code/ideas/yuncai/apps/studio/src/core/video/autocut-engine.ts) 新增 VTT/SRT 说话人解析、`assignHeuristicSpeakersByPause`、`renameTranscriptSpeaker`、`setCueSpeaker`；[AutoCutWorkbench.tsx](file:///d:/software/code/ideas/yuncai/apps/studio/src/saios/pages/video/AutoCutWorkbench.tsx) 接入筛选胶囊、批量改名与单条下拉调整。
-   - **多画幅一键批量派生（P1）**：[autocut.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/autocut.rs) 新增 `batch_render_autocut`（`autocut_batch_render` RPC），支持 `16:9 / 9:16 / 1:1` 勾选批量派生、单项故障隔离与逐片 `ffprobe` 核验。
-   - **NLE 专业剪辑工程导出（P2）**：[autocut.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/autocut.rs) 新增 `export_timeline_nle`（`autocut_export_timeline` RPC），将标准 `.otio` 与 XMEML v5 `.xml` 写入 `<dataDir>/exports/` 并附带镜头切点与带说话人的台词标记。
-   - 双端路由已注册至 [lib.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/lib.rs) 与 [http_bridge.rs](file:///d:/software/code/ideas/yuncai/apps/studio/src-tauri/src/http_bridge.rs)。
+   - **说话人支持（P1）**：[voice.rs](../apps/studio/src-tauri/src/voice.rs) 与 [autocut.rs](../apps/studio/src-tauri/src/autocut.rs) 扩展 `speaker` 字段并写入导出 `.srt`；[autocut-engine.ts](../apps/studio/src/core/video/autocut-engine.ts) 新增 VTT/SRT 说话人解析、`assignHeuristicSpeakersByPause`、`renameTranscriptSpeaker`、`setCueSpeaker`；[AutoCutWorkbench.tsx](../apps/studio/src/saios/pages/video/AutoCutWorkbench.tsx) 接入筛选胶囊、批量改名与单条下拉调整。
+   - **多画幅一键批量派生（P1）**：[autocut.rs](../apps/studio/src-tauri/src/autocut.rs) 新增 `batch_render_autocut`（`autocut_batch_render` RPC），支持 `16:9 / 9:16 / 1:1` 勾选批量派生、单项故障隔离与逐片 `ffprobe` 核验。
+   - **NLE 专业剪辑工程导出（P2）**：[autocut.rs](../apps/studio/src-tauri/src/autocut.rs) 新增 `export_timeline_nle`（`autocut_export_timeline` RPC），将标准 `.otio` 与 XMEML v5 `.xml` 写入 `<dataDir>/exports/` 并附带镜头切点与带说话人的台词标记。
+   - 双端路由已注册至 [lib.rs](../apps/studio/src-tauri/src/lib.rs) 与 [http_bridge.rs](../apps/studio/src-tauri/src/http_bridge.rs)。
 
 ### 7.3 实网联调探针结果（零密钥泄露）
 针对本机已配置的真实外部服务执行单次最小化实网联调（不修改用户数据，临时音频自动清理）：
@@ -173,7 +173,7 @@
 ### 7.4 无界面与真实窗口验证汇总
 - **前端构建与单测**：`pnpm --dir apps/studio build` 通过；`vitest run` **40 文件 / 290 用例** 全部通过；`oxlint` 变更文件 0 errors。
 - **Rust 单测**：`cargo test -p yuncai-studio --lib autocut` **7/7 通过**（含真实 FFmpeg 多画幅批导 + `.otio` + Premiere XMEML v5 帧边界验证）；`voice` **12/12 通过**。
-- **无界面隔离 HTTP API 验收**（[autocut-api-acceptance.mjs](file:///d:/software/code/ideas/yuncai/apps/studio/scripts/autocut-api-acceptance.mjs)）：**10/10 全部通过**。
+- **无界面隔离 HTTP API 验收**（[autocut-api-acceptance.mjs](../apps/studio/scripts/autocut-api-acceptance.mjs)）：**10/10 全部通过**。
 - **真实可见 Chromium 窗口验收（4/4 通过，0 页面异常，0 后端 5xx）**：逐张审阅漫画、音乐、角色与自动剪辑 P1/P2 实拍截图，确认暖纸视觉统一、默认收折生效、说话人筛选、多画幅批导与 `.otio`/`.xml` 导出全部正常。
 - **Tauri 2 Windows Release 安装包构建**：
   - 预编译 sidecar：`cargo build --release -p harness-rs` 通过；

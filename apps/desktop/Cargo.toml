@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 eframe.workspace = true
 image.workspace = true
-yz-kernel.workspace = true
+yz-kernel = { workspace = true, features = ["egui"] }
 yz-image-generate.workspace = true
 yz-image-edit.workspace = true
 yz-image-history.workspace = true

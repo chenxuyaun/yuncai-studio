@@ -66,10 +66,16 @@ pub fn expand_music_search_query(raw: &str) -> String {
         (&["八音盒", "音乐盒", "风铃"], &["music", "box"]),
         (&["悲伤", "催泪", "虐", "伤感"], &["sad", "piano"]),
         (&["弦乐", "小提琴"], &["sad", "violin"]),
-        (&["治愈", "温柔", "温暖", "日常"], &["warm", "gentle", "piano"]),
+        (
+            &["治愈", "温柔", "温暖", "日常"],
+            &["warm", "gentle", "piano"],
+        ),
         (&["日漫", "动漫", "二次元", "番剧"], &["anime", "piano"]),
         (&["纯爱", "恋", "浪漫", "甜蜜"], &["emotional", "piano"]),
-        (&["鼓点", "踩点", "燃", "节奏", "快闪", "轻快"], &["upbeat", "beat"]),
+        (
+            &["鼓点", "踩点", "燃", "节奏", "快闪", "轻快"],
+            &["upbeat", "beat"],
+        ),
         (&["钢琴"], &["piano"]),
         (&["雨"], &["ambient", "rain"]),
     ];
@@ -116,7 +122,11 @@ pub fn parse_openverse_audio_response(body: &serde_json::Value) -> Vec<NleMusicL
     };
     let mut out = Vec::new();
     for item in arr {
-        let stream_url = item.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let stream_url = item
+            .get("url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
         if !stream_url.starts_with("http") {
             continue;
         }
@@ -190,7 +200,10 @@ pub fn parse_openverse_audio_response(body: &serde_json::Value) -> Vec<NleMusicL
     out
 }
 
-pub(super) fn search_openverse_music(query: &str, page: u32) -> Result<Vec<NleMusicLibraryTrack>, String> {
+pub(super) fn search_openverse_music(
+    query: &str,
+    page: u32,
+) -> Result<Vec<NleMusicLibraryTrack>, String> {
     let url = format!(
         "https://api.openverse.org/v1/audio/?q={}&page_size=24&page={}",
         percent_encode_uri(query),
@@ -210,9 +223,18 @@ pub(super) fn search_openverse_music(query: &str, page: u32) -> Result<Vec<NleMu
 
 pub(super) fn wants_sfx_query(raw: &str) -> bool {
     let low = raw.trim().to_ascii_lowercase();
-    ["sfx", "音效", "sound effect", "foley", "whoosh", "boom", "ding", "pop"]
-        .iter()
-        .any(|k| low.contains(k) || raw.contains(k))
+    [
+        "sfx",
+        "音效",
+        "sound effect",
+        "foley",
+        "whoosh",
+        "boom",
+        "ding",
+        "pop",
+    ]
+    .iter()
+    .any(|k| low.contains(k) || raw.contains(k))
 }
 
 pub(super) fn is_low_quality_sfx_track(track: &NleMusicLibraryTrack) -> bool {
@@ -234,13 +256,10 @@ pub(super) fn is_low_quality_sfx_track(track: &NleMusicLibraryTrack) -> bool {
     if junk_words.iter().any(|w| low_title.contains(w)) {
         return true;
     }
-    track
-        .tags
-        .iter()
-        .any(|t| {
-            let lt = t.to_ascii_lowercase();
-            lt == "sfx" || lt == "sound-effect" || lt == "foley" || lt == "noise"
-        })
+    track.tags.iter().any(|t| {
+        let lt = t.to_ascii_lowercase();
+        lt == "sfx" || lt == "sound-effect" || lt == "foley" || lt == "noise"
+    })
 }
 
 pub fn filter_and_rank_music_tracks(
@@ -289,11 +308,14 @@ pub fn filter_and_rank_music_tracks(
         s
     };
 
-    filtered.sort_by(|a, b| score_of(b).cmp(&score_of(a)));
+    filtered.sort_by_key(|b| std::cmp::Reverse(score_of(b)));
     filtered
 }
 
-pub(super) fn search_archive_music(query: &str, page: u32) -> Result<Vec<NleMusicLibraryTrack>, String> {
+pub(super) fn search_archive_music(
+    query: &str,
+    page: u32,
+) -> Result<Vec<NleMusicLibraryTrack>, String> {
     let lucene_q = format!(
         "mediatype:audio AND format:\"VBR MP3\" AND licenseurl:*creativecommons* AND ({})",
         query
@@ -329,8 +351,11 @@ pub(super) fn search_archive_music(query: &str, page: u32) -> Result<Vec<NleMusi
         let creator = doc
             .get("creator")
             .and_then(|v| {
-                v.as_str()
-                    .or_else(|| v.as_array().and_then(|a| a.first()).and_then(|x| x.as_str()))
+                v.as_str().or_else(|| {
+                    v.as_array()
+                        .and_then(|a| a.first())
+                        .and_then(|x| x.as_str())
+                })
             })
             .unwrap_or("Internet Archive")
             .trim()
@@ -379,7 +404,11 @@ pub(super) fn search_archive_music(query: &str, page: u32) -> Result<Vec<NleMusi
                 .filter(|s| !s.is_empty())
                 .map(|t| format!("{t} · {album_title}"))
                 .unwrap_or_else(|| {
-                    let stem = name.rsplit('/').next().unwrap_or(name).trim_end_matches(".mp3");
+                    let stem = name
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(name)
+                        .trim_end_matches(".mp3");
                     format!("{stem} · {album_title}")
                 });
             let duration_sec = f
@@ -437,7 +466,10 @@ pub fn search_music_library_blocking(
     if tracks.is_empty() {
         let words: Vec<&str> = effective_query.split_whitespace().collect();
         if words.len() > 1
-            && matches!(words.last().copied(), Some("piano" | "violin" | "beat" | "rain"))
+            && matches!(
+                words.last().copied(),
+                Some("piano" | "violin" | "beat" | "rain")
+            )
         {
             let fallback_q = words.last().copied().unwrap_or("piano");
             let (fb_tracks, fb_warns) = run_query(fallback_q);
@@ -505,7 +537,10 @@ pub fn download_music_track_blocking(
             .call()
             .map_err(|e| format!("下载在线配乐失败：{e}"))?;
 
-        let ctype = resp.header("Content-Type").unwrap_or("").to_ascii_lowercase();
+        let ctype = resp
+            .header("Content-Type")
+            .unwrap_or("")
+            .to_ascii_lowercase();
         let ext = if guess_ext != "mp3" {
             guess_ext
         } else if ctype.contains("wav") {
@@ -555,4 +590,3 @@ pub fn download_music_track_blocking(
         waveform_peaks,
     })
 }
-

@@ -50,7 +50,11 @@ pub(crate) fn ffprobe_path() -> Result<PathBuf, String> {
     }
     if let Ok(paths) = std::env::var("PATH") {
         for dir in paths.split(if cfg!(windows) { ';' } else { ':' }) {
-            let name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+            let name = if cfg!(windows) {
+                "ffprobe.exe"
+            } else {
+                "ffprobe"
+            };
             let candidate = Path::new(dir).join(name);
             if candidate.is_file() {
                 return Ok(candidate);
@@ -354,7 +358,11 @@ pub(crate) fn parse_ffprobe_json(
         .to_owned();
     let mut duration_sec = format
         .get("duration")
-        .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()))
+        .and_then(|v| {
+            v.as_str()
+                .and_then(|s| s.parse::<f64>().ok())
+                .or_else(|| v.as_f64())
+        })
         .unwrap_or(0.0);
 
     let mut has_video = false;
@@ -372,10 +380,11 @@ pub(crate) fn parse_ffprobe_json(
     for s in &streams {
         let kind = s.get("codec_type").and_then(|v| v.as_str()).unwrap_or("");
         if duration_sec <= 0.0 {
-            if let Some(sd) = s
-                .get("duration")
-                .and_then(|v| v.as_str().and_then(|t| t.parse::<f64>().ok()).or_else(|| v.as_f64()))
-            {
+            if let Some(sd) = s.get("duration").and_then(|v| {
+                v.as_str()
+                    .and_then(|t| t.parse::<f64>().ok())
+                    .or_else(|| v.as_f64())
+            }) {
                 if sd > duration_sec {
                     duration_sec = sd;
                 }
@@ -383,7 +392,10 @@ pub(crate) fn parse_ffprobe_json(
         }
         if kind == "video" && !has_video {
             has_video = true;
-            video_codec = s.get("codec_name").and_then(|v| v.as_str()).map(str::to_owned);
+            video_codec = s
+                .get("codec_name")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned);
             width = s.get("width").and_then(|v| v.as_u64()).map(|n| n as u32);
             height = s.get("height").and_then(|v| v.as_u64()).map(|n| n as u32);
             fps = parse_ratio_fps(s.get("r_frame_rate").and_then(|v| v.as_str()));
@@ -391,10 +403,15 @@ pub(crate) fn parse_ffprobe_json(
             rotation_deg = extract_rotation(s);
         } else if kind == "audio" && !has_audio {
             has_audio = true;
-            audio_codec = s.get("codec_name").and_then(|v| v.as_str()).map(str::to_owned);
-            audio_sample_rate = s
-                .get("sample_rate")
-                .and_then(|v| v.as_str().and_then(|t| t.parse::<u32>().ok()).or_else(|| v.as_u64().map(|n| n as u32)));
+            audio_codec = s
+                .get("codec_name")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned);
+            audio_sample_rate = s.get("sample_rate").and_then(|v| {
+                v.as_str()
+                    .and_then(|t| t.parse::<u32>().ok())
+                    .or_else(|| v.as_u64().map(|n| n as u32))
+            });
             audio_channels = s.get("channels").and_then(|v| v.as_u64()).map(|n| n as u32);
         }
     }
@@ -517,7 +534,10 @@ pub fn probe_media(path: &Path) -> Result<MediaProbeResult, String> {
 }
 
 /// 解析 FFmpeg `silencedetect` 的 stderr 日志，返回有序静音区间。
-pub(crate) fn parse_silencedetect_stderr(stderr: &str, total_duration: f64) -> Vec<SilenceInterval> {
+pub(crate) fn parse_silencedetect_stderr(
+    stderr: &str,
+    total_duration: f64,
+) -> Vec<SilenceInterval> {
     let mut intervals: Vec<SilenceInterval> = Vec::new();
     let mut open_start: Option<f64> = None;
 
@@ -548,7 +568,7 @@ pub(crate) fn parse_silencedetect_stderr(stderr: &str, total_duration: f64) -> V
                         let dur = line
                             .split("silence_duration:")
                             .nth(1)
-                            .and_then(|s| s.trim().split_whitespace().next())
+                            .and_then(|s| s.split_whitespace().next())
                             .and_then(|s| s.parse::<f64>().ok())
                             .unwrap_or(0.0);
                         (end - dur).max(0.0)
@@ -576,7 +596,11 @@ pub(crate) fn parse_silencedetect_stderr(stderr: &str, total_duration: f64) -> V
         }
     }
 
-    intervals.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+    intervals.sort_by(|a, b| {
+        a.start
+            .partial_cmp(&b.start)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     intervals
 }
 
@@ -699,7 +723,10 @@ fn build_suggestions(
         } else {
             format!(
                 "检测到 {:.2}s 停顿（低于 {:.0}dB），建议缩短 {:.2}s 并保留 {:.2}s 自然呼吸间隙",
-                s.duration, params.noise_db, cut_len, keep_total.min(s.duration)
+                s.duration,
+                params.noise_db,
+                cut_len,
+                keep_total.min(s.duration)
             )
         };
         out.push(AutoCutSuggestion {
@@ -956,7 +983,12 @@ pub(crate) fn build_autocut_srt(cues: &[AutoCutSubtitleCue]) -> Option<String> {
         if text.is_empty() || cue.end <= cue.start + 0.05 {
             continue;
         }
-        let line = match cue.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let line = match cue
+            .speaker
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(sp) if !text.starts_with(sp) => format!("{sp}: {text}"),
             _ => text.to_owned(),
         };
@@ -975,11 +1007,7 @@ pub(crate) fn build_autocut_srt(cues: &[AutoCutSubtitleCue]) -> Option<String> {
     }
 }
 
-fn target_dimensions(
-    ratio: &str,
-    src_w: u32,
-    src_h: u32,
-) -> Option<(u32, u32)> {
+fn target_dimensions(ratio: &str, src_w: u32, src_h: u32) -> Option<(u32, u32)> {
     match ratio {
         "16:9" => Some((1920, 1080)),
         "9:16" => Some((1080, 1920)),
@@ -1075,7 +1103,8 @@ fn sanitize_output_stem(raw: Option<&str>) -> String {
     let cleaned: String = base
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c)
+            {
                 c
             } else {
                 '_'
@@ -1105,7 +1134,9 @@ pub fn render_autocut(
         return Err("时间线没有任何保留片段，请至少保留一段内容后再导出".to_owned());
     }
     if req.segments.len() > MAX_SEGMENTS {
-        return Err(format!("保留片段过多（上限 {MAX_SEGMENTS} 段），请适当合并相邻片段"));
+        return Err(format!(
+            "保留片段过多（上限 {MAX_SEGMENTS} 段），请适当合并相邻片段"
+        ));
     }
 
     let mut clean_segments: Vec<RetainedSegment> = Vec::with_capacity(req.segments.len());
@@ -1142,7 +1173,14 @@ pub fn render_autocut(
     let (out_w, out_h) = dims.unwrap_or((src_w, src_h));
     let target_fps = req.fps.or_else(|| {
         if probe.is_vfr {
-            Some(probe.avg_fps.or(probe.fps).unwrap_or(30.0).round().clamp(24.0, 60.0) as u32)
+            Some(
+                probe
+                    .avg_fps
+                    .or(probe.fps)
+                    .unwrap_or(30.0)
+                    .round()
+                    .clamp(24.0, 60.0) as u32,
+            )
         } else {
             None
         }
@@ -1358,7 +1396,10 @@ pub struct AutoCutTranscribeResponse {
 
 /// 可选语音转写（FR-03）：从源视频抽单声道 16kHz MP3 → 复用 `voice.rs` 已配置的语音服务。
 /// 未配置语音服务或音频超限时如实报错，绝不编造台词。
-pub fn transcribe_media(root: &Path, source_path: &str) -> Result<AutoCutTranscribeResponse, String> {
+pub fn transcribe_media(
+    root: &Path,
+    source_path: &str,
+) -> Result<AutoCutTranscribeResponse, String> {
     let config = crate::voice::resolve_config(root)?;
     let source = Path::new(source_path.trim());
     let probe = probe_media(source)?;
@@ -1559,7 +1600,10 @@ pub fn jev_review_suggestions(root: &Path, req: &JevReviewRequest) -> JevReviewR
         }
         Err(ureq::Error::Transport(t)) => {
             return fallback(
-                format!("无法连接 JEV 服务（{}），已平滑降级为本地规则建议。", t.kind()),
+                format!(
+                    "无法连接 JEV 服务（{}），已平滑降级为本地规则建议。",
+                    t.kind()
+                ),
                 latency_ms,
             );
         }
@@ -1578,7 +1622,9 @@ pub fn jev_review_suggestions(root: &Path, req: &JevReviewRequest) -> JevReviewR
     for it in &capped {
         if let Some(ans) = parsed.answers.get(&it.id) {
             let (decision, confidence) = match ans {
-                harness_rs::jev::JevAnswer::Choice { choice, confidence, .. } => {
+                harness_rs::jev::JevAnswer::Choice {
+                    choice, confidence, ..
+                } => {
                     let normalized = match choice.as_str() {
                         "safe_cut" | "needs_review" | "keep" => choice.clone(),
                         _ => "needs_review".to_owned(),
@@ -1586,11 +1632,23 @@ pub fn jev_review_suggestions(root: &Path, req: &JevReviewRequest) -> JevReviewR
                     (normalized, confidence.clamp(0.0, 1.0))
                 }
                 harness_rs::jev::JevAnswer::Noul { noul } => (
-                    if *noul >= 0.7 { "safe_cut" } else { "needs_review" }.to_owned(),
+                    if *noul >= 0.7 {
+                        "safe_cut"
+                    } else {
+                        "needs_review"
+                    }
+                    .to_owned(),
                     ((*noul - 0.5).abs() * 2.0).clamp(0.0, 1.0),
                 ),
-                harness_rs::jev::JevAnswer::Score { score, confidence, .. } => (
-                    if *score >= 0.7 { "safe_cut" } else { "needs_review" }.to_owned(),
+                harness_rs::jev::JevAnswer::Score {
+                    score, confidence, ..
+                } => (
+                    if *score >= 0.7 {
+                        "safe_cut"
+                    } else {
+                        "needs_review"
+                    }
+                    .to_owned(),
                     confidence.clamp(0.0, 1.0),
                 ),
             };
@@ -1658,7 +1716,9 @@ pub fn batch_render_autocut(
     for raw in &req.ratios {
         let norm = raw.trim().to_owned();
         if !matches!(norm.as_str(), "source" | "16:9" | "9:16" | "1:1") {
-            return Err(format!("不支持的导出画幅：{norm}（仅支持 source / 16:9 / 9:16 / 1:1）"));
+            return Err(format!(
+                "不支持的导出画幅：{norm}（仅支持 source / 16:9 / 9:16 / 1:1）"
+            ));
         }
         if !unique_ratios.contains(&norm) {
             unique_ratios.push(norm);
@@ -1800,7 +1860,7 @@ pub(crate) fn build_otio_json(
     subtitles: &[AutoCutSubtitleCue],
     fps: f64,
 ) -> (Value, usize) {
-    let safe_fps = if fps.is_finite() && fps >= 1.0 && fps <= 240.0 {
+    let safe_fps = if fps.is_finite() && (1.0..=240.0).contains(&fps) {
         round3(fps)
     } else {
         30.0
@@ -1844,7 +1904,12 @@ pub(crate) fn build_otio_json(
             if cue.start >= seg.start - 0.02 && cue.start < seg.end - 0.02 {
                 let cue_frame = (cue.start * safe_fps).round();
                 let cue_dur = ((cue.end.min(seg.end) - cue.start).max(0.0) * safe_fps).round();
-                let label = match cue.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let label = match cue
+                    .speaker
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     Some(sp) => format!("[{sp}] {}", cue.text.chars().take(48).collect::<String>()),
                     None => cue.text.chars().take(48).collect::<String>(),
                 };
@@ -1948,7 +2013,7 @@ pub(crate) fn build_premiere_xmeml_v5(
     subtitles: &[AutoCutSubtitleCue],
     fps: f64,
 ) -> (String, usize) {
-    let safe_fps = if fps.is_finite() && fps >= 1.0 && fps <= 240.0 {
+    let safe_fps = if fps.is_finite() && (1.0..=240.0).contains(&fps) {
         fps
     } else {
         30.0
@@ -2037,10 +2102,18 @@ pub(crate) fn build_premiere_xmeml_v5(
 
     let mut file_defined = false;
     for clip in &mapped_clips {
-        xml.push_str(&format!("          <clipitem id=\"clip-v-{}\">\n", clip.idx));
-        xml.push_str(&format!("            <name>{}</name>\n", xml_escape(&clip.name)));
+        xml.push_str(&format!(
+            "          <clipitem id=\"clip-v-{}\">\n",
+            clip.idx
+        ));
+        xml.push_str(&format!(
+            "            <name>{}</name>\n",
+            xml_escape(&clip.name)
+        ));
         xml.push_str("            <enabled>TRUE</enabled>\n");
-        xml.push_str(&format!("            <duration>{total_src_frames}</duration>\n"));
+        xml.push_str(&format!(
+            "            <duration>{total_src_frames}</duration>\n"
+        ));
         xml.push_str(&format!(
             "            <rate><timebase>{timebase}</timebase><ntsc>{ntsc_str}</ntsc></rate>\n"
         ));
@@ -2051,12 +2124,20 @@ pub(crate) fn build_premiere_xmeml_v5(
         if !file_defined {
             file_defined = true;
             xml.push_str("            <file id=\"file-1\">\n");
-            xml.push_str(&format!("              <name>{}</name>\n", xml_escape(&probe.file_name)));
-            xml.push_str(&format!("              <pathurl>{}</pathurl>\n", xml_escape(&path_url)));
+            xml.push_str(&format!(
+                "              <name>{}</name>\n",
+                xml_escape(&probe.file_name)
+            ));
+            xml.push_str(&format!(
+                "              <pathurl>{}</pathurl>\n",
+                xml_escape(&path_url)
+            ));
             xml.push_str(&format!(
                 "              <rate><timebase>{timebase}</timebase><ntsc>{ntsc_str}</ntsc></rate>\n"
             ));
-            xml.push_str(&format!("              <duration>{total_src_frames}</duration>\n"));
+            xml.push_str(&format!(
+                "              <duration>{total_src_frames}</duration>\n"
+            ));
             xml.push_str("              <media>\n");
             xml.push_str("                <video><samplecharacteristics>");
             xml.push_str(&format!("<width>{width}</width><height>{height}</height>"));
@@ -2087,10 +2168,18 @@ pub(crate) fn build_premiere_xmeml_v5(
         xml.push_str("        </format>\n");
         xml.push_str("        <track>\n");
         for clip in &mapped_clips {
-            xml.push_str(&format!("          <clipitem id=\"clip-a-{}\">\n", clip.idx));
-            xml.push_str(&format!("            <name>{}</name>\n", xml_escape(&clip.name)));
+            xml.push_str(&format!(
+                "          <clipitem id=\"clip-a-{}\">\n",
+                clip.idx
+            ));
+            xml.push_str(&format!(
+                "            <name>{}</name>\n",
+                xml_escape(&clip.name)
+            ));
             xml.push_str("            <enabled>TRUE</enabled>\n");
-            xml.push_str(&format!("            <duration>{total_src_frames}</duration>\n"));
+            xml.push_str(&format!(
+                "            <duration>{total_src_frames}</duration>\n"
+            ));
             xml.push_str(&format!(
                 "            <rate><timebase>{timebase}</timebase><ntsc>{ntsc_str}</ntsc></rate>\n"
             ));
@@ -2125,16 +2214,25 @@ pub(crate) fn build_premiere_xmeml_v5(
         }
         for cue in subtitles {
             if cue.start >= clip.seg_start - 0.02 && cue.start < clip.seg_end - 0.02 {
-                let offset_frames = ((cue.start.max(clip.seg_start) - clip.seg_start) * safe_fps).round() as u64;
+                let offset_frames =
+                    ((cue.start.max(clip.seg_start) - clip.seg_start) * safe_fps).round() as u64;
                 let tl_frame = clip.tl_start + offset_frames;
-                let name = match cue.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let name = match cue
+                    .speaker
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
                     Some(sp) => format!("[{sp}] {}", cue.text.chars().take(36).collect::<String>()),
                     None => cue.text.chars().take(36).collect::<String>(),
                 };
                 marker_count += 1;
                 xml.push_str("    <marker>\n");
                 xml.push_str(&format!("      <name>{}</name>\n", xml_escape(&name)));
-                xml.push_str(&format!("      <comment>{}</comment>\n", xml_escape(&cue.text)));
+                xml.push_str(&format!(
+                    "      <comment>{}</comment>\n",
+                    xml_escape(&cue.text)
+                ));
                 xml.push_str(&format!("      <in>{tl_frame}</in>\n"));
                 xml.push_str("      <out>-1</out>\n");
                 xml.push_str("    </marker>\n");
@@ -2292,7 +2390,9 @@ pub async fn autocut_probe_media(
     #[cfg(feature = "protocol-asset")]
     if result.has_video || result.has_audio {
         use tauri::Manager;
-        let _ = app.asset_protocol_scope().allow_file(Path::new(&result.path));
+        let _ = app
+            .asset_protocol_scope()
+            .allow_file(Path::new(&result.path));
     }
     Ok(result)
 }
@@ -2411,8 +2511,18 @@ mod tests {
     #[test]
     fn builds_valid_trim_and_concat_filter_graph() {
         let segs = vec![
-            RetainedSegment { id: "1".into(), start: 0.0, end: 2.0, label: "A".into() },
-            RetainedSegment { id: "2".into(), start: 4.0, end: 6.0, label: "B".into() },
+            RetainedSegment {
+                id: "1".into(),
+                start: 0.0,
+                end: 2.0,
+                label: "A".into(),
+            },
+            RetainedSegment {
+                id: "2".into(),
+                start: 4.0,
+                end: 6.0,
+                label: "B".into(),
+            },
         ];
         let (graph, v, a) = build_autocut_filter_graph(&segs, true, Some((1280, 720)), None, 720);
         assert!(graph.contains("trim=start=0.000:end=2.000"));
@@ -2430,23 +2540,54 @@ mod tests {
         if ffprobe_path().is_err() {
             return;
         }
-        let dir = std::env::temp_dir().join(format!("yc-autocut-{}", uuid::Uuid::new_v4().simple()));
+        let dir =
+            std::env::temp_dir().join(format!("yc-autocut-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("sample.mp4");
 
         // 合成 6 秒测试视频：0-2s 440Hz 声音 + 蓝屏；2-4s 静音 + 红屏；4-6s 660Hz 声音 + 绿屏
         let status = Command::new(&ffmpeg)
             .args([
-                "-y", "-hide_banner", "-loglevel", "error",
-                "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=2:r=24",
-                "-f", "lavfi", "-i", "color=c=red:s=320x240:d=2:r=24",
-                "-f", "lavfi", "-i", "color=c=green:s=320x240:d=2:r=24",
-                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
-                "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo:d=2",
-                "-f", "lavfi", "-i", "sine=frequency=660:duration=2",
-                "-filter_complex", "[0:v][3:a][1:v][4:a][2:v][5:a]concat=n=3:v=1:a=1[v][a]",
-                "-map", "[v]", "-map", "[a]",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=blue:s=320x240:d=2:r=24",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=red:s=320x240:d=2:r=24",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=green:s=320x240:d=2:r=24",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=44100:cl=stereo:d=2",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=660:duration=2",
+                "-filter_complex",
+                "[0:v][3:a][1:v][4:a][2:v][5:a]concat=n=3:v=1:a=1[v][a]",
+                "-map",
+                "[v]",
+                "-map",
+                "[a]",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
                 &src.to_string_lossy(),
             ])
             .status()
@@ -2467,7 +2608,10 @@ mod tests {
         assert!(!first.from_cache);
         assert!(first.probe.has_video && first.probe.has_audio);
         assert!(!first.silences.is_empty(), "应当检测到 2-4s 的静音区间");
-        assert!(!first.scene_cuts.is_empty(), "应当检测到红/绿切换的镜头切点");
+        assert!(
+            !first.scene_cuts.is_empty(),
+            "应当检测到红/绿切换的镜头切点"
+        );
         assert!(first.removed_duration_sec > 1.0, "应建议裁剪超过 1 秒静音");
 
         // 二次同参分析应命中指纹缓存
@@ -2607,8 +2751,18 @@ mod tests {
             warnings: vec![],
         };
         let segs = vec![
-            RetainedSegment { id: "seg-1".into(), start: 0.0, end: 2.0, label: "开场".into() },
-            RetainedSegment { id: "seg-2".into(), start: 4.0, end: 7.0, label: "主体".into() },
+            RetainedSegment {
+                id: "seg-1".into(),
+                start: 0.0,
+                end: 2.0,
+                label: "开场".into(),
+            },
+            RetainedSegment {
+                id: "seg-2".into(),
+                start: 4.0,
+                end: 7.0,
+                label: "主体".into(),
+            },
         ];
         let subs = vec![AutoCutSubtitleCue {
             start: 0.5,
@@ -2620,14 +2774,21 @@ mod tests {
 
         let (otio, otio_markers) = build_otio_json("访谈", &probe, &segs, &[5.0], &subs, 30.0);
         assert_eq!(otio["OTIO_SCHEMA"], "Timeline.1");
-        assert_eq!(otio["tracks"]["children"][0]["children"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            otio["tracks"]["children"][0]["children"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         assert_eq!(otio_markers, 2);
         assert_eq!(
             otio["tracks"]["children"][0]["children"][0]["media_references"]["DEFAULT_MEDIA"]["target_url"],
             "file:///D:/clips/interview%20demo.mp4"
         );
 
-        let (xml, xml_markers) = build_premiere_xmeml_v5("访谈", &probe, &segs, &[5.0], &subs, 30.0);
+        let (xml, xml_markers) =
+            build_premiere_xmeml_v5("访谈", &probe, &segs, &[5.0], &subs, 30.0);
         assert_eq!(xml_markers, 2);
         // 第 1 段 0..2s @30fps => start=0, end=60, in=0, out=60
         assert!(xml.contains("<start>0</start>\n            <end>60</end>\n            <in>0</in>\n            <out>60</out>"));

@@ -25,13 +25,12 @@ use crate::dsh_bridge::{
 };
 use crate::job_store::JobStore;
 use crate::saios_store::{
-    self, CharacterCard, ComicPanel, ComicProject, DialogueMessage, DialogueStore, MusicSection,
-    MusicTrack, NovelBook, NovelChapter, NovelCharacterState, NovelRevision, VideoClipDraft,
-    VideoProjectRecord, character_list, character_save, comic_list, comic_save,
-    ensure_dialogue_store, knowledge_list, music_list, music_save, new_id, novel_list, novel_save,
-    now_secs, store_mutex, video_project_list, video_project_save,
+    self, CharacterCard, ComicPanel, ComicProject, DialogueMessage, DialogueStore, MusicTrack,
+    NovelBook, NovelChapter, NovelRevision, VideoClipDraft, VideoProjectRecord, character_list,
+    character_save, comic_list, comic_save, ensure_dialogue_store, knowledge_list, music_list,
+    music_save, new_id, novel_list, novel_save, now_secs, store_mutex, video_project_list,
+    video_project_save,
 };
-
 
 mod types;
 pub use types::*;
@@ -286,10 +285,12 @@ fn prepare_dialogue_send(
         .ok_or_else(|| "THREAD_NOT_FOUND::对话线程不存在，请刷新或新建会话".to_owned())?;
 
     let agent_id = store.threads[idx].agent_id.clone();
-    let previous_bot_id = store.threads[idx]
-        .routed_bot_id
-        .clone()
-        .or_else(|| agent_id.as_deref().filter(|id| *id != "auto").map(str::to_owned));
+    let previous_bot_id = store.threads[idx].routed_bot_id.clone().or_else(|| {
+        agent_id
+            .as_deref()
+            .filter(|id| *id != "auto")
+            .map(str::to_owned)
+    });
     let handoff_parent_run_id = store.threads[idx].handoff_parent_run_id.clone();
     let handoff_depth = store.threads[idx].handoff_depth;
     let is_handoff_request = handoff_parent_run_id.as_ref().is_some_and(|parent| {
@@ -302,15 +303,19 @@ fn prepare_dialogue_send(
         agent_id.as_deref(),
         "text",
     )?;
-    let explicitly_mentioned_bot = !is_handoff_request && selected_bot
+    let explicitly_mentioned_bot = !is_handoff_request
+        && selected_bot
+            .as_ref()
+            .is_some_and(|bot| saios_store::agent_bot_prompt_mentions_bot(user_text, bot));
+    let handoff_from_bot_id = selected_bot
         .as_ref()
-        .is_some_and(|bot| saios_store::agent_bot_prompt_mentions_bot(user_text, bot));
-    let handoff_from_bot_id = selected_bot.as_ref().and_then(|bot| {
-        explicitly_mentioned_bot
-            .then(|| previous_bot_id.clone())
-            .flatten()
-            .filter(|previous| previous != &bot.id)
-    }).or(inherited_handoff_from_bot_id);
+        .and_then(|bot| {
+            explicitly_mentioned_bot
+                .then(|| previous_bot_id.clone())
+                .flatten()
+                .filter(|previous| previous != &bot.id)
+        })
+        .or(inherited_handoff_from_bot_id);
     let routed_bot_id = selected_bot.as_ref().map(|profile| profile.id.clone());
 
     let (vision_images, persisted_images) = if !attached_images.is_empty() {
@@ -393,7 +398,9 @@ fn prepare_dialogue_send(
         })
     };
 
-    let profile_skill = selected_bot.as_ref().and_then(|profile| profile.skill_id.as_deref());
+    let profile_skill = selected_bot
+        .as_ref()
+        .and_then(|profile| profile.skill_id.as_deref());
     let effective_skill = if explicitly_mentioned_bot && bot_turn_overrode_thread {
         // The previous Bot's UI-selected skill is stale during a direct handoff; use the
         // target Bot's configured default for this turn without changing the thread default.
@@ -538,7 +545,6 @@ pub fn dialogue_agent_send(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn start_stream_internal(
     root: &Path,
     thread_id: &str,
@@ -599,9 +605,10 @@ fn start_stream_internal(
 
     let threads_snapshot = prep.threads_after_user.clone();
     let idem_key = prep.clean_idem.clone();
-    let is_handoff_request = prep.handoff_parent_run_id.as_ref().is_some_and(|parent| {
-        idem_key.as_deref() == Some(bot_handoff_request_id(parent).as_str())
-    });
+    let is_handoff_request = prep
+        .handoff_parent_run_id
+        .as_ref()
+        .is_some_and(|parent| idem_key.as_deref() == Some(bot_handoff_request_id(parent).as_str()));
     let root_buf = root.to_path_buf();
     let tid = thread_id.to_owned();
     let pid_opt = provider_id.map(str::to_owned);
@@ -681,11 +688,16 @@ fn start_stream_internal(
                 }
                 if is_handoff_request {
                     let _ = saios_store::update_dialogue_store(&root_buf, |store| {
-                        let user_message = store.threads.iter_mut()
+                        let user_message = store
+                            .threads
+                            .iter_mut()
                             .find(|thread| thread.id == tid)
-                            .and_then(|thread| thread.messages.iter_mut().find(|message| {
-                                message.role == "user" && message.run_id.as_deref() == Some(rid_clone.as_str())
-                            }));
+                            .and_then(|thread| {
+                                thread.messages.iter_mut().find(|message| {
+                                    message.role == "user"
+                                        && message.run_id.as_deref() == Some(rid_clone.as_str())
+                                })
+                            });
                         if let Some(message) = user_message {
                             message.delivery_status = Some("failed".to_owned());
                         }
@@ -940,15 +952,27 @@ pub fn dialogue_agent_bot_handoff_status(
     parent_run_id: &str,
 ) -> Result<Value, String> {
     let store = saios_store::read_dialogue_store(root);
-    let Some(thread) = store.threads.iter().find(|thread| {
-        thread.handoff_parent_run_id.as_deref() == Some(parent_run_id)
-    }) else {
+    let Some(thread) = store
+        .threads
+        .iter()
+        .find(|thread| thread.handoff_parent_run_id.as_deref() == Some(parent_run_id))
+    else {
         return Ok(json!({ "status": "missing" }));
     };
     let request_id = bot_handoff_request_id(parent_run_id);
-    let user = thread.messages.iter().find(|message| {
-        message.role == "user" && message.idempotency_key.as_deref() == Some(request_id.as_str())
-    }).or_else(|| thread.messages.iter().find(|message| message.role == "user"));
+    let user = thread
+        .messages
+        .iter()
+        .find(|message| {
+            message.role == "user"
+                && message.idempotency_key.as_deref() == Some(request_id.as_str())
+        })
+        .or_else(|| {
+            thread
+                .messages
+                .iter()
+                .find(|message| message.role == "user")
+        });
     let accepted = idem_lookup(root, &thread.id, &request_id);
     let active = dialogue_agent_streams_active(Some(&thread.id));
     let child = read_json_or::<DialogueRunStore>(&runs_path(root))
@@ -972,11 +996,15 @@ pub fn dialogue_agent_bot_handoff_status(
     let status = match child.as_ref().map(|run| run.status.as_str()) {
         Some("failed") => "failed",
         Some("cancelled" | "stopped") => "cancelled",
-        Some("reply_only" | "completed" | "artifact_saved" | "artifact_verified" | "adopted") => "completed",
+        Some("reply_only" | "completed" | "artifact_saved" | "artifact_verified" | "adopted") => {
+            "completed"
+        }
         Some("awaiting_approval" | "awaiting_confirmation") => "awaiting_approval",
         Some("task_created" | "reconcile_pending" | "cancel_requested") => "pending",
         _ if is_active => "running",
-        _ if user.and_then(|message| message.delivery_status.as_deref()) == Some("failed") => "failed",
+        _ if user.and_then(|message| message.delivery_status.as_deref()) == Some("failed") => {
+            "failed"
+        }
         _ if user.is_some() || child.is_some() => "interrupted",
         _ => "not_started",
     };
@@ -1068,7 +1096,6 @@ pub fn dialogue_agent_regenerate(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 // ── 多步骤创作任务：脚本 → 六镜 → 连续性检查 → 修订 → 预览 → 确认写入 ──
 
 const DEFAULT_SHOT_COUNT: u32 = 6;
@@ -1208,8 +1235,8 @@ fn parse_shot_count_spec(text: &str) -> ShotCountSpec {
             continue;
         }
         if let Some((n0, j0)) = parse_cn_numeral_at(&chars, i, &cn_value) {
-            let mut n = n0;
-            let mut j = j0;
+            let n = n0;
+            let j = j0;
             let mut k = j;
             while k < chars.len() && chars[k].is_whitespace() {
                 k += 1;
@@ -2046,7 +2073,7 @@ fn plan_music_section_edit(
         })
         .ok_or_else(|| format!("找不到音乐曲目 {track_id}"))?;
     const NOTES_PER_BAR: usize = 4;
-    let total_bars = (track.notes.len() + NOTES_PER_BAR - 1) / NOTES_PER_BAR;
+    let total_bars = track.notes.len().div_ceil(NOTES_PER_BAR);
     if total_bars == 0 {
         return Err("这首曲目还没有音符，无法按小节编辑".to_owned());
     }
@@ -2181,8 +2208,8 @@ fn looks_like_batch_backfill(text: &str) -> bool {
         "把所有完成",
         "全部写回",
     ]
-        .iter()
-        .any(|k| t.contains(k))
+    .iter()
+    .any(|k| t.contains(k))
 }
 
 fn looks_like_image_result_apply(text: &str) -> bool {
@@ -2602,7 +2629,6 @@ struct TextOverlay {
     opacity: f32,
     font_file: String,
     line_height: f64,
-    align: String,
     blend_mode: String,
 }
 
@@ -2797,7 +2823,6 @@ fn collect_export_nodes(
                     opacity,
                     font_file,
                     line_height,
-                    align,
                     blend_mode: blend.to_owned(),
                 });
             }
@@ -3343,7 +3368,6 @@ fn render_comic_page(
                 opacity: 1.0,
                 font_file: "C:/Windows/Fonts/msyh.ttc".to_owned(),
                 line_height: 1.4,
-                align: "left".to_owned(),
                 blend_mode: "normal".to_owned(),
             });
         }
@@ -3371,7 +3395,6 @@ fn render_comic_page(
                 opacity: 1.0,
                 font_file: "C:/Windows/Fonts/msyh.ttc".to_owned(),
                 line_height: 1.35,
-                align: "left".to_owned(),
                 blend_mode: "normal".to_owned(),
             });
         }
@@ -3385,7 +3408,6 @@ fn render_comic_page(
         opacity: 1.0,
         font_file: "C:/Windows/Fonts/msyh.ttc".to_owned(),
         line_height: 1.2,
-        align: "right".to_owned(),
         blend_mode: "normal".to_owned(),
     });
     if let Some(parent) = out_path.parent() {
@@ -3606,9 +3628,7 @@ pub fn dialogue_pending_image_jobs(
     if thread.project_id.as_deref() != Some(project_id) {
         return Err("当前对话未绑定该项目，已拒绝跨项目读取待回填任务".to_owned());
     }
-    let work_key = work_key
-        .map(str::trim)
-        .filter(|key| !key.is_empty());
+    let work_key = work_key.map(str::trim).filter(|key| !key.is_empty());
     if let Some(expected_work) = work_key {
         if thread.work_key.as_deref() != Some(expected_work) {
             return Err("当前对话未绑定该目标作品，已拒绝跨作品读取待回填任务".to_owned());
@@ -3617,7 +3637,8 @@ pub fn dialogue_pending_image_jobs(
 
     const MAX_ITEMS: usize = 256;
     let mut pending = pending_image_jobs(root, project_id);
-    pending.retain(|(_, binding)| binding.get("threadId").and_then(Value::as_str) == Some(thread_id));
+    pending
+        .retain(|(_, binding)| binding.get("threadId").and_then(Value::as_str) == Some(thread_id));
     if let Some(expected_work) = work_key {
         pending.retain(|(_, binding)| {
             binding.get("workKey").and_then(Value::as_str) == Some(expected_work)
@@ -3762,8 +3783,8 @@ fn looks_like_image_jobs_status(text: &str) -> bool {
         "跑到哪",
         "生成了吗",
     ]
-        .iter()
-        .any(|k| t.contains(k))
+    .iter()
+    .any(|k| t.contains(k))
         || (t.contains("生图任务") && ["状态", "进度", "查询"].iter().any(|k| t.contains(k)))
 }
 
@@ -3881,6 +3902,607 @@ fn json_object_hash(value: &Value) -> String {
     short_content_hash(&[&serde_json::to_string(value).unwrap_or_default()])
 }
 
+#[inline(never)]
+fn locate_novel_object(
+    root: &Path,
+    work: &ScopedWorkSummary,
+    query: &str,
+    forced_kind: Option<&str>,
+) -> Result<(Vec<LocatedObject>, String), String> {
+    let want = |k: &str| forced_kind == Some(k);
+    let book = novel_list(root)
+        .get("books")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
+                .find(|b| b.id == work.id)
+        })
+        .ok_or_else(|| format!("找不到小说《{}》（可能已被删除）", work.title))?;
+    let chapter_ord = ordinal_after_di(query, &['章', '节', '回']);
+    let chapter = book.chapters.iter().find(|c| {
+        chapter_ord
+            .map(|n| {
+                c.title.contains(&format!("第{n}章")) || c.title.contains(&format!("第 {n} 章"))
+            })
+            .unwrap_or(false)
+            || (!c.title.trim().is_empty() && query.contains(c.title.trim()))
+            || (book.chapters.len() == 1 && chapter_ord.is_none())
+    });
+    if let Some(n) = chapter_ord {
+        if chapter.is_none() {
+            let titles = book
+                .chapters
+                .iter()
+                .map(|c| c.title.clone())
+                .collect::<Vec<_>>()
+                .join("、");
+            return Err(format!(
+                "第 {n} 章不存在；这本书共 {} 章（{titles}）。",
+                book.chapters.len()
+            ));
+        }
+    }
+    let wants_revision = query.contains("修订")
+        || query.contains("版本")
+        || query.contains("稿")
+        || ordinal_after_di(query, &['版']).is_some()
+        || want("revision")
+        || want("version");
+    if wants_revision {
+        let mut revisions: Vec<(String, String, &NovelRevision)> = Vec::new();
+        for c in &book.chapters {
+            if let Some(ref target) = chapter {
+                if target.id != c.id {
+                    continue;
+                }
+            }
+            for r in &c.revisions {
+                revisions.push((c.id.clone(), c.title.clone(), r));
+            }
+        }
+        if revisions.is_empty() {
+            return Ok((
+                vec![LocatedObject {
+                    kind: "chapter".to_owned(),
+                    id: chapter
+                        .map(|c| c.id.clone())
+                        .unwrap_or_else(|| book.id.clone()),
+                    parent_id: None,
+                    label: chapter
+                        .map(|c| c.title.clone())
+                        .unwrap_or_else(|| book.title.clone()),
+                    version: chapter
+                        .map(|c| short_content_hash(&[&c.content]))
+                        .unwrap_or_else(|| work.version_token.clone()),
+                    detail: "这本书还没有修订稿版本；可先在小说工作室保存一版修订稿。".to_owned(),
+                }],
+                "目标章节目前没有修订稿".to_owned(),
+            ));
+        }
+        let rev_ord = ordinal_after_di(query, &['版']);
+        let label_matches: Vec<(String, String, &NovelRevision)> = revisions
+            .iter()
+            .filter(|(_, _, r)| !r.label.trim().is_empty() && query.contains(r.label.trim()))
+            .cloned()
+            .collect();
+        // 只有「版本序号 / 唯一标签 / 唯一的修订稿」才直接落库；
+        // 多章都有一版「修订稿」时必须返回选项，不能按时间猜。
+        let chosen = if let Some(n) = rev_ord {
+            revisions.get(n.saturating_sub(1) as usize).cloned()
+        } else if label_matches.len() == 1 {
+            Some(label_matches[0].clone())
+        } else if revisions.len() == 1 {
+            Some(revisions[0].clone())
+        } else {
+            None
+        };
+        if let Some((chapter_id, chapter_title, rev)) = chosen {
+            return Ok((
+                vec![LocatedObject {
+                    kind: "revision".to_owned(),
+                    id: rev.id.clone(),
+                    parent_id: Some(chapter_id.clone()),
+                    label: format!("{chapter_title} · 修订稿「{}」", rev.label),
+                    version: short_content_hash(&[&rev.content]),
+                    detail: format!(
+                        "{} 字 · 保存时间 {}",
+                        rev.content.chars().count(),
+                        rev.created_at
+                    ),
+                }],
+                String::new(),
+            ));
+        }
+        let options = revisions
+            .iter()
+            .map(|(chapter_id, chapter_title, rev)| LocatedObject {
+                kind: "revision".to_owned(),
+                id: rev.id.clone(),
+                parent_id: Some(chapter_id.clone()),
+                label: format!("{chapter_title} · 修订稿「{}」", rev.label),
+                version: short_content_hash(&[&rev.content]),
+                detail: format!(
+                    "{} 字 · 保存时间 {}",
+                    rev.content.chars().count(),
+                    rev.created_at
+                ),
+            })
+            .collect::<Vec<_>>();
+        return Ok((
+            options,
+            "这本书有多个修订稿版本，请说明是哪一章或哪一版".to_owned(),
+        ));
+    }
+    if let Some(c) = chapter {
+        return Ok((
+            vec![LocatedObject {
+                kind: "chapter".to_owned(),
+                id: c.id.clone(),
+                parent_id: Some(book.id.clone()),
+                label: c.title.clone(),
+                version: short_content_hash(&[&c.content]),
+                detail: format!(
+                    "{} 字 · {} 个版本",
+                    c.content.chars().count(),
+                    c.revisions.len()
+                ),
+            }],
+            String::new(),
+        ));
+    }
+    let options = book
+        .chapters
+        .iter()
+        .map(|c| LocatedObject {
+            kind: "chapter".to_owned(),
+            id: c.id.clone(),
+            parent_id: Some(book.id.clone()),
+            label: c.title.clone(),
+            version: short_content_hash(&[&c.content]),
+            detail: format!("{} 字", c.content.chars().count()),
+        })
+        .collect::<Vec<_>>();
+    Ok((options, "这本书有多章，请说明是哪一章".to_owned()))
+}
+
+#[inline(never)]
+fn locate_video_project_object(
+    root: &Path,
+    work: &ScopedWorkSummary,
+    query: &str,
+) -> Result<(Vec<LocatedObject>, String), String> {
+    let record = video_project_list(root)
+        .get("projects")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
+                .find(|p| p.id == work.id)
+        })
+        .ok_or_else(|| format!("找不到视频工程《{}》（可能已被删除）", work.title))?;
+    let shot_ord =
+        ordinal_after_di(query, &['镜', '段']).or_else(|| ordinal_after_di(query, &['个']));
+    let clip_ord = ordinal_after_di(query, &['段', '片']);
+    let use_clip = query.contains("片段") || query.contains("素材") || query.contains("时间线");
+    if use_clip && !record.clips.is_empty() {
+        let idx = clip_ord.unwrap_or(1).saturating_sub(1) as usize;
+        if let Some(clip) = record.clips.get(idx) {
+            let name = std::path::Path::new(&clip.asset_path)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| clip.asset_path.clone());
+            return Ok((
+                vec![LocatedObject {
+                    kind: "clip".to_owned(),
+                    id: format!("clip-{}", idx + 1),
+                    parent_id: Some(record.id.clone()),
+                    label: format!("第 {} 个片段 · {}", idx + 1, name),
+                    version: short_content_hash(&[&clip.asset_path, &clip.prompt]),
+                    detail: clip.asset_path.clone(),
+                }],
+                String::new(),
+            ));
+        }
+        return Err(format!(
+            "第 {} 个片段不存在；这个工程共 {} 个片段。",
+            idx + 1,
+            record.clips.len()
+        ));
+    }
+    if record.shots.is_empty() {
+        return Err(
+            "这个视频工程还没有结构化分镜（shots）；先在视频工作室用分镜脚本生成镜头。"
+                .to_owned(),
+        );
+    }
+    if let Some(n) = shot_ord {
+        let idx = n.saturating_sub(1) as usize;
+        if let Some(shot) = record.shots.get(idx) {
+            let title = shot.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let duration = shot.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let id = shot
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("shot-{}", idx + 1));
+            let has_keyframe = shot
+                .get("keyframePath")
+                .and_then(|v| v.as_str())
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+            return Ok((
+                vec![LocatedObject {
+                    kind: "shot".to_owned(),
+                    id,
+                    parent_id: Some(record.id.clone()),
+                    label: if title.trim().is_empty() {
+                        format!("第 {} 镜", n)
+                    } else {
+                        format!("第 {} 镜 · {title}", n)
+                    },
+                    version: json_object_hash(shot),
+                    detail: format!(
+                        "{duration:.1} 秒 · {}",
+                        if has_keyframe {
+                            "已有关键帧"
+                        } else {
+                            "暂无关键帧"
+                        }
+                    ),
+                }],
+                String::new(),
+            ));
+        }
+        return Err(format!(
+            "第 {n} 镜不存在；这个工程共 {} 镜。",
+            record.shots.len()
+        ));
+    }
+    let options = record
+        .shots
+        .iter()
+        .enumerate()
+        .map(|(i, shot)| LocatedObject {
+            kind: "shot".to_owned(),
+            id: shot
+                .get("id")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("shot-{}", i + 1)),
+            parent_id: Some(record.id.clone()),
+            label: shot
+                .get("title")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| format!("第 {} 镜 · {s}", i + 1))
+                .unwrap_or_else(|| format!("第 {} 镜", i + 1)),
+            version: json_object_hash(shot),
+            detail: shot
+                .get("duration")
+                .and_then(|v| v.as_f64())
+                .map(|d| format!("{d:.1} 秒"))
+                .unwrap_or_default(),
+        })
+        .collect::<Vec<_>>();
+    Ok((options, "这个工程有多镜，请说明是哪一镜".to_owned()))
+}
+
+#[inline(never)]
+fn locate_comic_object(
+    root: &Path,
+    work: &ScopedWorkSummary,
+    query: &str,
+) -> Result<(Vec<LocatedObject>, String), String> {
+    let comic = comic_list(root)
+        .get("projects")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
+                .find(|c| c.id == work.id)
+        })
+        .ok_or_else(|| format!("找不到漫画《{}》（可能已被删除）", work.title))?;
+    // 本地漫画目前没有页模型：按每页 4 格做确定性分页，页/格都换算回真实 panel.index。
+    const PANELS_PER_PAGE: usize = 4;
+    let page = ordinal_after_di(query, &['页']);
+    let panel_no = ordinal_after_di(query, &['格']).or_else(|| ordinal_after_di(query, &['个']));
+    let target_index = match (page, panel_no) {
+        (Some(p), Some(n)) => (p.saturating_sub(1) as usize) * PANELS_PER_PAGE + n as usize,
+        (Some(p), None) => (p.saturating_sub(1) as usize) * PANELS_PER_PAGE + 1,
+        (None, Some(n)) => n as usize,
+        (None, None) => 0,
+    };
+    if target_index > 0 {
+        if let Some(panel) = comic.panels.iter().find(|p| p.index == target_index) {
+            let page_no = (target_index - 1) / PANELS_PER_PAGE + 1;
+            let within = (target_index - 1) % PANELS_PER_PAGE + 1;
+            return Ok((
+                vec![LocatedObject {
+                    kind: "panel".to_owned(),
+                    id: panel.id.clone(),
+                    parent_id: Some(comic.id.clone()),
+                    label: format!("第 {page_no} 页第 {within} 格（{}）", panel.shot),
+                    version: short_content_hash(&[&serde_json::to_string(panel)
+                        .unwrap_or_default()]),
+                    detail: format!("{} · {}", panel.description, panel.dialogue),
+                }],
+                String::new(),
+            ));
+        }
+        return Err(format!(
+            "第 {} 格不存在；这份漫画共 {} 格（按每页 {PANELS_PER_PAGE} 格分页）。",
+            target_index,
+            comic.panels.len()
+        ));
+    }
+    let options = comic
+        .panels
+        .iter()
+        .map(|p| LocatedObject {
+            kind: "panel".to_owned(),
+            id: p.id.clone(),
+            parent_id: Some(comic.id.clone()),
+            label: format!(
+                "第 {} 页第 {} 格（{}）",
+                (p.index - 1) / PANELS_PER_PAGE + 1,
+                (p.index - 1) % PANELS_PER_PAGE + 1,
+                p.shot
+            ),
+            version: short_content_hash(&[&serde_json::to_string(p).unwrap_or_default()]),
+            detail: format!("{} · {}", p.description, p.dialogue),
+        })
+        .collect::<Vec<_>>();
+    Ok((options, "这份漫画有多格，请说明是哪一页哪一格".to_owned()))
+}
+
+#[inline(never)]
+fn locate_image_studio_object(
+    root: &Path,
+    work: &ScopedWorkSummary,
+    query: &str,
+) -> Result<(Vec<LocatedObject>, String), String> {
+    let doc = design_db::load_document(root, &work.id)?
+        .ok_or_else(|| format!("找不到设计工程《{}》（可能已被删除）", work.title))?;
+    let value: Value = serde_json::from_str(&doc.doc_json).unwrap_or(Value::Null);
+    let layer_ord = ordinal_after_di(query, &['层']);
+    let children = value
+        .get("children")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    if let Some(n) = layer_ord {
+        if let Some(child) = children.get(n.saturating_sub(1) as usize) {
+            let name = child
+                .get("name")
+                .or_else(|| child.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("图层");
+            let id = child
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned();
+            return Ok((
+                vec![LocatedObject {
+                    kind: "layer".to_owned(),
+                    id,
+                    parent_id: Some(doc.id.clone()),
+                    label: format!("第 {n} 层 · {name}"),
+                    version: json_object_hash(child),
+                    detail: child
+                        .get("type")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_owned(),
+                }],
+                String::new(),
+            ));
+        }
+        return Err(format!(
+            "第 {n} 层不存在；这个工程共 {} 个图层。",
+            children.len()
+        ));
+    }
+    let matched: Vec<&Value> = children
+        .iter()
+        .filter(|child| {
+            let name = child
+                .get("name")
+                .or_else(|| child.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            !name.trim().is_empty()
+                && (query.contains(name.trim()) || name.contains(query.trim()))
+        })
+        .collect();
+    if matched.len() == 1 {
+        let child = matched[0];
+        let name = child
+            .get("name")
+            .or_else(|| child.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("图层");
+        return Ok((
+            vec![LocatedObject {
+                kind: "layer".to_owned(),
+                id: child
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned(),
+                parent_id: Some(doc.id.clone()),
+                label: name.to_owned(),
+                version: json_object_hash(child),
+                detail: child
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned(),
+            }],
+            String::new(),
+        ));
+    }
+    if query.contains("版本") || query.contains("快照") {
+        let snapshots = design_db::list_snapshots(root, &doc.id)?;
+        if let Some(snap) = snapshots.first() {
+            return Ok((
+                vec![LocatedObject {
+                    kind: "version".to_owned(),
+                    id: snap.id.clone(),
+                    parent_id: Some(doc.id.clone()),
+                    label: format!("版本快照「{}」", snap.label),
+                    version: short_content_hash(&[&snap.doc_json]),
+                    detail: format!("保存时间 {}", snap.created_at),
+                }],
+                String::new(),
+            ));
+        }
+    }
+    let options = children
+        .iter()
+        .map(|child| LocatedObject {
+            kind: "layer".to_owned(),
+            id: child
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned(),
+            parent_id: Some(doc.id.clone()),
+            label: child
+                .get("name")
+                .or_else(|| child.get("text"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("图层")
+                .to_owned(),
+            version: json_object_hash(child),
+            detail: child
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned(),
+        })
+        .collect::<Vec<_>>();
+    Ok((
+        options,
+        "这个设计工程有多个图层，请说明要定位哪一层".to_owned(),
+    ))
+}
+
+#[inline(never)]
+fn locate_music_object(
+    root: &Path,
+    work: &ScopedWorkSummary,
+    query: &str,
+) -> Result<(Vec<LocatedObject>, String), String> {
+    let track = music_list(root)
+        .get("tracks")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|t| serde_json::from_value::<MusicTrack>(t.clone()).ok())
+                .find(|t| t.id == work.id)
+        })
+        .ok_or_else(|| format!("找不到音乐曲目《{}》（可能已被删除）", work.title))?;
+    // 本地曲目没有独立段落模型：按 4/4、每小节 4 个音符做确定性小节划分。
+    const NOTES_PER_BAR: usize = 4;
+    let bar = ordinal_after_di(query, &['小', '节']);
+    if let Some(n) = bar {
+        let start = (n.saturating_sub(1) as usize) * NOTES_PER_BAR;
+        if start >= track.notes.len() {
+            return Err(format!(
+                "第 {n} 小节不存在；这首曲目共 {} 小节。",
+                track.notes.len().div_ceil(NOTES_PER_BAR)
+            ));
+        }
+        let end = (start + NOTES_PER_BAR).min(track.notes.len());
+        let notes = &track.notes[start..end];
+        return Ok((
+            vec![LocatedObject {
+                kind: "bar-range".to_owned(),
+                id: format!("bar-{n}"),
+                parent_id: Some(track.id.clone()),
+                label: format!("第 {n} 小节（音符 {}–{}）", start + 1, end),
+                version: short_content_hash(&[&format!("{start}:{end}:{:?}", notes)]),
+                detail: format!("音符 {:?} · {} BPM", notes, track.bpm),
+            }],
+            String::new(),
+        ));
+    }
+    let options = (0..track.notes.len())
+        .step_by(NOTES_PER_BAR)
+        .enumerate()
+        .map(|(i, start)| {
+            let end = (start + NOTES_PER_BAR).min(track.notes.len());
+            let notes = &track.notes[start..end];
+            LocatedObject {
+                kind: "bar-range".to_owned(),
+                id: format!("bar-{}", i + 1),
+                parent_id: Some(track.id.clone()),
+                label: format!("第 {} 小节", i + 1),
+                version: short_content_hash(&[&format!("{start}:{end}:{:?}", notes)]),
+                detail: format!("音符 {:?}", notes),
+            }
+        })
+        .collect::<Vec<_>>();
+    Ok((
+        options,
+        "这首曲目没有段落标注；请按小节指定（例如「第 3 小节」）".to_owned(),
+    ))
+}
+
+#[inline(never)]
+fn locate_character_object(
+    root: &Path,
+    work: &ScopedWorkSummary,
+) -> Result<(Vec<LocatedObject>, String), String> {
+    let card = character_list(root)
+        .get("items")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|c| serde_json::from_value::<CharacterCard>(c.clone()).ok())
+                .find(|c| c.id == work.id)
+        })
+        .ok_or_else(|| format!("找不到角色《{}》（可能已被删除）", work.title))?;
+    let version = serde_json::to_value(&card)
+        .map(|v| json_object_hash(&v))
+        .unwrap_or_else(|_| work.version_token.clone());
+    Ok((
+        vec![LocatedObject {
+            kind: "character".to_owned(),
+            id: card.id.clone(),
+            parent_id: None,
+            label: format!("{} · {} / {}", card.name, card.role, card.archetype),
+            version,
+            detail: format!(
+                "头像{} · 三视图{}",
+                if card
+                    .avatar_path
+                    .as_deref()
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false)
+                {
+                    "已有"
+                } else {
+                    "未生成"
+                },
+                if card
+                    .turnaround_path
+                    .as_deref()
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false)
+                {
+                    "已有"
+                } else {
+                    "未生成"
+                }
+            ),
+        }],
+        String::new(),
+    ))
+}
+
 fn locate_object(
     root: &Path,
     _project_id: &str,
@@ -3888,581 +4510,13 @@ fn locate_object(
     query: &str,
     forced_kind: Option<&str>,
 ) -> Result<(Vec<LocatedObject>, String), String> {
-    let want = |k: &str| forced_kind == Some(k);
     match work.medium.as_str() {
-        "novel" => {
-            let book = novel_list(root)
-                .get("books")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                        .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                        .find(|b| b.id == work.id)
-                })
-                .ok_or_else(|| format!("找不到小说《{}》（可能已被删除）", work.title))?;
-            let chapter_ord = ordinal_after_di(query, &['章', '节', '回']);
-            let chapter = book.chapters.iter().find(|c| {
-                chapter_ord
-                    .map(|n| {
-                        c.title.contains(&format!("第{n}章"))
-                            || c.title.contains(&format!("第 {n} 章"))
-                    })
-                    .unwrap_or(false)
-                    || (!c.title.trim().is_empty() && query.contains(c.title.trim()))
-                    || (book.chapters.len() == 1 && chapter_ord.is_none())
-            });
-            if let Some(n) = chapter_ord {
-                if chapter.is_none() {
-                    let titles = book
-                        .chapters
-                        .iter()
-                        .map(|c| c.title.clone())
-                        .collect::<Vec<_>>()
-                        .join("、");
-                    return Err(format!(
-                        "第 {n} 章不存在；这本书共 {} 章（{titles}）。",
-                        book.chapters.len()
-                    ));
-                }
-            }
-            let wants_revision = query.contains("修订")
-                || query.contains("版本")
-                || query.contains("稿")
-                || ordinal_after_di(query, &['版']).is_some()
-                || want("revision")
-                || want("version");
-            if wants_revision {
-                let mut revisions: Vec<(String, String, &NovelRevision)> = Vec::new();
-                for c in &book.chapters {
-                    if let Some(ref target) = chapter {
-                        if target.id != c.id {
-                            continue;
-                        }
-                    }
-                    for r in &c.revisions {
-                        revisions.push((c.id.clone(), c.title.clone(), r));
-                    }
-                }
-                if revisions.is_empty() {
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "chapter".to_owned(),
-                            id: chapter
-                                .map(|c| c.id.clone())
-                                .unwrap_or_else(|| book.id.clone()),
-                            parent_id: None,
-                            label: chapter
-                                .map(|c| c.title.clone())
-                                .unwrap_or_else(|| book.title.clone()),
-                            version: chapter
-                                .map(|c| short_content_hash(&[&c.content]))
-                                .unwrap_or_else(|| work.version_token.clone()),
-                            detail: "这本书还没有修订稿版本；可先在小说工作室保存一版修订稿。"
-                                .to_owned(),
-                        }],
-                        "目标章节目前没有修订稿".to_owned(),
-                    ));
-                }
-                let rev_ord = ordinal_after_di(query, &['版']);
-                let label_matches: Vec<(String, String, &NovelRevision)> = revisions
-                    .iter()
-                    .filter(|(_, _, r)| {
-                        !r.label.trim().is_empty() && query.contains(r.label.trim())
-                    })
-                    .cloned()
-                    .collect();
-                // 只有「版本序号 / 唯一标签 / 唯一的修订稿」才直接落库；
-                // 多章都有一版「修订稿」时必须返回选项，不能按时间猜。
-                let chosen = if let Some(n) = rev_ord {
-                    revisions.get(n.saturating_sub(1) as usize).cloned()
-                } else if label_matches.len() == 1 {
-                    Some(label_matches[0].clone())
-                } else if revisions.len() == 1 {
-                    Some(revisions[0].clone())
-                } else {
-                    None
-                };
-                if let Some((chapter_id, chapter_title, rev)) = chosen {
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "revision".to_owned(),
-                            id: rev.id.clone(),
-                            parent_id: Some(chapter_id.clone()),
-                            label: format!("{chapter_title} · 修订稿「{}」", rev.label),
-                            version: short_content_hash(&[&rev.content]),
-                            detail: format!(
-                                "{} 字 · 保存时间 {}",
-                                rev.content.chars().count(),
-                                rev.created_at
-                            ),
-                        }],
-                        String::new(),
-                    ));
-                }
-                let options = revisions
-                    .iter()
-                    .map(|(chapter_id, chapter_title, rev)| LocatedObject {
-                        kind: "revision".to_owned(),
-                        id: rev.id.clone(),
-                        parent_id: Some(chapter_id.clone()),
-                        label: format!("{chapter_title} · 修订稿「{}」", rev.label),
-                        version: short_content_hash(&[&rev.content]),
-                        detail: format!(
-                            "{} 字 · 保存时间 {}",
-                            rev.content.chars().count(),
-                            rev.created_at
-                        ),
-                    })
-                    .collect::<Vec<_>>();
-                return Ok((
-                    options,
-                    "这本书有多个修订稿版本，请说明是哪一章或哪一版".to_owned(),
-                ));
-            }
-            if let Some(c) = chapter {
-                return Ok((
-                    vec![LocatedObject {
-                        kind: "chapter".to_owned(),
-                        id: c.id.clone(),
-                        parent_id: Some(book.id.clone()),
-                        label: c.title.clone(),
-                        version: short_content_hash(&[&c.content]),
-                        detail: format!(
-                            "{} 字 · {} 个版本",
-                            c.content.chars().count(),
-                            c.revisions.len()
-                        ),
-                    }],
-                    String::new(),
-                ));
-            }
-            let options = book
-                .chapters
-                .iter()
-                .map(|c| LocatedObject {
-                    kind: "chapter".to_owned(),
-                    id: c.id.clone(),
-                    parent_id: Some(book.id.clone()),
-                    label: c.title.clone(),
-                    version: short_content_hash(&[&c.content]),
-                    detail: format!("{} 字", c.content.chars().count()),
-                })
-                .collect::<Vec<_>>();
-            Ok((options, "这本书有多章，请说明是哪一章".to_owned()))
-        }
-        "video-project" => {
-            let record = video_project_list(root)
-                .get("projects")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                        .filter_map(|p| {
-                            serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                        })
-                        .find(|p| p.id == work.id)
-                })
-                .ok_or_else(|| format!("找不到视频工程《{}》（可能已被删除）", work.title))?;
-            let shot_ord =
-                ordinal_after_di(query, &['镜', '段']).or_else(|| ordinal_after_di(query, &['个']));
-            let clip_ord = ordinal_after_di(query, &['段', '片']);
-            let use_clip =
-                query.contains("片段") || query.contains("素材") || query.contains("时间线");
-            if use_clip && !record.clips.is_empty() {
-                let idx = clip_ord.unwrap_or(1).saturating_sub(1) as usize;
-                if let Some(clip) = record.clips.get(idx) {
-                    let name = std::path::Path::new(&clip.asset_path)
-                        .file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| clip.asset_path.clone());
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "clip".to_owned(),
-                            id: format!("clip-{}", idx + 1),
-                            parent_id: Some(record.id.clone()),
-                            label: format!("第 {} 个片段 · {}", idx + 1, name),
-                            version: short_content_hash(&[&clip.asset_path, &clip.prompt]),
-                            detail: clip.asset_path.clone(),
-                        }],
-                        String::new(),
-                    ));
-                }
-                return Err(format!(
-                    "第 {} 个片段不存在；这个工程共 {} 个片段。",
-                    idx + 1,
-                    record.clips.len()
-                ));
-            }
-            if record.shots.is_empty() {
-                return Err(
-                    "这个视频工程还没有结构化分镜（shots）；先在视频工作室用分镜脚本生成镜头。"
-                        .to_owned(),
-                );
-            }
-            if let Some(n) = shot_ord {
-                let idx = n.saturating_sub(1) as usize;
-                if let Some(shot) = record.shots.get(idx) {
-                    let title = shot.get("title").and_then(|v| v.as_str()).unwrap_or("");
-                    let duration = shot.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    let id = shot
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("shot-{}", idx + 1));
-                    let has_keyframe = shot
-                        .get("keyframePath")
-                        .and_then(|v| v.as_str())
-                        .map(|s| !s.trim().is_empty())
-                        .unwrap_or(false);
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "shot".to_owned(),
-                            id,
-                            parent_id: Some(record.id.clone()),
-                            label: if title.trim().is_empty() {
-                                format!("第 {} 镜", n)
-                            } else {
-                                format!("第 {} 镜 · {title}", n)
-                            },
-                            version: json_object_hash(shot),
-                            detail: format!(
-                                "{duration:.1} 秒 · {}",
-                                if has_keyframe {
-                                    "已有关键帧"
-                                } else {
-                                    "暂无关键帧"
-                                }
-                            ),
-                        }],
-                        String::new(),
-                    ));
-                }
-                return Err(format!(
-                    "第 {n} 镜不存在；这个工程共 {} 镜。",
-                    record.shots.len()
-                ));
-            }
-            let options = record
-                .shots
-                .iter()
-                .enumerate()
-                .map(|(i, shot)| LocatedObject {
-                    kind: "shot".to_owned(),
-                    id: shot
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| format!("shot-{}", i + 1)),
-                    parent_id: Some(record.id.clone()),
-                    label: shot
-                        .get("title")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.trim().is_empty())
-                        .map(|s| format!("第 {} 镜 · {s}", i + 1))
-                        .unwrap_or_else(|| format!("第 {} 镜", i + 1)),
-                    version: json_object_hash(shot),
-                    detail: shot
-                        .get("duration")
-                        .and_then(|v| v.as_f64())
-                        .map(|d| format!("{d:.1} 秒"))
-                        .unwrap_or_default(),
-                })
-                .collect::<Vec<_>>();
-            Ok((options, "这个工程有多镜，请说明是哪一镜".to_owned()))
-        }
-        "comic" => {
-            let comic = comic_list(root)
-                .get("projects")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                        .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                        .find(|c| c.id == work.id)
-                })
-                .ok_or_else(|| format!("找不到漫画《{}》（可能已被删除）", work.title))?;
-            // 本地漫画目前没有页模型：按每页 4 格做确定性分页，页/格都换算回真实 panel.index。
-            const PANELS_PER_PAGE: usize = 4;
-            let page = ordinal_after_di(query, &['页']);
-            let panel_no =
-                ordinal_after_di(query, &['格']).or_else(|| ordinal_after_di(query, &['个']));
-            let target_index = match (page, panel_no) {
-                (Some(p), Some(n)) => (p.saturating_sub(1) as usize) * PANELS_PER_PAGE + n as usize,
-                (Some(p), None) => (p.saturating_sub(1) as usize) * PANELS_PER_PAGE + 1,
-                (None, Some(n)) => n as usize,
-                (None, None) => 0,
-            };
-            if target_index > 0 {
-                if let Some(panel) = comic.panels.iter().find(|p| p.index == target_index) {
-                    let page_no = (target_index - 1) / PANELS_PER_PAGE + 1;
-                    let within = (target_index - 1) % PANELS_PER_PAGE + 1;
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "panel".to_owned(),
-                            id: panel.id.clone(),
-                            parent_id: Some(comic.id.clone()),
-                            label: format!("第 {page_no} 页第 {within} 格（{}）", panel.shot),
-                            version: short_content_hash(&[
-                                &serde_json::to_string(panel).unwrap_or_default()
-                            ]),
-                            detail: format!("{} · {}", panel.description, panel.dialogue),
-                        }],
-                        String::new(),
-                    ));
-                }
-                return Err(format!(
-                    "第 {} 格不存在；这份漫画共 {} 格（按每页 {PANELS_PER_PAGE} 格分页）。",
-                    target_index,
-                    comic.panels.len()
-                ));
-            }
-            let options = comic
-                .panels
-                .iter()
-                .map(|p| LocatedObject {
-                    kind: "panel".to_owned(),
-                    id: p.id.clone(),
-                    parent_id: Some(comic.id.clone()),
-                    label: format!(
-                        "第 {} 页第 {} 格（{}）",
-                        (p.index - 1) / PANELS_PER_PAGE + 1,
-                        (p.index - 1) % PANELS_PER_PAGE + 1,
-                        p.shot
-                    ),
-                    version: short_content_hash(&[&serde_json::to_string(p).unwrap_or_default()]),
-                    detail: format!("{} · {}", p.description, p.dialogue),
-                })
-                .collect::<Vec<_>>();
-            Ok((options, "这份漫画有多格，请说明是哪一页哪一格".to_owned()))
-        }
-        "image-studio" => {
-            let doc = design_db::load_document(root, &work.id)?
-                .ok_or_else(|| format!("找不到设计工程《{}》（可能已被删除）", work.title))?;
-            let value: Value = serde_json::from_str(&doc.doc_json).unwrap_or(Value::Null);
-            let layer_ord = ordinal_after_di(query, &['层']);
-            let children = value
-                .get("children")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            if let Some(n) = layer_ord {
-                if let Some(child) = children.get(n.saturating_sub(1) as usize) {
-                    let name = child
-                        .get("name")
-                        .or_else(|| child.get("text"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("图层");
-                    let id = child
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_owned();
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "layer".to_owned(),
-                            id,
-                            parent_id: Some(doc.id.clone()),
-                            label: format!("第 {n} 层 · {name}"),
-                            version: json_object_hash(child),
-                            detail: child
-                                .get("type")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("")
-                                .to_owned(),
-                        }],
-                        String::new(),
-                    ));
-                }
-                return Err(format!(
-                    "第 {n} 层不存在；这个工程共 {} 个图层。",
-                    children.len()
-                ));
-            }
-            let matched: Vec<&Value> = children
-                .iter()
-                .filter(|child| {
-                    let name = child
-                        .get("name")
-                        .or_else(|| child.get("text"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    !name.trim().is_empty()
-                        && (query.contains(name.trim()) || name.contains(query.trim()))
-                })
-                .collect();
-            if matched.len() == 1 {
-                let child = matched[0];
-                let name = child
-                    .get("name")
-                    .or_else(|| child.get("text"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("图层");
-                return Ok((
-                    vec![LocatedObject {
-                        kind: "layer".to_owned(),
-                        id: child
-                            .get("id")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_owned(),
-                        parent_id: Some(doc.id.clone()),
-                        label: name.to_owned(),
-                        version: json_object_hash(child),
-                        detail: child
-                            .get("type")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_owned(),
-                    }],
-                    String::new(),
-                ));
-            }
-            if query.contains("版本") || query.contains("快照") {
-                let snapshots = design_db::list_snapshots(root, &doc.id)?;
-                if let Some(snap) = snapshots.first() {
-                    return Ok((
-                        vec![LocatedObject {
-                            kind: "version".to_owned(),
-                            id: snap.id.clone(),
-                            parent_id: Some(doc.id.clone()),
-                            label: format!("版本快照「{}」", snap.label),
-                            version: short_content_hash(&[&snap.doc_json]),
-                            detail: format!("保存时间 {}", snap.created_at),
-                        }],
-                        String::new(),
-                    ));
-                }
-            }
-            let options = children
-                .iter()
-                .map(|child| LocatedObject {
-                    kind: "layer".to_owned(),
-                    id: child
-                        .get("id")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_owned(),
-                    parent_id: Some(doc.id.clone()),
-                    label: child
-                        .get("name")
-                        .or_else(|| child.get("text"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("图层")
-                        .to_owned(),
-                    version: json_object_hash(child),
-                    detail: child
-                        .get("type")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_owned(),
-                })
-                .collect::<Vec<_>>();
-            Ok((
-                options,
-                "这个设计工程有多个图层，请说明要定位哪一层".to_owned(),
-            ))
-        }
-        "music" => {
-            let track = music_list(root)
-                .get("tracks")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                        .filter_map(|t| serde_json::from_value::<MusicTrack>(t.clone()).ok())
-                        .find(|t| t.id == work.id)
-                })
-                .ok_or_else(|| format!("找不到音乐曲目《{}》（可能已被删除）", work.title))?;
-            // 本地曲目没有独立段落模型：按 4/4、每小节 4 个音符做确定性小节划分。
-            const NOTES_PER_BAR: usize = 4;
-            let bar = ordinal_after_di(query, &['小', '节']);
-            if let Some(n) = bar {
-                let start = (n.saturating_sub(1) as usize) * NOTES_PER_BAR;
-                if start >= track.notes.len() {
-                    return Err(format!(
-                        "第 {n} 小节不存在；这首曲目共 {} 小节。",
-                        (track.notes.len() + NOTES_PER_BAR - 1) / NOTES_PER_BAR
-                    ));
-                }
-                let end = (start + NOTES_PER_BAR).min(track.notes.len());
-                let notes = &track.notes[start..end];
-                return Ok((
-                    vec![LocatedObject {
-                        kind: "bar-range".to_owned(),
-                        id: format!("bar-{n}"),
-                        parent_id: Some(track.id.clone()),
-                        label: format!("第 {n} 小节（音符 {}–{}）", start + 1, end),
-                        version: short_content_hash(&[&format!("{start}:{end}:{:?}", notes)]),
-                        detail: format!("音符 {:?} · {} BPM", notes, track.bpm),
-                    }],
-                    String::new(),
-                ));
-            }
-            let options = (0..track.notes.len())
-                .step_by(NOTES_PER_BAR)
-                .enumerate()
-                .map(|(i, start)| {
-                    let end = (start + NOTES_PER_BAR).min(track.notes.len());
-                    let notes = &track.notes[start..end];
-                    LocatedObject {
-                        kind: "bar-range".to_owned(),
-                        id: format!("bar-{}", i + 1),
-                        parent_id: Some(track.id.clone()),
-                        label: format!("第 {} 小节", i + 1),
-                        version: short_content_hash(&[&format!("{start}:{end}:{:?}", notes)]),
-                        detail: format!("音符 {:?}", notes),
-                    }
-                })
-                .collect::<Vec<_>>();
-            Ok((
-                options,
-                "这首曲目没有段落标注；请按小节指定（例如「第 3 小节」）".to_owned(),
-            ))
-        }
-        "character" => {
-            let card = character_list(root)
-                .get("items")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| {
-                    arr.iter()
-                        .filter_map(|c| serde_json::from_value::<CharacterCard>(c.clone()).ok())
-                        .find(|c| c.id == work.id)
-                })
-                .ok_or_else(|| format!("找不到角色《{}》（可能已被删除）", work.title))?;
-            let version = serde_json::to_value(&card)
-                .map(|v| json_object_hash(&v))
-                .unwrap_or_else(|_| work.version_token.clone());
-            Ok((
-                vec![LocatedObject {
-                    kind: "character".to_owned(),
-                    id: card.id.clone(),
-                    parent_id: None,
-                    label: format!("{} · {} / {}", card.name, card.role, card.archetype),
-                    version,
-                    detail: format!(
-                        "头像{} · 三视图{}",
-                        if card
-                            .avatar_path
-                            .as_deref()
-                            .map(|s| !s.trim().is_empty())
-                            .unwrap_or(false)
-                        {
-                            "已有"
-                        } else {
-                            "未生成"
-                        },
-                        if card
-                            .turnaround_path
-                            .as_deref()
-                            .map(|s| !s.trim().is_empty())
-                            .unwrap_or(false)
-                        {
-                            "已有"
-                        } else {
-                            "未生成"
-                        }
-                    ),
-                }],
-                String::new(),
-            ))
-        }
+        "novel" => locate_novel_object(root, work, query, forced_kind),
+        "video-project" => locate_video_project_object(root, work, query),
+        "comic" => locate_comic_object(root, work, query),
+        "image-studio" => locate_image_studio_object(root, work, query),
+        "music" => locate_music_object(root, work, query),
+        "character" => locate_character_object(root, work),
         _ => Ok((
             vec![LocatedObject {
                 kind: "work".to_owned(),
@@ -4618,7 +4672,6 @@ fn locate_work_object_impl(
                 object_id: Some(obj.id.clone()),
                 object_parent_id: obj.parent_id.clone(),
                 object_label: Some(obj.label.clone()),
-                ..Default::default()
             });
         }
         return Ok((
@@ -4647,7 +4700,6 @@ fn locate_work_object_impl(
         object_id: Some(obj.id.clone()),
         object_parent_id: obj.parent_id.clone(),
         object_label: Some(obj.label.clone()),
-        ..Default::default()
     });
     Ok((
         json!({
@@ -4799,15 +4851,15 @@ fn memory_action(text: &str) -> Option<&'static str> {
     let t = text.trim();
     if t.contains("记忆")
         && ["查看", "列出", "有哪些", "记得什么", "列表", "看看"]
-        .iter()
-        .any(|k| t.contains(k))
+            .iter()
+            .any(|k| t.contains(k))
     {
         return Some("list");
     }
     if t.contains("记忆")
         && ["忘记", "删除", "删掉", "清掉", "清空"]
-        .iter()
-        .any(|k| t.contains(k))
+            .iter()
+            .any(|k| t.contains(k))
     {
         return Some("forget");
     }
@@ -4887,8 +4939,8 @@ fn looks_like_novel_review(text: &str) -> bool {
         "违背",
         "矛盾",
     ]
-        .iter()
-        .any(|k| t.contains(k));
+    .iter()
+    .any(|k| t.contains(k));
     action && scope
 }
 
@@ -4941,18 +4993,11 @@ fn looks_like_script_pipeline(text: &str) -> bool {
         "先看",
         "看看",
     ]
-        .iter()
-        .filter(|k| t.contains(*k))
-        .count();
+    .iter()
+    .filter(|k| t.contains(*k))
+    .count();
     has_shot && has_target && split && checks >= 1
 }
-
-/// 旧函数名保留给既有调用点（固定六镜的历史路径），新代码用带数量的版本。
-fn looks_like_six_shot_pipeline(text: &str) -> bool {
-    looks_like_script_pipeline(text)
-}
-
-
 
 /// 漫画工作室复用后端现成的分页 PNG 渲染器，直接导出整话分页成图。
 pub fn export_comic_pages_direct(

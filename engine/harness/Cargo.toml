@@ -4,7 +4,20 @@ version = "0.1.0"
 edition = "2021"
 description = "云章 harness 的 Rust 实现（long-horizon 任务驱动器）"
 
+[features]
+default = ["http"]
+# `harness-rs serve` 的 HTTP 传输层。云章 Tauri 在进程内直接用 core::Engine，不需要它。
+http = []
+
+[[bin]]
+name = "harness-rs"
+path = "src/main.rs"
+required-features = ["http"]
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { workspace = true }
+
+[lints]
+workspace = true

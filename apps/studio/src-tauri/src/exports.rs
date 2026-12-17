@@ -81,7 +81,11 @@ pub fn sanitize_export_filename(raw: &str) -> Result<String, String> {
 }
 
 /// 把 base64 编码的成品写入 `<数据根>/exports/`，同名自动加序号，返回绝对路径。
-pub fn save_export_file(root: &std::path::Path, filename: &str, base64_bytes: &str) -> Result<PathBuf, String> {
+pub fn save_export_file(
+    root: &std::path::Path,
+    filename: &str,
+    base64_bytes: &str,
+) -> Result<PathBuf, String> {
     let safe_name = sanitize_export_filename(filename)?;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(base64_bytes.trim())
@@ -169,8 +173,7 @@ pub fn save_export_bundle(
             return Err(format!("文件「{safe_name}」内容为空"));
         }
         let file_path = unique_target(&target_dir, &safe_name);
-        fs::write(&file_path, &bytes)
-            .map_err(|e| format!("写入「{safe_name}」失败：{e}"))?;
+        fs::write(&file_path, &bytes).map_err(|e| format!("写入「{safe_name}」失败：{e}"))?;
         written.push(file_path.to_string_lossy().into_owned());
     }
 
@@ -223,7 +226,10 @@ mod tests {
             sanitize_export_filename("..\\..\\evil\\客户合作简报.pptx").unwrap(),
             "客户合作简报.pptx"
         );
-        assert_eq!(sanitize_export_filename("a<b>:c.PPTX").unwrap(), "a_b__c.PPTX");
+        assert_eq!(
+            sanitize_export_filename("a<b>:c.PPTX").unwrap(),
+            "a_b__c.PPTX"
+        );
         assert!(sanitize_export_filename("").is_err());
         assert!(sanitize_export_filename("no-ext").is_err());
         assert!(sanitize_export_filename("virus.exe").is_err());
@@ -263,11 +269,13 @@ mod tests {
         let items = vec![
             ExportBundleItem {
                 filename: "xhs_00_封面.png".into(),
-                bytes_base64: base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\n"),
+                bytes_base64: base64::engine::general_purpose::STANDARD
+                    .encode(b"\x89PNG\r\n\x1a\n"),
             },
             ExportBundleItem {
                 filename: "..\\..\\小红书文案.txt".into(),
-                bytes_base64: base64::engine::general_purpose::STANDARD.encode("标题与正文".as_bytes()),
+                bytes_base64: base64::engine::general_purpose::STANDARD
+                    .encode("标题与正文".as_bytes()),
             },
         ];
         let r1 = save_export_bundle(&root, "../我的发稿包", &items).unwrap();

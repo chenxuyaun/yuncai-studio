@@ -177,7 +177,8 @@ impl HistoryDb {
         rows.collect()
     }
 
-    pub fn count(&self) -> rusqlite::Result<i64> {        self.conn
+    pub fn count(&self) -> rusqlite::Result<i64> {
+        self.conn
             .query_row("SELECT COUNT(*) FROM history", [], |row| row.get(0))
     }
 
@@ -334,9 +335,12 @@ mod tests {
     #[test]
     fn list_with_days_range_combines_filter_and_offset() {
         let (dir, mut db) = temp_db();
-        db.insert(&entry("old", &sql_now_offset(&db, "-30 days"))).unwrap();
-        db.insert(&entry("fresh1", &sql_now_offset(&db, "-2 hours"))).unwrap();
-        db.insert(&entry("fresh2", &sql_now_offset(&db, "-1 hours"))).unwrap();
+        db.insert(&entry("old", &sql_now_offset(&db, "-30 days")))
+            .unwrap();
+        db.insert(&entry("fresh1", &sql_now_offset(&db, "-2 hours")))
+            .unwrap();
+        db.insert(&entry("fresh2", &sql_now_offset(&db, "-1 hours")))
+            .unwrap();
 
         let page = db.list_with_days_range(10, 0, Some(7)).unwrap();
         assert_eq!(ids(&page), vec!["fresh2", "fresh1"]);
@@ -373,10 +377,7 @@ mod tests {
         let total: i64 = weekly.iter().map(|(_, c)| *c).sum();
         assert_eq!(total, 3, "只统计窗口内的记录");
         assert!(weekly.len() <= 2, "有记录的天数不应超过 2（昨天+今天）");
-        assert!(
-            weekly.windows(2).all(|w| w[0].0 < w[1].0),
-            "按天升序返回"
-        );
+        assert!(weekly.windows(2).all(|w| w[0].0 < w[1].0), "按天升序返回");
         // 每一行 count 都 > 0：没有记录的天根本不会出现在结果里。
         assert!(weekly.iter().all(|(_, c)| *c > 0));
 

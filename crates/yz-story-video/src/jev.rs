@@ -170,7 +170,15 @@ pub fn make_jev_finding(
     suggested: Option<RepairAction>,
     evidence: Vec<Value>,
 ) -> JevFinding {
-    finding(domain, severity, code, summary, root_cause_layer, suggested, evidence)
+    finding(
+        domain,
+        severity,
+        code,
+        summary,
+        root_cause_layer,
+        suggested,
+        evidence,
+    )
 }
 
 fn finding(
@@ -418,7 +426,9 @@ pub fn audit_shot_before_generation_with_tiers(
                 JevDomain::Cinematic,
                 FindingSeverity::Blocker,
                 "CIN_PROMPT_MIXED_MOTION_IN_STILL",
-                format!("visualPrompt 静态首帧描述混入了多步过程动作词「{hit}」，应移入 motionPrompt"),
+                format!(
+                    "visualPrompt 静态首帧描述混入了多步过程动作词「{hit}」，应移入 motionPrompt"
+                ),
                 "visual_prompt",
                 Some(RepairAction::RecompileVisualPrompt),
                 vec![json!({"matchedPhrase": hit})],
@@ -428,9 +438,9 @@ pub fn audit_shot_before_generation_with_tiers(
 
     findings.extend(signals.extra_findings.iter().cloned());
 
-    let l2_trace = signals.l2_trace.clone().unwrap_or_else(|| {
-        json!({"status": "fallback", "source": "fallback", "reason": "l2_not_invoked"})
-    });
+    let l2_trace = signals.l2_trace.clone().unwrap_or_else(
+        || json!({"status": "fallback", "source": "fallback", "reason": "l2_not_invoked"}),
+    );
     let l3_trace = signals
         .l3_trace
         .clone()
@@ -569,9 +579,9 @@ pub fn review_observed_take_with_tiers(
 
     findings.extend(signals.extra_findings.iter().cloned());
 
-    let l2_trace = signals.l2_trace.clone().unwrap_or_else(|| {
-        json!({"status": "fallback", "source": "fallback", "reason": "l2_not_invoked"})
-    });
+    let l2_trace = signals.l2_trace.clone().unwrap_or_else(
+        || json!({"status": "fallback", "source": "fallback", "reason": "l2_not_invoked"}),
+    );
     let l3_trace = signals.l3_trace.clone().unwrap_or_else(|| {
         if shot.film_dsl.is_key_turning_shot {
             json!({"status": "recommended", "l3SkippedReason": "awaiting_explicit_deep_review"})

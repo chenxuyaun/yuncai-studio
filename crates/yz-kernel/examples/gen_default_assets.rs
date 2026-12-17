@@ -27,7 +27,15 @@ fn fill_rect(img: &mut RgbaImage, x0: u32, y0: u32, w: u32, h: u32, color: [u8; 
     }
 }
 
-fn stroke_rect(img: &mut RgbaImage, x0: u32, y0: u32, w: u32, h: u32, thickness: u32, color: [u8; 4]) {
+fn stroke_rect(
+    img: &mut RgbaImage,
+    x0: u32,
+    y0: u32,
+    w: u32,
+    h: u32,
+    thickness: u32,
+    color: [u8; 4],
+) {
     fill_rect(img, x0, y0, w, thickness, color);
     fill_rect(img, x0, y0 + h - thickness, w, thickness, color);
     fill_rect(img, x0, y0, thickness, h, color);
@@ -147,13 +155,31 @@ fn main() {
         .unwrap()
         .join("assets");
 
-    save(&root.join("branding/app-logo-horizontal.png"), &logo_horizontal());
+    save(
+        &root.join("branding/app-logo-horizontal.png"),
+        &logo_horizontal(),
+    );
     save(&root.join("branding/app-icon-256.png"), &app_icon_256());
-    save(&root.join("modules/generate/nav-icon.png"), &nav_icon_generate());
+    save(
+        &root.join("modules/generate/nav-icon.png"),
+        &nav_icon_generate(),
+    );
     save(&root.join("modules/edit/nav-icon.png"), &nav_icon_edit());
-    save(&root.join("modules/history/nav-icon.png"), &nav_icon_history());
-    save(&root.join("illustrations/empty-canvas.png"), &illustration_empty("canvas"));
-    save(&root.join("illustrations/empty-edit.png"), &illustration_empty("edit"));
-    save(&root.join("illustrations/empty-history.png"), &illustration_empty("history"));
+    save(
+        &root.join("modules/history/nav-icon.png"),
+        &nav_icon_history(),
+    );
+    save(
+        &root.join("illustrations/empty-canvas.png"),
+        &illustration_empty("canvas"),
+    );
+    save(
+        &root.join("illustrations/empty-edit.png"),
+        &illustration_empty("edit"),
+    );
+    save(
+        &root.join("illustrations/empty-history.png"),
+        &illustration_empty("history"),
+    );
     println!("默认资源生成完成。交付美术时可直接替换同路径文件。");
 }

@@ -51,8 +51,17 @@ fn allocated_paths_are_unique_and_prefixed() {
     assert_ne!(first, second);
     let first_name = first.file_name().unwrap().to_string_lossy();
     let second_name = second.file_name().unwrap().to_string_lossy();
-    assert!(first_name.starts_with("gen-"), "生成资产应以 gen- 开头：{first_name}");
-    assert!(second_name.starts_with("edit-"), "修改资产应以 edit- 开头：{second_name}");
-    assert!(first_name.ends_with(".png"), "扩展名的点号应被规整：{first_name}");
+    assert!(
+        first_name.starts_with("gen-"),
+        "生成资产应以 gen- 开头：{first_name}"
+    );
+    assert!(
+        second_name.starts_with("edit-"),
+        "修改资产应以 edit- 开头：{second_name}"
+    );
+    assert!(
+        first_name.ends_with(".png"),
+        "扩展名的点号应被规整：{first_name}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

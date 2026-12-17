@@ -47,7 +47,12 @@ pub struct Engine {
 impl Engine {
     /// 建引擎。`exe` 是 **harness-rs 可执行文件**（跑单要用它起子进程），
     /// 不是宿主自己的 exe —— Tauri 里要显式传捆绑的 harness 路径。
-    pub fn new(runs_root: PathBuf, exe: PathBuf, templates_dir: Option<PathBuf>, benchmarks_dir: Option<PathBuf>) -> Arc<Self> {
+    pub fn new(
+        runs_root: PathBuf,
+        exe: PathBuf,
+        templates_dir: Option<PathBuf>,
+        benchmarks_dir: Option<PathBuf>,
+    ) -> Arc<Self> {
         let config = ServerConfig {
             // 进程内使用不监听端口；port 仅给 health 之类的展示用。
             port: 0,
@@ -99,7 +104,10 @@ impl Engine {
         };
         if let Some(pid) = running_pid {
             server::kill_tree(pid);
-            server::emit_event("engine/stopped", json!({"killed_pid": pid, "dir": running_dir}));
+            server::emit_event(
+                "engine/stopped",
+                json!({"killed_pid": pid, "dir": running_dir}),
+            );
         }
         server::mark_stopped(&self.queue);
     }
@@ -175,7 +183,10 @@ impl Engine {
     pub fn acceptance_audit(&self, label: Option<&str>) -> Value {
         server::acceptance_audit(
             &self.config.runs_root,
-            &server::AuditFilter { label, ..Default::default() },
+            &server::AuditFilter {
+                label,
+                ..Default::default()
+            },
         )
     }
 
@@ -189,7 +200,11 @@ impl Engine {
     ) -> Value {
         server::acceptance_audit(
             &self.config.runs_root,
-            &server::AuditFilter { label, since, engine },
+            &server::AuditFilter {
+                label,
+                since,
+                engine,
+            },
         )
     }
 
@@ -202,7 +217,10 @@ impl Engine {
     }
 
     pub fn benchmarks(&self) -> Value {
-        server::benchmarks_response(self.config.benchmarks_dir.as_deref(), &self.config.runs_root)
+        server::benchmarks_response(
+            self.config.benchmarks_dir.as_deref(),
+            &self.config.runs_root,
+        )
     }
 
     pub fn scorecard(&self, label: Option<&str>, model: Option<&str>) -> Value {
@@ -323,7 +341,12 @@ impl Engine {
         server::snapshot_scorecard(&self.config.runs_root, &bytes)
     }
 
-    pub fn import_arc(&self, path: &str, suite: Option<&str>, force: bool) -> Result<Value, String> {
+    pub fn import_arc(
+        &self,
+        path: &str,
+        suite: Option<&str>,
+        force: bool,
+    ) -> Result<Value, String> {
         let dir = self
             .config
             .benchmarks_dir
@@ -332,7 +355,12 @@ impl Engine {
         server::import_arc(std::path::Path::new(path), dir, suite, force)
     }
 
-    pub fn import_arc_dir(&self, dir: &str, prefix: Option<&str>, force: bool) -> Result<Value, String> {
+    pub fn import_arc_dir(
+        &self,
+        dir: &str,
+        prefix: Option<&str>,
+        force: bool,
+    ) -> Result<Value, String> {
         let bench = self
             .config
             .benchmarks_dir
@@ -477,12 +505,7 @@ mod tests {
     #[test]
     fn read_only_facade_works_on_empty_engine() {
         let root = temp_root("empty");
-        let engine = Engine::new(
-            root.join("runs"),
-            PathBuf::from("harness-rs"),
-            None,
-            None,
-        );
+        let engine = Engine::new(root.join("runs"), PathBuf::from("harness-rs"), None, None);
         let runs = engine.runs("");
         assert_eq!(runs["total"], json!(0));
         let score = engine.scorecard(None, None);
@@ -567,5 +590,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
-
-

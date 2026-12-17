@@ -7,8 +7,8 @@
 //! - 前端保存完成（或用户确认放弃）后调用 `saios_window_approve_close`，再 close 一次即放行；
 //! - 前端无响应/渲染层卡死时，5 秒内第二次关窗请求强制放行（不给用户留死锁）。
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// 二次强制关窗的宽限窗口：第一次请求被拦截后，这么长时间内再来一次就放行。
@@ -95,6 +95,9 @@ mod tests {
         let guard = CloseGuard::new();
         assert!(!guard.force_close(), "首次请求应拦截");
         assert!(guard.force_close(), "宽限窗口内第二次请求应强制放行");
-        assert!(!guard.force_close(), "强制放行后进入新周期，首次请求应再次拦截");
+        assert!(
+            !guard.force_close(),
+            "强制放行后进入新周期，首次请求应再次拦截"
+        );
     }
 }

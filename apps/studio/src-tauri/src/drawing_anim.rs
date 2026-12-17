@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const MAX_EDGE: u32 = 1920;
 const MIN_EDGE: u32 = 64;
@@ -179,7 +179,7 @@ fn stop_encoder(child: &mut Child) -> std::io::Result<()> {
 /// 确保宽高为偶数（H.264 yuv420p 硬性要求，防止奇数参考图导致 FFmpeg 编码崩溃）。
 pub fn align_even_edge(edge: u32) -> u32 {
     let clamped = edge.clamp(MIN_EDGE, MAX_EDGE);
-    if clamped % 2 == 0 {
+    if clamped.is_multiple_of(2) {
         clamped
     } else {
         (clamped - 1).max(MIN_EDGE)
@@ -260,7 +260,7 @@ pub fn render(
         command.arg("-progress").arg(&progress);
     }
     command.args(["-framerate", &fps.to_string()]);
-    command.args(["-i", &frame_pattern.to_string_lossy().to_string()]);
+    command.args(["-i", frame_pattern.to_string_lossy().as_ref()]);
     command.args([
         "-c:v",
         "libx264",
@@ -763,10 +763,12 @@ mod tests {
         assert!(saw_frame && accepted, "应观察到真实写帧且请求取消成功");
         assert_eq!(result.unwrap_err(), super::CANCELLED);
         assert!(super::super::video_tools::drawing_render_progress(&id).is_none());
-        assert!(std::fs::read_dir(temp.0.join("drawing-animations"))
-            .unwrap()
-            .next()
-            .is_none());
+        assert!(
+            std::fs::read_dir(temp.0.join("drawing-animations"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
         assert!(!temp.0.join("videos").exists());
     }
 

@@ -160,7 +160,8 @@ pub fn query_nkg_snapshot(
             })
             .map_err(|e| e.to_string())?;
         for r in rows {
-            let (rid, src, tgt, rtype, fd, fo, td, to, payload_raw) = r.map_err(|e| e.to_string())?;
+            let (rid, src, tgt, rtype, fd, fo, td, to, payload_raw) =
+                r.map_err(|e| e.to_string())?;
             let payload: Value = serde_json::from_str(&payload_raw).unwrap_or(json!({}));
             let note = payload
                 .get("note")
@@ -317,14 +318,11 @@ pub fn query_nkg_snapshot(
     let mut epistemic_matrix = Vec::new();
     for ch in entities.iter().filter(|e| e.entity_type == "character") {
         for (clue_id, clue_desc) in &clues {
-            let latest = knowledge
-                .iter()
-                .rev()
-                .find(|k| {
-                    k.character_entity_id == ch.entity_id
-                        && k.fact_or_clue_id == *clue_id
-                        && k.active_at_clock
-                });
+            let latest = knowledge.iter().rev().find(|k| {
+                k.character_entity_id == ch.entity_id
+                    && k.fact_or_clue_id == *clue_id
+                    && k.active_at_clock
+            });
             epistemic_matrix.push(EpistemicCell {
                 character_entity_id: ch.entity_id.clone(),
                 character_name: ch.name.clone(),
@@ -426,7 +424,9 @@ pub fn upsert_character_knowledge(
 ) -> Result<String, String> {
     let st = epistemic_state.trim();
     if !matches!(st, "unaware" | "suspects" | "knows" | "believes_false") {
-        return Err(format!("非法认知状态：{st}（仅支持 unaware / suspects / knows / believes_false）"));
+        return Err(format!(
+            "非法认知状态：{st}（仅支持 unaware / suspects / knows / believes_false）"
+        ));
     }
     // 关闭该角色对该线索在当前时刻之前开放的认知记录
     conn.execute(
@@ -477,7 +477,10 @@ pub fn add_event_causal_edge(
         return Err("事件不能指向自身形成自环".to_owned());
     }
     let et = edge_type.trim();
-    if !matches!(et, "causes" | "enables" | "blocks" | "reveals" | "contradicts") {
+    if !matches!(
+        et,
+        "causes" | "enables" | "blocks" | "reveals" | "contradicts"
+    ) {
         return Err(format!("非法因果边类型：{et}"));
     }
 
@@ -510,7 +513,11 @@ pub fn add_event_causal_edge(
     // 确认两端事件均存在
     for eid in [from_event_id, to_event_id] {
         let ok: Option<i64> = conn
-            .query_row("SELECT 1 FROM nkg_events WHERE event_id = ?1", params![eid], |r| r.get(0))
+            .query_row(
+                "SELECT 1 FROM nkg_events WHERE event_id = ?1",
+                params![eid],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(|e| e.to_string())?;
         if ok.is_none() {

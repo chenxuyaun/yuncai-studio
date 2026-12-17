@@ -87,7 +87,10 @@ impl JobQueue {
     }
 
     pub fn active_count(&self) -> usize {
-        self.jobs.iter().filter(|job| job.status.is_active()).count()
+        self.jobs
+            .iter()
+            .filter(|job| job.status.is_active())
+            .count()
     }
 
     pub fn busy(&self) -> bool {
@@ -157,11 +160,7 @@ impl JobQueue {
     /// 超出保留上限时，从最早的已结束任务开始裁，绝不动进行中的。
     fn trim_history(&mut self) {
         while self.jobs.len() > self.max_history {
-            let Some(index) = self
-                .jobs
-                .iter()
-                .position(|job| !job.status.is_active())
-            else {
+            let Some(index) = self.jobs.iter().position(|job| !job.status.is_active()) else {
                 break;
             };
             self.jobs.remove(index);
@@ -254,7 +253,11 @@ mod tests {
             let id = queue.enqueue(request(&format!("done-{index}")));
             queue.mark_succeeded(&id);
         }
-        assert!(queue.jobs().len() <= 2, "历史条数应被裁剪：{}", queue.jobs().len());
+        assert!(
+            queue.jobs().len() <= 2,
+            "历史条数应被裁剪：{}",
+            queue.jobs().len()
+        );
         assert!(
             queue.jobs().iter().any(|job| job.id == running),
             "进行中的任务不能被裁掉"

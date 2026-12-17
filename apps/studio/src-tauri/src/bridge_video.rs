@@ -344,7 +344,10 @@ mod tests {
         assert!(safe_id("a/b").is_err());
         assert!(safe_id("a\\b").is_err());
         assert!(safe_id("   ").is_err());
-        assert_eq!(safe_id("job-20261112-164942-efdac8").unwrap(), "job-20261112-164942-efdac8");
+        assert_eq!(
+            safe_id("job-20261112-164942-efdac8").unwrap(),
+            "job-20261112-164942-efdac8"
+        );
 
         let no_token = BridgeConfig {
             url: "http://127.0.0.1:1".to_owned(),
@@ -359,7 +362,8 @@ mod tests {
     fn failed_job_reports_bridge_error() {
         let url = fake_bridge(vec![
             br#"{"id":"job-9","object":"video","status":"queued"}"#.to_vec(),
-            br#"{"id":"job-9","object":"video","status":"failed","error":"worker rejected"}"#.to_vec(),
+            br#"{"id":"job-9","object":"video","status":"failed","error":"worker rejected"}"#
+                .to_vec(),
         ]);
         let config = config(&url);
         let dir = std::env::temp_dir().join(format!("yc-bridge-{}", uuid::Uuid::new_v4().simple()));

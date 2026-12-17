@@ -85,6 +85,6 @@ Agent 执行层（机器人 / 浏览器 / 游戏 / 工具链）
 
 ## 六、与云章（Yuncai Studio）视频创作及智能体研发的结合启示
 
-对照同期落档的 [VIDEO-EDITING-CRAFT-RESEARCH-2026-12-14.md](file:///d:/software/code/ideas/yuncai/docs/VIDEO-EDITING-CRAFT-RESEARCH-2026-12-14.md)，JEPA 的思想能直接纠正此前“盲生成 / 盲剪辑”的几个误区：
+对照同期落档的 [VIDEO-EDITING-CRAFT-RESEARCH-2026-12-14.md](./VIDEO-EDITING-CRAFT-RESEARCH-2026-12-14.md)，JEPA 的思想能直接纠正此前“盲生成 / 盲剪辑”的几个误区：
 1. **先预测“镜头状态迁移”，再花钱渲染/生视频**：当前连续剧情生镜（I2V）与混剪选镜之所以容易人物瞬移、动作断裂，是因为缺少“抽象状态表征层”——如果先用轻量视觉状态（主体坐标 `focalPoint`、景别 `shotScale`、运动向量 `motionDirection`、起止态描述 `actionStart/actionEnd`）在潜在/结构层推演“镜 A → 镜 B”状态连续性是否成立，合格后再触发真实像素生成或 FFmpeg 渲染，就能大幅减少废片与重复试错算力。
 2. **坚持“混合引擎”而非单模型包办一切**：由 LLM/VLM 负责叙事语法、曲式情绪拆解与选镜；由轻量视觉/光流模型做状态特征提取；由确定性的 Rust/FFmpeg 引擎精确控制时间码、声画对齐与原子校验——各司其职，正是云章接下来重构导演编排器与连续性工坊的核心准则。

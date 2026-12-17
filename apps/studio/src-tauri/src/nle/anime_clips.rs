@@ -35,11 +35,17 @@ pub fn expand_anime_search_tags(raw: &str) -> String {
         (&["新海诚", "你的名字"], "makoto_shinkai"),
         (&["吹响", "上低音号"], "hibike!_euphonium"),
         (&["轻音"], "k-on!"),
-        (&["背景", "风景", "空镜", "樱花", "雪", "初雪"], "background_animation"),
+        (
+            &["背景", "风景", "空镜", "樱花", "雪", "初雪"],
+            "background_animation",
+        ),
         (&["烟花"], "fireworks"),
         (&["打斗", "战斗", "名场面"], "fighting"),
         (&["特效", "作画"], "effects"),
-        (&["哭", "泪", "纯爱", "虐", "特写", "人物"], "character_acting"),
+        (
+            &["哭", "泪", "纯爱", "虐", "特写", "人物"],
+            "character_acting",
+        ),
         (&["奔跑", "跑步"], "running"),
         (&["kanon"], "kanon"),
         (&["air"], "air"),
@@ -47,7 +53,9 @@ pub fn expand_anime_search_tags(raw: &str) -> String {
     let low = clean.to_ascii_lowercase();
     let mut tags: Vec<String> = Vec::new();
     for (kws, tag) in mappings {
-        if kws.iter().any(|k| low.contains(k) || clean.contains(k)) && !tags.iter().any(|t| t == tag) {
+        if kws.iter().any(|k| low.contains(k) || clean.contains(k))
+            && !tags.iter().any(|t| t == tag)
+        {
             tags.push((*tag).to_owned());
         }
     }
@@ -126,7 +134,12 @@ pub fn parse_sakugabooru_posts(
         let title = if raw_tags.is_empty() {
             format!("Sakuga #{id_num}")
         } else {
-            raw_tags.iter().take(3).cloned().collect::<Vec<_>>().join(" · ")
+            raw_tags
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" · ")
         };
         let quality_tier = if height >= 2160 {
             "4K"
@@ -196,4 +209,3 @@ pub fn search_anime_clips_blocking(
         filtered_low_res_count,
     })
 }
-

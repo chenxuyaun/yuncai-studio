@@ -166,7 +166,9 @@ pub fn submit(
         return Err("先写下这条视频要拍什么".to_owned());
     }
     if duration > MAX_DURATION_SECS {
-        return Err(format!("时长最长 {MAX_DURATION_SECS} 秒（muse2api 上游限制）"));
+        return Err(format!(
+            "时长最长 {MAX_DURATION_SECS} 秒（muse2api 上游限制）"
+        ));
     }
     let mut body = serde_json::json!({
         "prompt": prompt,
@@ -246,9 +248,7 @@ pub fn poll(
         .and_then(|value| value.as_str())
         .unwrap_or("unknown")
         .to_owned();
-    let progress = value
-        .pointer("/progress")
-        .and_then(|value| value.as_u64());
+    let progress = value.pointer("/progress").and_then(|value| value.as_u64());
     if status != "succeeded" && status != "completed" {
         // failed 时尽量带出上游原因（result/detail/error 都看一眼，不编造）
         let error = if status == "failed" || status == "error" {
@@ -378,7 +378,7 @@ pub fn cancel(config: &MuseVideoConfig, id: &str) -> Result<MuseVideoCancelOutco
                 Ok(MuseVideoCancelOutcome::CancelRequested)
             }
         }
-        Err(ureq::Error::Status(code, _)) if matches!(code, 404 | 405 | 501) => {
+        Err(ureq::Error::Status(404 | 405 | 501, _)) => {
             Ok(MuseVideoCancelOutcome::Unsupported(
                 "当前视频服务不支持取消运行中的任务，请等待上游完成或忽略该条结果。".to_owned(),
             ))
@@ -412,7 +412,12 @@ fn download(
                 .find('/')
                 .map(|rel| scheme_end + rel)
                 .unwrap_or(base.len());
-            format!("{}{}{}", &base[..scheme_end], &base[scheme_end..host_end], url)
+            format!(
+                "{}{}{}",
+                &base[..scheme_end],
+                &base[scheme_end..host_end],
+                url
+            )
         } else {
             format!("{base}/{url}")
         }
@@ -424,13 +429,12 @@ fn download(
     if same_origin {
         req = req.set("Authorization", &format!("Bearer {}", config.key));
     }
-    let response = req
-        .call()
-        .map_err(|error| {
-            let _ = std::fs::remove_file(&temp);
-            api_error("下载成片失败", error)
-        })?;
-    let mut file = std::fs::File::create(&temp).map_err(|error| format!("建临时文件失败：{error}"))?;
+    let response = req.call().map_err(|error| {
+        let _ = std::fs::remove_file(&temp);
+        api_error("下载成片失败", error)
+    })?;
+    let mut file =
+        std::fs::File::create(&temp).map_err(|error| format!("建临时文件失败：{error}"))?;
     let mut reader = response.into_reader().take(MAX_VIDEO_BYTES + 1);
     let written = std::io::copy(&mut reader, &mut file).map_err(|error| {
         let _ = std::fs::remove_file(&temp);

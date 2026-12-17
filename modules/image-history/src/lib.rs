@@ -48,8 +48,7 @@ pub struct HistoryModule {
 impl HistoryModule {
     pub fn new(db: Option<HistoryDb>, user_data: Option<UserData>) -> Self {
         let (decode_tx, job_rx) = std::sync::mpsc::channel::<DecodeRequest>();
-        let (result_tx, decode_rx) =
-            std::sync::mpsc::channel::<(String, egui::ColorImage)>();
+        let (result_tx, decode_rx) = std::sync::mpsc::channel::<(String, egui::ColorImage)>();
         let worker_data = user_data.clone();
         let worker_ctx = user_data.clone();
         // 缩略图落盘 + 解码都是 IO/CPU，放在这里才不卡界面。
@@ -107,11 +106,8 @@ impl HistoryModule {
     fn poll_decodes(&mut self, ctx: &egui::Context) {
         let mut uploaded = false;
         while let Ok((id, image)) = self.decode_rx.try_recv() {
-            let texture = ctx.load_texture(
-                format!("history-{id}"),
-                image,
-                egui::TextureOptions::LINEAR,
-            );
+            let texture =
+                ctx.load_texture(format!("history-{id}"), image, egui::TextureOptions::LINEAR);
             self.textures.insert(id.clone(), texture);
             self.decoding.remove(&id);
             uploaded = true;
@@ -124,7 +120,12 @@ impl HistoryModule {
 
     /// 取纹理。**不在这里解码**：没有就排一个后台任务并返回 `None`，
     /// 调用方先画占位图。历史一多，UI 线程同步解码会明显卡顿。
-    fn ensure_texture(&mut self, ui: &egui::Ui, id: &str, path: &std::path::Path) -> Option<egui::TextureHandle> {
+    fn ensure_texture(
+        &mut self,
+        ui: &egui::Ui,
+        id: &str,
+        path: &std::path::Path,
+    ) -> Option<egui::TextureHandle> {
         if let Some(texture) = self.textures.get(id) {
             return Some(texture.clone());
         }
@@ -315,7 +316,11 @@ impl FeatureModule for HistoryModule {
                             !self.entries.is_empty() && self.selected.len() == self.entries.len();
                         if yz_kernel::quiet_button_with(
                             ui,
-                            if all_selected { "取消全选" } else { "全选" },
+                            if all_selected {
+                                "取消全选"
+                            } else {
+                                "全选"
+                            },
                             None,
                             68.0,
                             28.0,
@@ -332,7 +337,8 @@ impl FeatureModule for HistoryModule {
                         }
                     }
                     ui.add_space(6.0);
-                } else if yz_kernel::quiet_button_with(ui, "多选", None, 56.0, 28.0, true).clicked() {
+                } else if yz_kernel::quiet_button_with(ui, "多选", None, 56.0, 28.0, true).clicked()
+                {
                     self.selecting = true;
                     self.selected.clear();
                     self.confirm_batch_delete = false;
@@ -369,7 +375,8 @@ impl FeatureModule for HistoryModule {
                     ui.horizontal(|ui| {
                         for (id, texture) in row.drain(..) {
                             let selected = self.selected_id.as_deref() == Some(id.as_str());
-                            let response = ui.add_sized(card_size, egui::Button::new("").frame(false));
+                            let response =
+                                ui.add_sized(card_size, egui::Button::new("").frame(false));
                             if let Some(texture) = texture {
                                 ui.painter().image(
                                     texture.id(),
@@ -445,7 +452,9 @@ impl FeatureModule for HistoryModule {
                                 self.selected_id = Some(id.clone());
                             }
                             if response.double_clicked() {
-                                if let Some(entry) = self.entries.iter().find(|entry| entry.id == id) {
+                                if let Some(entry) =
+                                    self.entries.iter().find(|entry| entry.id == id)
+                                {
                                     open_path = Some(entry.asset_path.clone());
                                 }
                             }
@@ -496,7 +505,11 @@ impl FeatureModule for HistoryModule {
                                 egui::CornerRadius::same(4),
                                 egui::Stroke::new(
                                     1.0,
-                                    if checked { palette::ACCENT } else { palette::LINE },
+                                    if checked {
+                                        palette::ACCENT
+                                    } else {
+                                        palette::LINE
+                                    },
                                 ),
                                 egui::StrokeKind::Inside,
                             );
@@ -545,7 +558,8 @@ impl FeatureModule for HistoryModule {
                 self.reload();
             }
             let recent_selected = self.filter == Filter::Recent7d;
-            if yz_kernel::filter_chip(ui, "最近 7 天", recent_selected).clicked() && !recent_selected
+            if yz_kernel::filter_chip(ui, "最近 7 天", recent_selected).clicked()
+                && !recent_selected
             {
                 self.filter = Filter::Recent7d;
                 self.selected_id = None;
@@ -557,10 +571,7 @@ impl FeatureModule for HistoryModule {
         ui.add_space(14.0);
 
         let Some(selected_id) = &self.selected_id else {
-            ui.label(
-                egui::RichText::new("在画布中选择一张图片查看详情")
-                    .color(palette::MUTED),
-            );
+            ui.label(egui::RichText::new("在画布中选择一张图片查看详情").color(palette::MUTED));
             return None;
         };
 
@@ -590,7 +601,10 @@ impl FeatureModule for HistoryModule {
 
         ui.add_space(18.0);
         let stats = [
-            entry.width.zip(entry.height).map(|(w, h)| format!("{w} × {h}")),
+            entry
+                .width
+                .zip(entry.height)
+                .map(|(w, h)| format!("{w} × {h}")),
             entry
                 .asset_path
                 .file_name()
@@ -626,11 +640,13 @@ impl FeatureModule for HistoryModule {
             }
         }
         ui.add_space(8.0);
-        if yz_kernel::quiet_button_with(ui, "复用提示词", None, button_w, 32.0, true).clicked() {
+        if yz_kernel::quiet_button_with(ui, "复用提示词", None, button_w, 32.0, true).clicked()
+        {
             self.pending_command = Some(ModuleCommand::ReusePrompt(entry.prompt.clone()));
         }
         ui.add_space(8.0);
-        if yz_kernel::quiet_button_with(ui, "复制提示词", None, button_w, 32.0, true).clicked() {
+        if yz_kernel::quiet_button_with(ui, "复制提示词", None, button_w, 32.0, true).clicked()
+        {
             ui.ctx().copy_text(entry.prompt.clone());
         }
         ui.add_space(16.0);

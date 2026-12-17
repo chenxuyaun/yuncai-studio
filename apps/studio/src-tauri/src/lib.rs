@@ -12,15 +12,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 
 mod autocut;
-pub mod browser_engine;
-mod nle;
 mod bridge_video;
+pub mod browser_engine;
 mod chat;
 mod close_guard;
 mod comfy;
 pub mod creator_assets;
-pub mod desktop_agent;
 mod design_db;
+pub mod desktop_agent;
 pub mod dialogue_agent;
 pub mod dialogue_media;
 pub mod dialogue_novel;
@@ -31,17 +30,18 @@ mod engine;
 mod executor_lease;
 mod exports;
 mod file_grants;
+mod nle;
 use file_grants::*;
 mod harness;
 pub mod hot_topics;
 pub mod http_bridge;
+mod image_inspirations;
 mod image_tools;
 mod jev;
 mod job_store;
 mod lapian_analyze;
 mod local_motion;
 mod local_prompts;
-mod image_inspirations;
 pub mod local_update;
 mod models;
 mod muse_video;
@@ -49,8 +49,8 @@ mod novel_db;
 mod provider;
 mod provider_mode;
 mod resources;
-mod scnet_video;
 pub mod saios_store;
+mod scnet_video;
 mod store_lock;
 pub mod story_video_service;
 mod video_checkup;
@@ -144,7 +144,9 @@ pub struct AppState {
 
 impl AppState {
     /// 数据目录（模型服务配置等从这里取）。
-    pub(crate) fn user_data(&self) -> &UserData { &self.data }
+    pub(crate) fn user_data(&self) -> &UserData {
+        &self.data
+    }
     pub(crate) fn data_root(&self) -> &std::path::Path {
         self.data.root()
     }
@@ -261,98 +263,98 @@ fn spawn_worker(
         .name("yuncai-job-worker".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(move || {
-        // rusqlite 的连接不能跨线程，这里自己开一个指向同一文件的连接。
-        let (mut db, db_open_err) = match HistoryDb::open(data.history_db_path()) {
-            Ok(db) => (Some(db), None),
-            Err(error) => {
-                eprintln!("[history] worker 打开历史库失败：{error}");
-                (None, Some(format!("历史库连接失败：{error}")))
-            }
-        };
-
-        while let Ok(job) = rx.recv() {
-            // 排队期间被取消的，直接跳过（不发请求、不落盘）
-            if cancelled
-                .lock()
-                .map(|set| set.contains(&job.id))
-                .unwrap_or(false)
-            {
-                let _ = events.send(WorkerEvent::Done(JobDone {
-                    id: job.id,
-                    path: None,
-                    error: None,
-                    cancelled: true,
-                }));
-                continue;
-            }
-            let _ = events.send(WorkerEvent::Started(job.id.clone()));
-
-            // **每个任务都重新解析一次 provider**：用户在设置里改完令牌/地址，
-            // 不用重启应用，下一个任务就按新配置走（早先只在启动时解析一次，是 bug）。
-            // 优先级：火山方舟（已配置）> 本地媒体桥（已配置）> 演示。
-            let provider: Box<dyn ImageProvider> = active_image_provider_for(
-                &data.root(),
-                job.request.preferred_provider_id.as_deref(),
-            );
-
-            let outcome = match job.request.operation {
-                ImageOperation::Generate => provider.generate(&job.request),
-                ImageOperation::Edit => provider.edit(&job.request),
+            // rusqlite 的连接不能跨线程，这里自己开一个指向同一文件的连接。
+            let (mut db, db_open_err) = match HistoryDb::open(data.history_db_path()) {
+                Ok(db) => (Some(db), None),
+                Err(error) => {
+                    eprintln!("[history] worker 打开历史库失败：{error}");
+                    (None, Some(format!("历史库连接失败：{error}")))
+                }
             };
 
-            let message = match outcome {
-                Ok(bytes) => match save_asset(&data, &bytes, &job.request) {
-                    Ok((path, width, height)) => {
-                        // 历史插入失败不判负这一单：图已经真实落盘了。
-                        // 但也不能吞掉 —— 消息挂到 JobDone 上，UI 会显示「完成（历史未入库）」，
-                        // 用户知道这张图去不了历史列表，而不是事后发现记录无声消失。
-                        let mut history_note: Option<String> = None;
-                        if let Some(db) = db.as_mut() {
-                            let entry = HistoryEntry {
-                                id: uuid::Uuid::new_v4().to_string(),
-                                operation: job.request.operation,
-                                prompt: job.request.prompt.clone(),
-                                asset_path: path.clone(),
-                                width,
-                                height,
-                                created_at: chrono::Local::now()
-                                    .format("%Y-%m-%d %H:%M")
-                                    .to_string(),
-                            };
-                            if let Err(error) = db.insert(&entry) {
-                                eprintln!("[history] 插入失败：{error}");
-                                history_note = Some(format!("历史写入失败：{error}"));
+            while let Ok(job) = rx.recv() {
+                // 排队期间被取消的，直接跳过（不发请求、不落盘）
+                if cancelled
+                    .lock()
+                    .map(|set| set.contains(&job.id))
+                    .unwrap_or(false)
+                {
+                    let _ = events.send(WorkerEvent::Done(JobDone {
+                        id: job.id,
+                        path: None,
+                        error: None,
+                        cancelled: true,
+                    }));
+                    continue;
+                }
+                let _ = events.send(WorkerEvent::Started(job.id.clone()));
+
+                // **每个任务都重新解析一次 provider**：用户在设置里改完令牌/地址，
+                // 不用重启应用，下一个任务就按新配置走（早先只在启动时解析一次，是 bug）。
+                // 优先级：火山方舟（已配置）> 本地媒体桥（已配置）> 演示。
+                let provider: Box<dyn ImageProvider> = active_image_provider_for(
+                    &data.root(),
+                    job.request.preferred_provider_id.as_deref(),
+                );
+
+                let outcome = match job.request.operation {
+                    ImageOperation::Generate => provider.generate(&job.request),
+                    ImageOperation::Edit => provider.edit(&job.request),
+                };
+
+                let message = match outcome {
+                    Ok(bytes) => match save_asset(&data, &bytes, &job.request) {
+                        Ok((path, width, height)) => {
+                            // 历史插入失败不判负这一单：图已经真实落盘了。
+                            // 但也不能吞掉 —— 消息挂到 JobDone 上，UI 会显示「完成（历史未入库）」，
+                            // 用户知道这张图去不了历史列表，而不是事后发现记录无声消失。
+                            let mut history_note: Option<String> = None;
+                            if let Some(db) = db.as_mut() {
+                                let entry = HistoryEntry {
+                                    id: uuid::Uuid::new_v4().to_string(),
+                                    operation: job.request.operation,
+                                    prompt: job.request.prompt.clone(),
+                                    asset_path: path.clone(),
+                                    width,
+                                    height,
+                                    created_at: chrono::Local::now()
+                                        .format("%Y-%m-%d %H:%M")
+                                        .to_string(),
+                                };
+                                if let Err(error) = db.insert(&entry) {
+                                    eprintln!("[history] 插入失败：{error}");
+                                    history_note = Some(format!("历史写入失败：{error}"));
+                                }
+                            } else if let Some(ref open_err) = db_open_err {
+                                history_note = Some(open_err.clone());
                             }
-                        } else if let Some(ref open_err) = db_open_err {
-                            history_note = Some(open_err.clone());
+                            JobDone {
+                                id: job.id,
+                                path: Some(path),
+                                error: history_note,
+                                cancelled: false,
+                            }
                         }
-                        JobDone {
+                        Err(error) => JobDone {
                             id: job.id,
-                            path: Some(path),
-                            error: history_note,
+                            path: None,
+                            error: Some(error),
                             cancelled: false,
-                        }
-                    }
+                        },
+                    },
                     Err(error) => JobDone {
                         id: job.id,
                         path: None,
                         error: Some(error),
                         cancelled: false,
                     },
-                },
-                Err(error) => JobDone {
-                    id: job.id,
-                    path: None,
-                    error: Some(error),
-                    cancelled: false,
-                },
-            };
+                };
 
-            if events.send(WorkerEvent::Done(message)).is_err() {
-                break;
+                if events.send(WorkerEvent::Done(message)).is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
 }
 
 fn save_asset(
@@ -820,8 +822,8 @@ pub(crate) fn save_uploaded_image_base64(
     // 以真实内容决定扩展名：JPEG/WebP/GIF 不再被强行命名成 .png（媒体响应带 nosniff）。
     let (ext, _mime) =
         crate::design_db::detect_image_format("upload", &bytes).ok_or_else(|| {
-        "不是受支持的图片格式（仅 PNG、JPEG、WebP、GIF、SVG），请重新导出后再试".to_owned()
-    })?;
+            "不是受支持的图片格式（仅 PNG、JPEG、WebP、GIF、SVG），请重新导出后再试".to_owned()
+        })?;
     let safe_prefix = prefix
         .unwrap_or("upload")
         .chars()
@@ -1451,17 +1453,17 @@ fn delete_history(state: tauri::State<'_, AppState>, id: String) -> Result<(), S
     delete_history_of(&state, &id)
 }
 
-/// 另存为：把资产复制到用户选的路径。**复制而不是移动** —— 历史记录还要指着原文件。
-///
-/// 目标路径的父目录不存在时先建：批量导出（任务页把 report/diff 复制到
-/// `<目录>/<run-id>/...`）需要它，否则 `fs::copy` 会报 os error 3。
-/// 复制资产到用户选的路径（不移动原件，历史记录还要指着它）。
-///
-/// 白名单：
-/// - 源（from）必须位于「应用数据目录」或「引擎账本目录」—— 批量导出 run 的
-///   源就在 `%LOCALAPPDATA%\harness\runs\…`，除此之外不接受任何路径；
-///   被注入的渲染进程不能拿它把 ~/.ssh 里的文件复制出去。
-/// - 目标（to）走写路径规则（系统目录拒绝；root 外限导出类型）。
+// 另存为：把资产复制到用户选的路径。**复制而不是移动** —— 历史记录还要指着原文件。
+//
+// 目标路径的父目录不存在时先建：批量导出（任务页把 report/diff 复制到
+// `<目录>/<run-id>/...`）需要它，否则 `fs::copy` 会报 os error 3。
+// 复制资产到用户选的路径（不移动原件，历史记录还要指着它）。
+//
+// 白名单：
+// - 源（from）必须位于「应用数据目录」或「引擎账本目录」—— 批量导出 run 的
+//   源就在 `%LOCALAPPDATA%\harness\runs\…`，除此之外不接受任何路径；
+//   被注入的渲染进程不能拿它把 ~/.ssh 里的文件复制出去。
+// - 目标（to）走写路径规则（系统目录拒绝；root 外限导出类型）。
 /// 产物核验：批量上报路径是否存在（只读；不创建、不修改任何文件）。
 pub(crate) fn path_exists_of(paths: Vec<String>) -> Vec<bool> {
     paths
@@ -1760,7 +1762,10 @@ fn submit_bridge_video(prompt: String, clips: u32) -> Result<bridge_video::Bridg
 
 /// SCNet Hygon SVD-XT：以当前镜头关键帧提交图生视频任务。
 #[tauri::command]
-fn submit_scnet_video(prompt: String, first_image: String) -> Result<scnet_video::ScnetVideoJob, String> {
+fn submit_scnet_video(
+    prompt: String,
+    first_image: String,
+) -> Result<scnet_video::ScnetVideoJob, String> {
     scnet_video::submit(
         &yz_kernel::resolve_bridge_config(),
         std::path::Path::new(&first_image),
@@ -1978,16 +1983,16 @@ fn read_text(state: tauri::State<'_, AppState>, path: String) -> Result<Option<S
     }
 }
 
-/// 写路径允许「数据目录内」或「导出对话框选出来的用户路径」。
-/// 导出目标来自原生 save dialog（用户当场点的），无法在 Rust 侧区分「刚选的」与
-/// 「伪造的」，所以写成白名单 + 扩展名 + 系统目录三重收束：
-/// - 规范化后比较，杜绝 `..\` 绕过；
-/// - 数据目录内是本应用自己的账（画布 / 轮次 / .bak），只要求仍在 root 内；
-/// - root 之外只允许本应用会导出的类型：json / md / csv / txt / png，
-///   以及引擎批量导出的 html / diff（report.html、workspace.diff）；
-///   且 Windows\系统目录直接拒绝。
-/// 仍拦不住「导出到用户主目录一个 foo.json」这种写位；这是保留的已知边界，
-/// 要彻底堵住得让对话框也走 Rust（记录在 docs/HARNESS-INTEGRATION.md）。
+// 写路径允许「数据目录内」或「导出对话框选出来的用户路径」。
+// 导出目标来自原生 save dialog（用户当场点的），无法在 Rust 侧区分「刚选的」与
+// 「伪造的」，所以写成白名单 + 扩展名 + 系统目录三重收束：
+// - 规范化后比较，杜绝 `..\` 绕过；
+// - 数据目录内是本应用自己的账（画布 / 轮次 / .bak），只要求仍在 root 内；
+// - root 之外只允许本应用会导出的类型：json / md / csv / txt / png，
+//   以及引擎批量导出的 html / diff（report.html、workspace.diff）；
+//   且 Windows\系统目录直接拒绝。
+// 仍拦不住「导出到用户主目录一个 foo.json」这种写位；这是保留的已知边界，
+// 要彻底堵住得让对话框也走 Rust（记录在 docs/HARNESS-INTEGRATION.md）。
 // 文件授权句柄与路径读写白名单已迁至 `crate::file_grants`。
 
 /// Rust 端原生保存对话框：选出目标文件后只返回一次性授权句柄，不回传路径。
@@ -2224,9 +2229,11 @@ async fn reverse_image_inspiration_prompt(
     id: String,
 ) -> Result<serde_json::Value, String> {
     let root = state.data.root().to_path_buf();
-    tauri::async_runtime::spawn_blocking(move || image_inspirations::reverse_prompt_for_entry(&root, &id))
-        .await
-        .map_err(|e| format!("反推任务失败：{e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        image_inspirations::reverse_prompt_for_entry(&root, &id)
+    })
+    .await
+    .map_err(|e| format!("反推任务失败：{e}"))?
 }
 
 #[tauri::command]
@@ -2387,9 +2394,11 @@ fn save_baoyu_wechat_credentials(
 
 #[tauri::command]
 async fn web_search_creator(query: String) -> Result<serde_json::Value, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok::<_, String>(creator_assets::web_search_creator(&query)))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok::<_, String>(creator_assets::web_search_creator(&query))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 调用本地/内网去 AI 味微调模型服务（默认 172.168.10.160:18760 ronghua 模型）对口播稿或文章进行去 AI 味精修。
@@ -2410,7 +2419,9 @@ async fn creator_deslop_text(
 #[tauri::command]
 async fn creator_deslop_health(endpoint: Option<String>) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        Ok::<_, String>(dsh_bridge::creator_deslop_health_blocking(endpoint.as_deref()))
+        Ok::<_, String>(dsh_bridge::creator_deslop_health_blocking(
+            endpoint.as_deref(),
+        ))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2423,9 +2434,11 @@ async fn concat_voiceover_segments(
     segments: Vec<String>,
 ) -> Result<video_tools::ConcatVoiceoverResult, String> {
     let data = state.data.clone();
-    tauri::async_runtime::spawn_blocking(move || video_tools::concat_voiceover_segments(&data, &segments))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        video_tools::concat_voiceover_segments(&data, &segments)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2540,8 +2553,8 @@ fn active_image_provider_for(
 #[tauri::command]
 async fn resource_index() -> Result<Vec<resources::ResourceEntry>, String> {
     tauri::async_runtime::spawn_blocking(|| resources::fetch_index(&yz_kernel::api_base_url()))
-    .await
-    .map_err(|error| format!("索引任务失败：{error}"))?
+        .await
+        .map_err(|error| format!("索引任务失败：{error}"))?
 }
 
 /// 下载一张资源图到资产目录，返回本地路径（之后走 convertFileSrc 显示）。
@@ -2790,29 +2803,29 @@ pub(crate) fn search_prompts_page(
         text: text.chars().take(200).collect(),
         category: category.map(|value| value.chars().take(100).collect()),
         offset: offset.min(1_000_000),
-            limit: limit.clamp(1, 100),
+        limit: limit.clamp(1, 100),
     };
     let page = PromptClient::new(config).fetch(&query)?;
     Ok(PromptPageView {
-            total: page.total,
-            categories: page
-                .categories
-                .into_iter()
-                .map(|(name, count)| CategoryView { name, count })
-                .collect(),
-            items: page
-                .items
-                .into_iter()
-                .map(|entry: PromptEntry| PromptView {
-                    id: entry.id,
-                    title: entry.title,
-                    category: entry.category,
-                    prompt: entry.prompt,
-                    source: entry.source,
-                    cover_url: entry.cover_url,
-                })
-                .collect(),
-        })
+        total: page.total,
+        categories: page
+            .categories
+            .into_iter()
+            .map(|(name, count)| CategoryView { name, count })
+            .collect(),
+        items: page
+            .items
+            .into_iter()
+            .map(|entry: PromptEntry| PromptView {
+                id: entry.id,
+                title: entry.title,
+                category: entry.category,
+                prompt: entry.prompt,
+                source: entry.source,
+                cover_url: entry.cover_url,
+            })
+            .collect(),
+    })
 }
 
 // ── 账号 ──────────────────────────────────────────────────────────────
@@ -2875,8 +2888,8 @@ async fn auth_authenticate(
 async fn auth_forgot(email: String) -> Result<(), String> {
     let base = yz_kernel::api_base_url();
     tauri::async_runtime::spawn_blocking(move || yz_kernel::request_password_code(&base, &email))
-    .await
-    .map_err(|error| error.to_string())?
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// 忘记密码第二步：验证码换新密码，成功后同样落令牌。
@@ -3296,6 +3309,10 @@ fn saios_dialogue_bind_novel_selection(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri RPC 签名，待统一命令表改造时收敛为请求结构体"
+)]
 fn saios_dialogue_stream_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -4449,7 +4466,9 @@ pub fn run() {
             }
             // 手绘快门（Quick Shot）系统级全局快捷键：唤起主窗口并弹出快门悬浮窗
             if let Err(err) = app.global_shortcut().register("Alt+Space") {
-                log::warn!("注册手绘快门全局快捷键 Alt+Space 失败（若已被其他软件占用则跳过）: {err}");
+                log::warn!(
+                    "注册手绘快门全局快捷键 Alt+Space 失败（若已被其他软件占用则跳过）: {err}"
+                );
             }
             // 内置 X 一键同步美图服务（127.0.0.1:18421），开着云章即可在 X 一键存图，无需另起脚本
             crate::image_inspirations::spawn_x_sync_server(
@@ -4475,10 +4494,10 @@ pub fn run() {
             fetch_model_catalog,
             model_providers,
             resource_index,
-    resource_fetch_image,
-    resource_fetch_text,
-    knowledge_search,
-    save_model_provider,
+            resource_fetch_image,
+            resource_fetch_text,
+            knowledge_search,
+            save_model_provider,
             delete_model_provider,
             set_default_model_provider,
             set_image_provider,
@@ -4779,8 +4798,8 @@ pub fn run() {
             saios_projects_migrate_local,
             saios_dialogue_context_overview,
             saios_dialogue_bind_context,
-    saios_dialogue_bind_selection,
-    saios_dialogue_bind_novel_selection,
+            saios_dialogue_bind_selection,
+            saios_dialogue_bind_novel_selection,
             saios_dialogue_agent_send,
             saios_dialogue_stream_start,
             saios_dialogue_try_image,
@@ -5135,7 +5154,7 @@ mod tests {
     #[test]
     fn read_whitelist_resists_dotdot_traversal() {
         let base = std::env::temp_dir().join(format!("yc-rw-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&base.join("boards")).unwrap();
+        std::fs::create_dir_all(base.join("boards")).unwrap();
         // 正常路径通过
         let good = base.join("boards").join("x.json");
         assert!(within_data_root(&base, good.to_str().unwrap()).is_ok());
@@ -5152,7 +5171,7 @@ mod tests {
     #[test]
     fn export_source_only_accepts_owned_roots() {
         let base = std::env::temp_dir().join(format!("yc-es-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&base.join("assets")).unwrap();
+        std::fs::create_dir_all(base.join("assets")).unwrap();
         let inside = base.join("assets").join("a.png");
         std::fs::write(&inside, b"x").unwrap();
         assert!(check_export_source(&base, inside.to_str().unwrap()).is_ok());
@@ -5274,8 +5293,8 @@ mod tests {
         assert_eq!(jobs[0].status, "完成");
         assert!(
             jobs[0]
-            .result_path
-            .as_deref()
+                .result_path
+                .as_deref()
                 .is_some_and(|path| path.ends_with("out.png"))
         );
     }

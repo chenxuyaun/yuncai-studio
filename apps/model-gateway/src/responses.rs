@@ -1,6 +1,6 @@
 //! Responses API ⇄ Chat Completions 形状互转。
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// 把 /v1/responses 的 input 转成 Chat 的 messages。
 pub fn responses_input_to_messages(input: &Value, instructions: Option<&str>) -> Vec<Value> {
@@ -27,7 +27,9 @@ pub fn responses_input_to_messages(input: &Value, instructions: Option<&str>) ->
                             .filter_map(|part| {
                                 let kind = part.get("type").and_then(|v| v.as_str()).unwrap_or("");
                                 if kind == "input_text" || kind == "text" || kind == "output_text" {
-                                    part.get("text").and_then(|v| v.as_str()).map(|s| s.to_owned())
+                                    part.get("text")
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| s.to_owned())
                                 } else {
                                     None
                                 }
@@ -53,8 +55,14 @@ pub fn chat_to_response(chat: &Value, model: &str) -> Value {
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let usage = chat.get("usage").cloned().unwrap_or_else(|| json!({}));
-    let input_tokens = usage.get("prompt_tokens").and_then(|v| v.as_i64()).unwrap_or(0);
-    let output_tokens = usage.get("completion_tokens").and_then(|v| v.as_i64()).unwrap_or(0);
+    let input_tokens = usage
+        .get("prompt_tokens")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    let output_tokens = usage
+        .get("completion_tokens")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
     json!({
         "id": format!("resp_{}", uuid::Uuid::new_v4().simple()),
         "object": "response",

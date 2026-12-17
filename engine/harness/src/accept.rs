@@ -162,7 +162,10 @@ pub fn run_one(item: &Value, workspace: &Path) -> Value {
     match kind {
         "command" => {
             let cmd = item.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
-            let expect = item.get("expect_exit").and_then(|v| v.as_i64()).unwrap_or(0);
+            let expect = item
+                .get("expect_exit")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
             let timeout = item
                 .get("timeout")
                 .and_then(|v| v.as_f64())
@@ -170,7 +173,10 @@ pub fn run_one(item: &Value, workspace: &Path) -> Value {
                 .unwrap_or(DEFAULT_TIMEOUT);
             let result = run_command(cmd, workspace, Duration::from_secs_f64(timeout));
             let exit = result.get("exit").and_then(|v| v.as_i64());
-            let timed_out = result.get("timed_out").and_then(|v| v.as_bool()).unwrap_or(false);
+            let timed_out = result
+                .get("timed_out")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             // 超时一律判负：被杀的进程可能回报 0（Python 版实测踩过）
             let ok = !timed_out && exit == Some(expect);
             json!({
@@ -221,7 +227,10 @@ pub fn run_one(item: &Value, workspace: &Path) -> Value {
             // 报告里要能看出「查到了什么」，而不是只有一句 ok。
             if let Some(object) = result.as_object() {
                 for (key, value) in object {
-                    if matches!(key.as_str(), "ok" | "acceptance_id" | "kind" | "by" | "seconds") {
+                    if matches!(
+                        key.as_str(),
+                        "ok" | "acceptance_id" | "kind" | "by" | "seconds"
+                    ) {
                         continue;
                     }
                     evidence[key.as_str()] = value.clone();
@@ -245,7 +254,8 @@ pub fn run_one(item: &Value, workspace: &Path) -> Value {
 ///   这样报告里能看出「是被前一阶段挡住的」，而不是「这一步自己没做对」。
 pub fn run_staged(acceptance: &[Value], workspace: &Path) -> Vec<Value> {
     let mut order: Vec<String> = Vec::new();
-    let mut groups: std::collections::HashMap<String, Vec<&Value>> = std::collections::HashMap::new();
+    let mut groups: std::collections::HashMap<String, Vec<&Value>> =
+        std::collections::HashMap::new();
     for item in acceptance {
         let stage = item
             .get("stage")
@@ -278,7 +288,16 @@ pub fn run_staged(acceptance: &[Value], workspace: &Path) -> Vec<Value> {
                     "by": "harness",
                 });
                 // 把「本来要检查什么」也带上：界面能显示路径/字节数/要查的输入，而不是一串问号
-                for key in ["path", "min_bytes", "cmd", "expect_exit", "check", "require", "from", "own"] {
+                for key in [
+                    "path",
+                    "min_bytes",
+                    "cmd",
+                    "expect_exit",
+                    "check",
+                    "require",
+                    "from",
+                    "own",
+                ] {
                     if let Some(value) = item.get(key) {
                         evidence[key] = value.clone();
                     }
@@ -296,14 +315,22 @@ pub fn run_staged(acceptance: &[Value], workspace: &Path) -> Vec<Value> {
             if !stage.is_empty() {
                 evidence["stage"] = json!(stage);
             }
-            if !evidence.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+            if !evidence
+                .get("ok")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+            {
                 stage_ok = false;
             }
             out.push(evidence);
         }
         // 基础验收失败也算「挡住」，但没有阶段名，用 "(基础验收)" 表示
         if !stage_ok {
-            blocked_by = Some(if stage.is_empty() { "(基础验收)".to_owned() } else { stage });
+            blocked_by = Some(if stage.is_empty() {
+                "(基础验收)".to_owned()
+            } else {
+                stage
+            });
         }
     }
     out
@@ -330,7 +357,11 @@ pub fn stages_summary(evidence: &[Value]) -> Vec<Value> {
         if ok {
             entry.1 += 1;
         }
-        if item.get("skipped").and_then(|v| v.as_bool()).unwrap_or(false) {
+        if item
+            .get("skipped")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
             entry.2 = true;
         }
     }
@@ -361,7 +392,6 @@ pub fn run_all(acceptance: &[Value], workspace: &Path) -> Vec<Value> {
         })
         .collect()
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -412,7 +442,11 @@ mod tests {
         assert_eq!(evidence[0]["ok"], json!(true), "{:?}", evidence[0]);
         assert_eq!(evidence[0]["kind"], json!("check"));
         assert_eq!(evidence[0]["check"], json!("has-suffix"));
-        assert_eq!(evidence[0]["verifier"], json!("has-suffix"), "验收器的细节要带出来");
+        assert_eq!(
+            evidence[0]["verifier"],
+            json!("has-suffix"),
+            "验收器的细节要带出来"
+        );
         assert_eq!(evidence[0]["suffix"], json!(".mp4"));
 
         let unknown = run_all(
@@ -451,7 +485,12 @@ mod tests {
 
         std::fs::write(base.join("clips/a.bin"), b"AAAB").unwrap();
         let bad = run_all(&acceptance, &base);
-        assert_eq!(bad[0]["ok"], json!(false), "改一个字节就必须判负：{:?}", bad[0]);
+        assert_eq!(
+            bad[0]["ok"],
+            json!(false),
+            "改一个字节就必须判负：{:?}",
+            bad[0]
+        );
         assert_eq!(bad[0]["entries"][0]["match"], json!(false));
         assert!(!bad[0]["errors"].as_array().unwrap().is_empty());
     }
@@ -474,8 +513,16 @@ mod tests {
         assert_eq!(evidence[0]["ok"], json!(true), "基础验收先跑且通过");
         assert_eq!(evidence[1]["ok"], json!(true), "stage-1 通过");
         assert_eq!(evidence[2]["ok"], json!(false), "stage-2 缺文件");
-        assert_eq!(evidence[2].get("skipped"), None, "stage-2 是自己跑的，不是被跳过");
-        assert_eq!(evidence[3]["skipped"], json!(true), "stage-3 被前一阶段挡住");
+        assert_eq!(
+            evidence[2].get("skipped"),
+            None,
+            "stage-2 是自己跑的，不是被跳过"
+        );
+        assert_eq!(
+            evidence[3]["skipped"],
+            json!(true),
+            "stage-3 被前一阶段挡住"
+        );
         assert_eq!(evidence[3]["ok"], json!(false));
 
         let summary = stages_summary(&evidence);
@@ -502,4 +549,3 @@ mod tests {
         assert!(evidence[1]["reason"].as_str().unwrap().contains("基础验收"));
     }
 }
-

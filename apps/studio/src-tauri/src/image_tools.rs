@@ -96,8 +96,16 @@ pub fn transform(source: &DynamicImage, op: &ImageOp) -> Result<Vec<DynamicImage
                     let left = column * cell_w;
                     let top = row * cell_h;
                     // 最后一行/列吃掉余数，保证拼回去不缺边
-                    let w = if column + 1 == *columns { width - left } else { cell_w };
-                    let h = if row + 1 == *rows { height - top } else { cell_h };
+                    let w = if column + 1 == *columns {
+                        width - left
+                    } else {
+                        cell_w
+                    };
+                    let h = if row + 1 == *rows {
+                        height - top
+                    } else {
+                        cell_h
+                    };
                     pieces.push(source.crop_imm(left, top, w, h));
                 }
             }
@@ -112,7 +120,11 @@ pub fn transform(source: &DynamicImage, op: &ImageOp) -> Result<Vec<DynamicImage
             if next_w > MAX_EDGE || next_h > MAX_EDGE {
                 return Err(format!("放大后超过 {MAX_EDGE}px，请先裁剪"));
             }
-            Ok(vec![source.resize_exact(next_w, next_h, FilterType::Lanczos3)])
+            Ok(vec![source.resize_exact(
+                next_w,
+                next_h,
+                FilterType::Lanczos3,
+            )])
         }
     }
 }

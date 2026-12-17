@@ -98,7 +98,7 @@ pwsh -File scripts/check-doc-links.ps1          # 文档内部链接有效性（
 ```powershell
 # 打包（C 盘空间不够时用 D 盘做 TEMP，见 INSTALLER.md）
 cd apps\studio
-Start-Process cmd.exe -ArgumentList '/c','set TEMP=D:\temp-build&& set TMP=D:\temp-build&& npx tauri build --bundles nsis'
+Start-Process cmd.exe -ArgumentList '/c','set TEMP=<temp-build-dir>&& set TMP=<temp-build-dir>&& npx tauri build --bundles nsis'
 ```
 
 ```powershell

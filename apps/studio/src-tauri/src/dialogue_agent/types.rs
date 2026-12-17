@@ -70,14 +70,42 @@ pub struct LocatedObject {
     pub detail: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolExecutor {
+    Write,
+    Readonly,
+    Handoff,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ToolSpecRaw {
+    name: String,
+    title: String,
+    description: String,
+    media_scope: String,
+    read_only: bool,
+    #[serde(default)]
+    executor: Option<ToolExecutor>,
+    cost_hint: String,
+    cancellable: bool,
+    requires_approval: bool,
+    error_category: String,
+    recoverable_behavior: String,
+    input_schema: Value,
+    output_schema: Value,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "ToolSpecRaw")]
 pub struct ToolSpec {
     pub name: String,
     pub title: String,
     pub description: String,
     pub media_scope: String,
     pub read_only: bool,
+    pub executor: ToolExecutor,
     pub cost_hint: String,
     pub cancellable: bool,
     pub requires_approval: bool,
@@ -85,6 +113,31 @@ pub struct ToolSpec {
     pub recoverable_behavior: String,
     pub input_schema: Value,
     pub output_schema: Value,
+}
+
+impl From<ToolSpecRaw> for ToolSpec {
+    fn from(raw: ToolSpecRaw) -> Self {
+        let executor = raw.executor.unwrap_or(if raw.read_only {
+            ToolExecutor::Readonly
+        } else {
+            ToolExecutor::Write
+        });
+        Self {
+            name: raw.name,
+            title: raw.title,
+            description: raw.description,
+            media_scope: raw.media_scope,
+            read_only: raw.read_only,
+            executor,
+            cost_hint: raw.cost_hint,
+            cancellable: raw.cancellable,
+            requires_approval: raw.requires_approval,
+            error_category: raw.error_category,
+            recoverable_behavior: raw.recoverable_behavior,
+            input_schema: raw.input_schema,
+            output_schema: raw.output_schema,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -354,7 +407,12 @@ pub(super) fn idem_lookup(root: &Path, thread_id: &str, key: &str) -> Option<Dia
     })
 }
 
-pub(super) fn idem_record(root: &Path, thread_id: &str, key: &str, run_id: &str) -> Result<(), String> {
+pub(super) fn idem_record(
+    root: &Path,
+    thread_id: &str,
+    key: &str,
+    run_id: &str,
+) -> Result<(), String> {
     let path = idem_ledger_path(root);
     let mut ledger: DialogueIdemLedger = read_json_or(&path);
     let now = now_secs();
@@ -385,7 +443,7 @@ pub(super) fn idem_clear(root: &Path, thread_id: &str, key: &str) {
 
 /// 截一段可安全写进日志/审计的文本预览（去换行、限量）。
 pub(super) fn preview(text: &str, max_chars: usize) -> String {
-    let flat = text.replace('\n', " ").replace('\r', " ");
+    let flat = text.replace(['\n', '\r'], " ");
     let clipped: String = flat.chars().take(max_chars).collect();
     clipped
 }
@@ -425,4 +483,3 @@ pub(super) fn sanitize_untrusted_text(raw: &str, max_chars: usize) -> String {
         .replace("<untrusted_project_context>", "[context]")
         .replace("</untrusted_project_context>", "[/context]")
 }
-

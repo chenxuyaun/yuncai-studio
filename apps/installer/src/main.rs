@@ -105,8 +105,12 @@ fn start_menu_dir() -> PathBuf {
 fn write_uninstall_registry(target_dir: &Path) -> Result<(), String> {
     let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\YunZhang";
     let dir_str = target_dir.to_string_lossy().to_string();
-    let exe_str = target_dir.join("yuncai-desktop.exe").to_string_lossy().to_string();
-    let uninstall_str = format!("powershell -ExecutionPolicy Bypass -File {dir_str}\\uninstall.ps1");
+    let exe_str = target_dir
+        .join("yuncai-desktop.exe")
+        .to_string_lossy()
+        .to_string();
+    let uninstall_str =
+        format!("powershell -ExecutionPolicy Bypass -File {dir_str}\\uninstall.ps1");
 
     let add = |name: &str, ty: &str, value: &str| {
         let output = Command::new("reg")
@@ -159,8 +163,7 @@ fn do_install(app: &mut InstallerApp) {
                 .to_string_lossy()
                 .replace('\'', "''"),
         );
-        std::fs::write(&uninstall, script)
-            .map_err(|error| format!("写入卸载脚本失败：{error}"))?;
+        std::fs::write(&uninstall, script).map_err(|error| format!("写入卸载脚本失败：{error}"))?;
 
         let link = start_menu_dir().join("云章.lnk");
         create_shortcut(&target_dir.join("yuncai-desktop.exe"), &link)?;
@@ -169,10 +172,13 @@ fn do_install(app: &mut InstallerApp) {
 
     match result {
         Ok(()) => {
-            app.log.push("✓ 安装完成（开始菜单已建「云章」快捷方式）。".to_owned());
+            app.log
+                .push("✓ 安装完成（开始菜单已建「云章」快捷方式）。".to_owned());
             match write_uninstall_registry(&target_dir) {
                 Ok(()) => {
-                    app.log.push("✓ 已写入当前用户卸载注册表（可在系统「设置 → 应用」中卸载）。".to_owned());
+                    app.log.push(
+                        "✓ 已写入当前用户卸载注册表（可在系统「设置 → 应用」中卸载）。".to_owned(),
+                    );
                 }
                 Err(message) => {
                     app.log.push(format!(
@@ -180,7 +186,8 @@ fn do_install(app: &mut InstallerApp) {
                     ));
                 }
             }
-            app.log.push("卸载：运行安装目录下 uninstall.ps1。".to_owned());
+            app.log
+                .push("卸载：运行安装目录下 uninstall.ps1。".to_owned());
             app.stage = Stage::Done;
         }
         Err(message) => {
@@ -194,9 +201,18 @@ fn do_install(app: &mut InstallerApp) {
 impl InstallerApp {
     fn show_welcome(&mut self, ui: &mut egui::Ui) {
         ui.add_space(20.0);
-        ui.label(RichText::new("云章 Windows").size(30.0).strong().color(TEXT));
+        ui.label(
+            RichText::new("云章 Windows")
+                .size(30.0)
+                .strong()
+                .color(TEXT),
+        );
         ui.add_space(6.0);
-        ui.label(RichText::new("Rust 原生图像生成与修改工具").size(14.0).color(MUTED));
+        ui.label(
+            RichText::new("Rust 原生图像生成与修改工具")
+                .size(14.0)
+                .color(MUTED),
+        );
         ui.add_space(30.0);
         ui.label(RichText::new("安装将：").strong().color(TEXT));
         ui.add_space(8.0);
@@ -207,7 +223,11 @@ impl InstallerApp {
         ui.label(RichText::new("安装目录").strong().color(TEXT));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(self.target_dir.to_string_lossy()).size(13.0).color(MUTED));
+            ui.label(
+                RichText::new(self.target_dir.to_string_lossy())
+                    .size(13.0)
+                    .color(MUTED),
+            );
             if ui.button("浏览…").clicked() {
                 if let Some(dir) = rfd::FileDialog::new()
                     .set_directory(&self.target_dir)
@@ -227,12 +247,10 @@ impl InstallerApp {
         }
         ui.add_space(28.0);
         let width = ui.available_width();
-        let button = egui::Button::new(
-            RichText::new("开始安装").color(Color32::WHITE).strong(),
-        )
-        .fill(ACCENT)
-        .corner_radius(egui::CornerRadius::same(5))
-        .min_size(egui::vec2(width, 46.0));
+        let button = egui::Button::new(RichText::new("开始安装").color(Color32::WHITE).strong())
+            .fill(ACCENT)
+            .corner_radius(egui::CornerRadius::same(5))
+            .min_size(egui::vec2(width, 46.0));
         if ui.add(button).clicked() {
             self.target_dir = default_target_dir();
             do_install(self);
@@ -242,10 +260,14 @@ impl InstallerApp {
     fn show_done(&self, ui: &mut egui::Ui) {
         ui.add_space(24.0);
         ui.label(
-            RichText::new(if self.failed { "安装失败" } else { "安装完成" })
-                .size(24.0)
-                .strong()
-                .color(if self.failed { ACCENT } else { TEXT }),
+            RichText::new(if self.failed {
+                "安装失败"
+            } else {
+                "安装完成"
+            })
+            .size(24.0)
+            .strong()
+            .color(if self.failed { ACCENT } else { TEXT }),
         );
         ui.add_space(12.0);
         for line in &self.log {
@@ -273,7 +295,11 @@ impl eframe::App for InstallerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         ui.ctx().set_visuals(egui::Visuals::light());
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(PAPER).inner_margin(egui::Margin::same(32)))
+            .frame(
+                egui::Frame::new()
+                    .fill(PAPER)
+                    .inner_margin(egui::Margin::same(32)),
+            )
             .show(ui, |ui| match self.stage {
                 Stage::Welcome => self.show_welcome(ui),
                 Stage::Install => {

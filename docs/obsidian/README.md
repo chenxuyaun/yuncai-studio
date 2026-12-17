@@ -305,7 +305,7 @@ tag:#踩坑                          标签
 ## 十、今天就能落地的 6 步
 
 1. 装 Obsidian 1.15：双击 `%USERPROFILE%//Downloads//Obsidian-1.15.0.exe`
-2. 打开文件夹作为 vault → 选 `D://software//code//ideas//yuncai//docs//obsidian`
+2. 打开文件夹作为 vault → 选 `<repo>/docs/obsidian`
 3. 设置 → 第三方插件 → 关掉「受限模式」→ 启用 Templater → 重启一次
 4. 在 `10-problems` 里按 `Ctrl+N`，看问题模板是否自动带出（这一步验证整条链）
 5. 把手上正在查的那个坑记一条——**今天遇到的那个，不是想象的那个**

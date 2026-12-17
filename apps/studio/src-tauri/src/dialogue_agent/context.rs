@@ -144,10 +144,12 @@ pub(super) fn history_image(root: &Path, id: &str) -> Option<yz_kernel::HistoryE
     history_images(root).into_iter().find(|e| e.id == id)
 }
 
-pub(super) fn list_all_works_internal(root: &Path) -> Vec<ScopedWorkSummary> {
-    let links = work_link_map(root);
-    let mut works = Vec::new();
-
+#[inline(never)]
+fn collect_text_and_visual_works(
+    root: &Path,
+    links: &BTreeMap<String, String>,
+    works: &mut Vec<ScopedWorkSummary>,
+) {
     // 1. 小说
     if let Some(books) = novel_list(root).get("books").and_then(|v| v.as_array()) {
         for b in books {
@@ -286,7 +288,14 @@ pub(super) fn list_all_works_internal(root: &Path) -> Vec<ScopedWorkSummary> {
             });
         }
     }
+}
 
+#[inline(never)]
+fn collect_comic_and_video_works(
+    root: &Path,
+    links: &BTreeMap<String, String>,
+    works: &mut Vec<ScopedWorkSummary>,
+) {
     // 3. 漫画
     if let Some(comics) = comic_list(root).get("projects").and_then(|v| v.as_array()) {
         for c in comics {
@@ -361,7 +370,14 @@ pub(super) fn list_all_works_internal(root: &Path) -> Vec<ScopedWorkSummary> {
             });
         }
     }
+}
 
+#[inline(never)]
+fn collect_music_character_knowledge_works(
+    root: &Path,
+    links: &BTreeMap<String, String>,
+    works: &mut Vec<ScopedWorkSummary>,
+) {
     // 5. 音乐
     if let Some(tracks) = music_list(root).get("tracks").and_then(|v| v.as_array()) {
         for t in tracks {
@@ -462,7 +478,14 @@ pub(super) fn list_all_works_internal(root: &Path) -> Vec<ScopedWorkSummary> {
             });
         }
     }
+}
 
+pub(super) fn list_all_works_internal(root: &Path) -> Vec<ScopedWorkSummary> {
+    let links = work_link_map(root);
+    let mut works = Vec::new();
+    collect_text_and_visual_works(root, &links, &mut works);
+    collect_comic_and_video_works(root, &links, &mut works);
+    collect_music_character_knowledge_works(root, &links, &mut works);
     works
 }
 
@@ -481,12 +504,12 @@ pub fn dialogue_context_overview_checked(
     let all_works = list_all_works_internal(root);
     let scoped_works: Vec<ScopedWorkSummary> =
         match project_id.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(pid) => all_works
-            .into_iter()
-            .filter(|w| w.project_id.as_deref() == Some(pid))
-            .collect(),
-        None => Vec::new(),
-    };
+            Some(pid) => all_works
+                .into_iter()
+                .filter(|w| w.project_id.as_deref() == Some(pid))
+                .collect(),
+            None => Vec::new(),
+        };
     Ok(json!({
         "projects": projects,
         "scopedWorks": scoped_works,
@@ -548,4 +571,3 @@ pub fn dialogue_bind_context(
         "boundWorkKey": clean_wk,
     }))
 }
-

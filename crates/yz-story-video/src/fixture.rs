@@ -4,9 +4,9 @@ use rusqlite::{TransactionBehavior, params};
 use serde_json::{Value, json};
 
 use crate::models::{
-    AssetCanonicalSpec, AssetVisualSlot, DslAudioSpec, DslCameraSpec, DslCastItem,
-    DslDialogueLine, DslLightingSpec, DslLocationRef, DslPropRef, DslTransitionSpec,
-    StateAssertion, StateDelta, StoryFilmDsl, now_ms,
+    AssetCanonicalSpec, AssetVisualSlot, DslAudioSpec, DslCameraSpec, DslCastItem, DslDialogueLine,
+    DslLightingSpec, DslLocationRef, DslPropRef, DslTransitionSpec, StateAssertion, StateDelta,
+    StoryFilmDsl, now_ms,
 };
 use crate::schema::StoryVideoDb;
 
@@ -24,7 +24,10 @@ pub fn seed_golden_12_shot_story(db: &mut StoryVideoDb) -> Result<String, String
         .map_err(|e| format!("开启夹具事务失败：{e}"))?;
 
     let story = &doc["story"];
-    let story_id = story["storyId"].as_str().unwrap_or("sty_golden_ring_01").to_owned();
+    let story_id = story["storyId"]
+        .as_str()
+        .unwrap_or("sty_golden_ring_01")
+        .to_owned();
     let project_id = story["projectId"].as_str().unwrap_or("prj_golden_01");
 
     tx.execute(
@@ -298,7 +301,10 @@ pub fn seed_golden_12_shot_story(db: &mut StoryVideoDb) -> Result<String, String
                     angle: "eye_level".to_owned(),
                     lens_mm: Some(50),
                     composition: "三分法电影构图，主视觉明确".to_owned(),
-                    motion: s["cameraMotion"].as_str().unwrap_or("slow_push_in").to_owned(),
+                    motion: s["cameraMotion"]
+                        .as_str()
+                        .unwrap_or("slow_push_in")
+                        .to_owned(),
                     motion_speed: "slow".to_owned(),
                     continuity_axis: "keep_180_rule".to_owned(),
                 },
@@ -400,6 +406,7 @@ pub fn seed_golden_12_shot_story(db: &mut StoryVideoDb) -> Result<String, String
     )
     .map_err(|e| format!("写入初始 nkg_character_knowledge 失败：{e}"))?;
 
-    tx.commit().map_err(|e| format!("提交 12 镜头黄金夹具失败：{e}"))?;
+    tx.commit()
+        .map_err(|e| format!("提交 12 镜头黄金夹具失败：{e}"))?;
     Ok(story_id)
 }

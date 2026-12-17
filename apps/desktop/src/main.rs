@@ -12,8 +12,9 @@ use std::sync::{Arc, mpsc};
 
 use eframe::egui::{self, RichText};
 use yz_kernel::{
-    FeatureModule, HistoryDb, HistoryEntry, ImageJobRequest, ImageOperation, ImageProvider, JobQueue,
-    JobStatus, MockImageProvider, ModuleCommand, ModuleDescriptor, ModuleId, UserData, palette,
+    FeatureModule, HistoryDb, HistoryEntry, ImageJobRequest, ImageOperation, ImageProvider,
+    JobQueue, JobStatus, MockImageProvider, ModuleCommand, ModuleDescriptor, ModuleId, UserData,
+    palette,
 };
 
 /// 同时执行的任务数上限。
@@ -98,7 +99,10 @@ impl Default for YunZhangApp {
                     Some(data.clone()),
                 )),
                 Box::new(yz_image_edit::EditModule::default()),
-                Box::new(yz_image_history::HistoryModule::new(history_db, Some(data.clone()))),
+                Box::new(yz_image_history::HistoryModule::new(
+                    history_db,
+                    Some(data.clone()),
+                )),
             ],
             active: ModuleId::Generate,
             notice: None,
@@ -232,7 +236,11 @@ impl YunZhangApp {
         ctx.request_repaint();
     }
     fn show_navigation(&mut self, ui: &mut egui::Ui) {
-        let descriptors: Vec<_> = self.modules.iter().map(|module| module.descriptor()).collect();
+        let descriptors: Vec<_> = self
+            .modules
+            .iter()
+            .map(|module| module.descriptor())
+            .collect();
         egui::Panel::left("module-navigation")
             .exact_size(150.0)
             .frame(
@@ -250,10 +258,8 @@ impl YunZhangApp {
                         egui::vec2(46.0, 44.0),
                     );
                     if !mark {
-                        let (rect, _) = ui.allocate_exact_size(
-                            egui::vec2(46.0, 44.0),
-                            egui::Sense::hover(),
-                        );
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(46.0, 44.0), egui::Sense::hover());
                         ui.painter().rect_stroke(
                             rect,
                             egui::CornerRadius::same(8),
@@ -269,7 +275,11 @@ impl YunZhangApp {
                             .color(palette::SIDEBAR_TEXT),
                     );
                     ui.add_space(2.0);
-                    ui.label(RichText::new("图像工坊").size(11.0).color(palette::NAV_MUTED));
+                    ui.label(
+                        RichText::new("图像工坊")
+                            .size(11.0)
+                            .color(palette::NAV_MUTED),
+                    );
                 });
 
                 ui.add_space(30.0);
@@ -496,13 +506,13 @@ impl YunZhangApp {
                                 (true, _) => "已连接",
                             };
                             ui.label(RichText::new("图片服务").size(12.0).color(palette::MUTED));
-                            ui.label(
-                                RichText::new(label).size(12.0).strong().color(if connected {
+                            ui.label(RichText::new(label).size(12.0).strong().color(
+                                if connected {
                                     palette::ACCENT
                                 } else {
                                     palette::MUTED
-                                }),
-                            );
+                                },
+                            ));
                         });
                         ui.add_space(14.0);
                         command = self.modules[index].show_controls(ui);
@@ -516,7 +526,8 @@ impl YunZhangApp {
                                 ui.label(RichText::new("生成任务").strong().color(palette::TEXT));
                                 let running = self
                                     .queue
-                                    	.jobs()                                    .iter()
+                                    .jobs()
+                                    .iter()
                                     .filter(|job| {
                                         matches!(job.status, JobStatus::Queued | JobStatus::Running)
                                     })
@@ -539,7 +550,12 @@ impl YunZhangApp {
                                         });
                                         if finished
                                             && yz_kernel::quiet_button_with(
-                                                ui, "清除已完成", None, 84.0, 24.0, true,
+                                                ui,
+                                                "清除已完成",
+                                                None,
+                                                84.0,
+                                                24.0,
+                                                true,
                                             )
                                             .clicked()
                                         {
@@ -552,16 +568,14 @@ impl YunZhangApp {
                             let mut cancel_target: Option<String> = None;
                             for job in self.queue.jobs() {
                                 ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new(job.status.label())
-                                            .size(12.0)
-                                            .color(match job.status {
-                                                JobStatus::Succeeded => palette::TEXT,
-                                                JobStatus::Failed(_) => palette::ACCENT,
-                                                JobStatus::Running => palette::ACCENT,
-                                                _ => palette::MUTED,
-                                            }),
-                                    );
+                                    ui.label(RichText::new(job.status.label()).size(12.0).color(
+                                        match job.status {
+                                            JobStatus::Succeeded => palette::TEXT,
+                                            JobStatus::Failed(_) => palette::ACCENT,
+                                            JobStatus::Running => palette::ACCENT,
+                                            _ => palette::MUTED,
+                                        },
+                                    ));
                                     let prompt = job.request.prompt.trim();
                                     let clipped = if prompt.chars().count() > 20 {
                                         let mut s: String = prompt.chars().take(20).collect();
@@ -574,10 +588,8 @@ impl YunZhangApp {
                                         RichText::new(clipped).size(12.0).color(palette::MUTED),
                                     );
                                     // 进行中/排队中的任务可以取消，已完成的没有取消按钮。
-                                    if matches!(
-                                        job.status,
-                                        JobStatus::Queued | JobStatus::Running
-                                    ) {
+                                    if matches!(job.status, JobStatus::Queued | JobStatus::Running)
+                                    {
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
@@ -598,7 +610,8 @@ impl YunZhangApp {
                                         RichText::new(reason).size(11.0).color(palette::MUTED),
                                     );
                                 }
-                                if job.cancel_requested && matches!(job.status, JobStatus::Running) {
+                                if job.cancel_requested && matches!(job.status, JobStatus::Running)
+                                {
                                     ui.label(
                                         RichText::new("已请求取消：当前请求无法中断，结果会被丢弃")
                                             .size(11.0)
@@ -647,11 +660,17 @@ impl YunZhangApp {
         let painter = ui.painter();
         painter.rect_filled(left_rect, 0.0, palette::INK);
         // 细网格：32px 一格，线条极淡，像制图纸
-        let grid = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(235, 234, 229, 14));
+        let grid = egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(235, 234, 229, 14),
+        );
         let mut x = left_rect.left() + 32.0;
         while x < left_rect.right() {
             painter.line_segment(
-                [egui::pos2(x, left_rect.top()), egui::pos2(x, left_rect.bottom())],
+                [
+                    egui::pos2(x, left_rect.top()),
+                    egui::pos2(x, left_rect.bottom()),
+                ],
                 grid,
             );
             x += 32.0;
@@ -659,7 +678,10 @@ impl YunZhangApp {
         let mut y = left_rect.top() + 32.0;
         while y < left_rect.bottom() {
             painter.line_segment(
-                [egui::pos2(left_rect.left(), y), egui::pos2(left_rect.right(), y)],
+                [
+                    egui::pos2(left_rect.left(), y),
+                    egui::pos2(left_rect.right(), y),
+                ],
                 grid,
             );
             y += 32.0;
@@ -732,7 +754,10 @@ impl YunZhangApp {
             360.0
         };
         let form_rect = egui::Rect::from_min_size(
-            egui::pos2(right_rect.center().x - form_w / 2.0, right_rect.center().y - form_h / 2.0),
+            egui::pos2(
+                right_rect.center().x - form_w / 2.0,
+                right_rect.center().y - form_h / 2.0,
+            ),
             egui::vec2(form_w, form_h),
         );
 
@@ -835,7 +860,8 @@ impl YunZhangApp {
             label(ui, "新密码");
             field(ui, &mut self.auth_password, "至少 8 位", true);
             ui.add_space(22.0);
-            if yz_kernel::accent_button(ui, "重置密码并进入", false, !busy, 44.0).clicked() && !busy {
+            if yz_kernel::accent_button(ui, "重置密码并进入", false, !busy, 44.0).clicked() && !busy
+            {
                 let base = yz_kernel::api_base_url();
                 self.auth.start_reset(
                     &base,
@@ -897,19 +923,15 @@ impl YunZhangApp {
         }
         if let Some((ok, message)) = self.auth_message.clone() {
             ui.add_space(12.0);
-            ui.label(
-                RichText::new(message)
-                    .size(11.0)
-                    .color(if ok { palette::MUTED } else { palette::ACCENT }),
-            );
+            ui.label(RichText::new(message).size(11.0).color(if ok {
+                palette::MUTED
+            } else {
+                palette::ACCENT
+            }));
         }
         if busy {
             ui.add_space(10.0);
-            ui.label(
-                RichText::new("正在连接…")
-                    .size(11.0)
-                    .color(palette::MUTED),
-            );
+            ui.label(RichText::new("正在连接…").size(11.0).color(palette::MUTED));
         }
 
         // 底部动作
@@ -946,8 +968,7 @@ impl YunZhangApp {
                 self.notice = Some("已载入图片：写下修改要求即可生成新版本".to_owned());
             } else if dropped.iter().any(|file| file.path.is_some()) {
                 // 有文件但都不是图片：说清楚为什么没反应。
-                self.notice =
-                    Some("只支持 PNG / JPG / WebP 图片".to_owned());
+                self.notice = Some("只支持 PNG / JPG / WebP 图片".to_owned());
             }
         }
     }
@@ -966,7 +987,9 @@ impl YunZhangApp {
                     self.notice = None;
                 } else {
                     self.notice = Some(match request.operation {
-                        ImageOperation::Generate => "图片服务尚未连接：配置服务商后即可生成".to_owned(),
+                        ImageOperation::Generate => {
+                            "图片服务尚未连接：配置服务商后即可生成".to_owned()
+                        }
                         ImageOperation::Edit => "图片服务尚未连接：配置服务商后即可修改".to_owned(),
                     });
                 }
@@ -1000,11 +1023,7 @@ impl YunZhangApp {
         self.last_size_save = Some(now);
         let (inner_rect, maximized, fullscreen) = ctx.input(|input| {
             let viewport = input.viewport();
-            (
-                viewport.inner_rect,
-                viewport.maximized,
-                viewport.fullscreen,
-            )
+            (viewport.inner_rect, viewport.maximized, viewport.fullscreen)
         });
         // 最大化/全屏时**不要**记尺寸：那记下来的是屏幕工作区，
         // 下次启动就会是「一打开就几乎满屏」并且还原不回去（踩过）。
@@ -1069,7 +1088,8 @@ impl YunZhangApp {
         self.gate_origin = config.origin();
         if config.is_configured() {
             self.gate = Gate::Checking;
-            self.auth.start_verify(&yz_kernel::api_base_url(), &config.token);
+            self.auth
+                .start_verify(&yz_kernel::api_base_url(), &config.token);
         } else {
             self.gate = Gate::Login;
         }
@@ -1303,7 +1323,11 @@ impl eframe::App for YunZhangApp {
                         .color(palette::TEXT),
                 );
                 ui.add_space(6.0);
-                ui.label(RichText::new(descriptor.subtitle).size(14.0).color(palette::MUTED));
+                ui.label(
+                    RichText::new(descriptor.subtitle)
+                        .size(14.0)
+                        .color(palette::MUTED),
+                );
                 ui.add_space(22.0);
                 self.modules[index].show_preview(ui);
             });

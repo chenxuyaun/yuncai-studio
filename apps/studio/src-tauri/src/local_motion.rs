@@ -112,7 +112,8 @@ fn sanitize_stem(raw: Option<&str>) -> String {
     let cleaned: String = base
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c) {
+            if c.is_alphanumeric() || c == '-' || c == '_' || ('\u{4e00}'..='\u{9fff}').contains(&c)
+            {
                 c
             } else {
                 '_'
@@ -149,19 +150,32 @@ fn elliptical_weight(px: u32, py: u32, w: u32, h: u32, feather: f64) -> f64 {
 }
 
 /// 生成 `pulse_glow` 局部柔光叠加 PNG。
-fn write_glow_sprite(path: &Path, w: u32, h: u32, rgb: (u8, u8, u8), feather: f64) -> Result<(), String> {
+fn write_glow_sprite(
+    path: &Path,
+    w: u32,
+    h: u32,
+    rgb: (u8, u8, u8),
+    feather: f64,
+) -> Result<(), String> {
     let mut img: RgbaImage = ImageBuffer::new(w, h);
     for (x, y, pixel) in img.enumerate_pixels_mut() {
         let wt = elliptical_weight(x, y, w, h, feather.max(0.45));
         let alpha = (wt.powf(1.35) * 230.0).round().clamp(0.0, 255.0) as u8;
         // 中心略偏亮白，边缘保持色相，观感更接近真实光晕
         let boost = wt * 0.35;
-        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * boost).round().clamp(0.0, 255.0) as u8;
-        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * boost).round().clamp(0.0, 255.0) as u8;
-        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * boost).round().clamp(0.0, 255.0) as u8;
+        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * boost)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * boost)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * boost)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         *pixel = Rgba([r, g, b, alpha]);
     }
-    img.save(path).map_err(|e| format!("写入局部微光层失败：{e}"))
+    img.save(path)
+        .map_err(|e| format!("写入局部微光层失败：{e}"))
 }
 
 /// 生成 `path_dot` 流动发光光点 PNG。
@@ -175,9 +189,15 @@ fn write_dot_sprite(path: &Path, diameter: u32, rgb: (u8, u8, u8)) -> Result<(),
         let core = (1.0 - smoothstep(0.0, 0.42, dist)).powf(1.2);
         let halo = (1.0 - smoothstep(0.12, 1.0, dist)).powf(2.0);
         let alpha = ((core * 0.98 + halo * 0.65).min(1.0) * 255.0).round() as u8;
-        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * core * 0.85).round().clamp(0.0, 255.0) as u8;
-        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * core * 0.85).round().clamp(0.0, 255.0) as u8;
-        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * core * 0.85).round().clamp(0.0, 255.0) as u8;
+        let r = ((rgb.0 as f64) + (255.0 - rgb.0 as f64) * core * 0.85)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let g = ((rgb.1 as f64) + (255.0 - rgb.1 as f64) * core * 0.85)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        let b = ((rgb.2 as f64) + (255.0 - rgb.2 as f64) * core * 0.85)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         *pixel = Rgba([r, g, b, alpha]);
     }
     img.save(path).map_err(|e| format!("写入光点贴图失败：{e}"))
@@ -218,10 +238,14 @@ fn write_steam_assets(
             sum += (1.0 - smoothstep(0.1, 1.0, d)).powf(1.5);
         }
         let edge_x = 1.0 - smoothstep(0.65, 1.0, ((nx - 0.5) * 2.0).abs());
-        let alpha = (sum.min(1.0) * edge_x * peak_alpha).round().clamp(0.0, 255.0) as u8;
+        let alpha = (sum.min(1.0) * edge_x * peak_alpha)
+            .round()
+            .clamp(0.0, 255.0) as u8;
         *pixel = Rgba([rgb.0, rgb.1, rgb.2, alpha]);
     }
-    strip.save(strip_path).map_err(|e| format!("写入蒸汽纹理层失败：{e}"))?;
+    strip
+        .save(strip_path)
+        .map_err(|e| format!("写入蒸汽纹理层失败：{e}"))?;
 
     let mut mask: RgbaImage = ImageBuffer::new(w, h);
     for (x, y, pixel) in mask.enumerate_pixels_mut() {
@@ -229,7 +253,8 @@ fn write_steam_assets(
         let v = (wt * 255.0).round().clamp(0.0, 255.0) as u8;
         *pixel = Rgba([v, v, v, 255]);
     }
-    mask.save(mask_path).map_err(|e| format!("写入蒸汽区域遮罩失败：{e}"))
+    mask.save(mask_path)
+        .map_err(|e| format!("写入蒸汽区域遮罩失败：{e}"))
 }
 
 /// 从锁定底图中裁出羽化前景对象块，并生成柔和边缘采样的底层补片（避免摇曳/悬浮出现生硬裁框）。
@@ -287,8 +312,12 @@ fn write_object_patch_assets(
             infill.put_pixel(x, y, Rgba([avg[0], avg[1], avg[2], infill_a]));
         }
     }
-    patch.save(patch_path).map_err(|e| format!("写入对象前景块失败：{e}"))?;
-    infill.save(infill_path).map_err(|e| format!("写入对象底衬失败：{e}"))
+    patch
+        .save(patch_path)
+        .map_err(|e| format!("写入对象前景块失败：{e}"))?;
+    infill
+        .save(infill_path)
+        .map_err(|e| format!("写入对象底衬失败：{e}"))
 }
 
 fn normalized_even_dims(src_w: u32, src_h: u32) -> (u32, u32) {
@@ -303,6 +332,260 @@ fn normalized_even_dims(src_w: u32, src_h: u32) -> (u32, u32) {
     w = (w / 2) * 2;
     h = (h / 2) * 2;
     (w.max(64), h.max(64))
+}
+
+#[inline(never)]
+fn build_local_motion_filter_graph(
+    active_layers: &[&LocalMotionLayer],
+    base_rgba: &RgbaImage,
+    tmp_dir: &Path,
+    out_w: u32,
+    out_h: u32,
+    inputs: &mut Vec<PathBuf>,
+) -> Result<String, String> {
+    let mut filter_parts: Vec<String> = vec![format!("[0:v]format=rgba,setsar=1[v0]")];
+    let mut cur_label = "[v0]".to_owned();
+
+    for (idx, layer) in active_layers.iter().enumerate() {
+        let effect = layer.effect.trim().to_ascii_lowercase();
+        let x0 = layer.x.clamp(0.0, 0.96);
+        let y0 = layer.y.clamp(0.0, 0.96);
+        let w_norm = layer.w.clamp(0.04, 1.0 - x0);
+        let h_norm = layer.h.clamp(0.04, 1.0 - y0);
+        let px = ((x0 * out_w as f64).round() as u32).min(out_w.saturating_sub(16));
+        let py = ((y0 * out_h as f64).round() as u32).min(out_h.saturating_sub(16));
+        let rw = ((w_norm * out_w as f64).round() as u32)
+            .max(16)
+            .min(out_w.saturating_sub(px));
+        let rh = ((h_norm * out_h as f64).round() as u32)
+            .max(16)
+            .min(out_h.saturating_sub(py));
+        let intensity = layer.intensity.clamp(0.1, 1.0);
+        let speed = layer.speed.clamp(0.25, 3.0);
+        let feather = layer.feather.clamp(0.08, 0.65);
+        let rgb = parse_hex_rgb(&layer.color);
+        let next_label = format!("[v{}]", idx + 1);
+
+        match effect.as_str() {
+            "pulse_glow" => {
+                let glow_png = tmp_dir.join(format!("glow_{idx}.png"));
+                write_glow_sprite(&glow_png, rw, rh, rgb, feather)?;
+                let in_idx = inputs.len();
+                inputs.push(glow_png);
+                let amp = (0.72 * intensity).clamp(0.15, 0.85);
+                filter_parts.push(format!(
+                    "[{in_idx}:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(0.12+{amp:.3}*(0.5+0.5*sin(2*PI*{speed:.3}*T)))'[gl{idx}]"
+                ));
+                filter_parts.push(format!(
+                    "{cur_label}[gl{idx}]overlay=x={px}:y={py}:shortest=1{next_label}"
+                ));
+                cur_label = next_label;
+            }
+            "steam_rise" => {
+                let strip_png = tmp_dir.join(format!("steam_strip_{idx}.png"));
+                let mask_png = tmp_dir.join(format!("steam_mask_{idx}.png"));
+                write_steam_assets(&strip_png, &mask_png, rw, rh, rgb, intensity, feather)?;
+                let strip_idx = inputs.len();
+                inputs.push(strip_png);
+                let mask_idx = inputs.len();
+                inputs.push(mask_png);
+                let vy = (rh as f64 * 0.42 * speed).max(10.0);
+                let sway_x = ((rw as f64) * 0.04 * intensity).clamp(1.0, 12.0);
+                filter_parts.push(format!(
+                    "[{strip_idx}:v]format=rgba,crop=w={rw}:h={rh}:x=0:y='mod(t*{vy:.2},{rh})'[st_c{idx}]"
+                ));
+                filter_parts.push(format!("[st_c{idx}][{mask_idx}:v]alphamerge[st_m{idx}]"));
+                filter_parts.push(format!(
+                    "{cur_label}[st_m{idx}]overlay=x='{px}+{sway_x:.2}*sin(2*PI*{:.3}*t)':y={py}:shortest=1{next_label}",
+                    speed * 0.65
+                ));
+                cur_label = next_label;
+            }
+            "path_dot" => {
+                let dot_d = ((out_w.min(out_h) as f64) * (0.022 + 0.024 * intensity))
+                    .round()
+                    .clamp(14.0, 52.0) as u32;
+                let dot_png = tmp_dir.join(format!("dot_{idx}.png"));
+                write_dot_sprite(&dot_png, dot_d, rgb)?;
+                let dot_idx = inputs.len();
+                inputs.push(dot_png);
+
+                let x1 = (x0 * out_w as f64).round();
+                let y1 = (y0 * out_h as f64).round();
+                let x2 = (layer
+                    .end_x
+                    .unwrap_or((x0 + w_norm).min(0.98))
+                    .clamp(0.0, 1.0)
+                    * out_w as f64)
+                    .round();
+                let y2 = (layer
+                    .end_y
+                    .unwrap_or((y0 + h_norm).min(0.98))
+                    .clamp(0.0, 1.0)
+                    * out_h as f64)
+                    .round();
+                let rate = (0.45 * speed).clamp(0.15, 2.0);
+                let mid_label = format!("[vmid_{idx}]");
+                filter_parts.push(format!(
+                    "[{dot_idx}:v]format=rgba,split=2[d{idx}a][d{idx}b]"
+                ));
+                filter_parts.push(format!(
+                    "{cur_label}[d{idx}a]overlay=x='{x1:.1}+({x2:.1}-{x1:.1})*mod(t*{rate:.3},1)-w/2':y='{y1:.1}+({y2:.1}-{y1:.1})*mod(t*{rate:.3},1)-h/2':shortest=1{mid_label}"
+                ));
+                filter_parts.push(format!(
+                    "{mid_label}[d{idx}b]overlay=x='{x1:.1}+({x2:.1}-{x1:.1})*mod(t*{rate:.3}+0.5,1)-w/2':y='{y1:.1}+({y2:.1}-{y1:.1})*mod(t*{rate:.3}+0.5,1)-h/2':shortest=1{next_label}"
+                ));
+                cur_label = next_label;
+            }
+            "sway" | "float" | "pan_drift" => {
+                let patch_png = tmp_dir.join(format!("patch_{idx}.png"));
+                let infill_png = tmp_dir.join(format!("infill_{idx}.png"));
+                write_object_patch_assets(
+                    base_rgba,
+                    &patch_png,
+                    &infill_png,
+                    px,
+                    py,
+                    rw,
+                    rh,
+                    feather,
+                )?;
+                let infill_idx = inputs.len();
+                inputs.push(infill_png);
+                let patch_idx = inputs.len();
+                inputs.push(patch_png);
+
+                let amp_x = ((rw as f64) * 0.08 * intensity).clamp(3.0, 26.0);
+                let amp_y = ((rh as f64) * 0.08 * intensity).clamp(3.0, 26.0);
+                let (expr_x, expr_y) = match effect.as_str() {
+                    "float" => (
+                        format!("{px}+{:.2}*sin(2*PI*{:.3}*t)", amp_x * 0.28, speed * 0.5),
+                        format!("{py}-{amp_y:.2}*sin(2*PI*{speed:.3}*t)"),
+                    ),
+                    "pan_drift" => (
+                        format!("{px}+{amp_x:.2}*sin(2*PI*{speed:.3}*t)"),
+                        format!("{py}"),
+                    ),
+                    _ => (
+                        format!("{px}+{amp_x:.2}*sin(2*PI*{speed:.3}*t)"),
+                        format!("{py}+{:.2}*cos(2*PI*{:.3}*t)", amp_y * 0.32, speed),
+                    ),
+                };
+
+                let base_fill = format!("[vfill_{idx}]");
+                filter_parts.push(format!(
+                    "{cur_label}[{infill_idx}:v]overlay=x={px}:y={py}:shortest=1{base_fill}"
+                ));
+                filter_parts.push(format!(
+                    "{base_fill}[{patch_idx}:v]overlay=x='{expr_x}':y='{expr_y}':shortest=1{next_label}"
+                ));
+                cur_label = next_label;
+            }
+            other => {
+                let _ = std::fs::remove_dir_all(tmp_dir);
+                return Err(format!(
+                    "不支持的局部动效类型：{other}（支持 pulse_glow / steam_rise / path_dot / sway / float / pan_drift）"
+                ));
+            }
+        }
+    }
+
+    filter_parts.push(format!("{cur_label}format=yuv420p[vout]"));
+    Ok(filter_parts.join(";"))
+}
+
+#[inline(never)]
+fn run_local_motion_ffmpeg(
+    ffmpeg: &Path,
+    inputs: &[PathBuf],
+    filter_complex: &str,
+    fps: u32,
+    duration_sec: f64,
+    tmp_dir: &Path,
+    output_mp4: &Path,
+) -> Result<(), String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
+    let fps_str = fps.to_string();
+    let dur_str = format!("{duration_sec:.3}");
+    for input_path in inputs {
+        cmd.args([
+            "-loop",
+            "1",
+            "-framerate",
+            &fps_str,
+            "-t",
+            &dur_str,
+            "-i",
+            &input_path.to_string_lossy(),
+        ]);
+    }
+    cmd.args([
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[vout]",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-r",
+        &fps_str,
+        "-movflags",
+        "+faststart",
+    ]);
+    cmd.arg(output_mp4);
+
+    let err_path = tmp_dir.join("ffmpeg.log");
+    let err_file =
+        std::fs::File::create(&err_path).map_err(|e| format!("创建 ffmpeg 日志失败：{e}"))?;
+
+    let mut child = cmd
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(err_file))
+        .spawn()
+        .map_err(|e| {
+            let _ = std::fs::remove_dir_all(tmp_dir);
+            format!("启动 ffmpeg 局部动效合成失败：{e}")
+        })?;
+
+    let deadline = Instant::now() + RENDER_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = std::fs::remove_file(output_mp4);
+                    let _ = std::fs::remove_dir_all(tmp_dir);
+                    return Err("局部动效合成超时，已中止并清理半成品".to_owned());
+                }
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(output_mp4);
+                let _ = std::fs::remove_dir_all(tmp_dir);
+                return Err(format!("等待 ffmpeg 失败：{e}"));
+            }
+        }
+    };
+
+    let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(tmp_dir);
+
+    if !status.success() {
+        let _ = std::fs::remove_file(output_mp4);
+        return Err(format!(
+            "局部动效合成失败：{}",
+            stderr.lines().last().unwrap_or(stderr.trim())
+        ));
+    }
+    Ok(())
 }
 
 /// 执行确定性局部对象动效渲染：锁定原底图，仅对启用的局部对象层施加透明/遮罩运动。
@@ -356,223 +639,27 @@ pub fn render_local_motion(
         .map_err(|e| format!("写入锁定底图失败：{e}"))?;
 
     let mut inputs: Vec<PathBuf> = vec![base_png];
-    let mut filter_parts: Vec<String> = vec![format!(
-        "[0:v]format=rgba,setsar=1[v0]"
-    )];
-    let mut cur_label = "[v0]".to_owned();
-
-    for (idx, layer) in active_layers.iter().enumerate() {
-        let effect = layer.effect.trim().to_ascii_lowercase();
-        let x0 = layer.x.clamp(0.0, 0.96);
-        let y0 = layer.y.clamp(0.0, 0.96);
-        let w_norm = layer.w.clamp(0.04, 1.0 - x0);
-        let h_norm = layer.h.clamp(0.04, 1.0 - y0);
-        let px = ((x0 * out_w as f64).round() as u32).min(out_w.saturating_sub(16));
-        let py = ((y0 * out_h as f64).round() as u32).min(out_h.saturating_sub(16));
-        let rw = ((w_norm * out_w as f64).round() as u32)
-            .max(16)
-            .min(out_w.saturating_sub(px));
-        let rh = ((h_norm * out_h as f64).round() as u32)
-            .max(16)
-            .min(out_h.saturating_sub(py));
-        let intensity = layer.intensity.clamp(0.1, 1.0);
-        let speed = layer.speed.clamp(0.25, 3.0);
-        let feather = layer.feather.clamp(0.08, 0.65);
-        let rgb = parse_hex_rgb(&layer.color);
-        let next_label = format!("[v{}]", idx + 1);
-
-        match effect.as_str() {
-            "pulse_glow" => {
-                let glow_png = tmp_dir.join(format!("glow_{idx}.png"));
-                write_glow_sprite(&glow_png, rw, rh, rgb, feather)?;
-                let in_idx = inputs.len();
-                inputs.push(glow_png);
-                let amp = (0.72 * intensity).clamp(0.15, 0.85);
-                filter_parts.push(format!(
-                    "[{in_idx}:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(0.12+{amp:.3}*(0.5+0.5*sin(2*PI*{speed:.3}*T)))'[gl{idx}]"
-                ));
-                filter_parts.push(format!(
-                    "{cur_label}[gl{idx}]overlay=x={px}:y={py}:shortest=1{next_label}"
-                ));
-                cur_label = next_label;
-            }
-            "steam_rise" => {
-                let strip_png = tmp_dir.join(format!("steam_strip_{idx}.png"));
-                let mask_png = tmp_dir.join(format!("steam_mask_{idx}.png"));
-                write_steam_assets(&strip_png, &mask_png, rw, rh, rgb, intensity, feather)?;
-                let strip_idx = inputs.len();
-                inputs.push(strip_png);
-                let mask_idx = inputs.len();
-                inputs.push(mask_png);
-                let vy = (rh as f64 * 0.42 * speed).max(10.0);
-                let sway_x = ((rw as f64) * 0.04 * intensity).clamp(1.0, 12.0);
-                filter_parts.push(format!(
-                    "[{strip_idx}:v]format=rgba,crop=w={rw}:h={rh}:x=0:y='mod(t*{vy:.2},{rh})'[st_c{idx}]"
-                ));
-                filter_parts.push(format!(
-                    "[st_c{idx}][{mask_idx}:v]alphamerge[st_m{idx}]"
-                ));
-                filter_parts.push(format!(
-                    "{cur_label}[st_m{idx}]overlay=x='{px}+{sway_x:.2}*sin(2*PI*{:.3}*t)':y={py}:shortest=1{next_label}",
-                    speed * 0.65
-                ));
-                cur_label = next_label;
-            }
-            "path_dot" => {
-                let dot_d = ((out_w.min(out_h) as f64) * (0.022 + 0.024 * intensity))
-                    .round()
-                    .clamp(14.0, 52.0) as u32;
-                let dot_png = tmp_dir.join(format!("dot_{idx}.png"));
-                write_dot_sprite(&dot_png, dot_d, rgb)?;
-                let dot_idx = inputs.len();
-                inputs.push(dot_png);
-
-                let x1 = (x0 * out_w as f64).round();
-                let y1 = (y0 * out_h as f64).round();
-                let x2 = (layer.end_x.unwrap_or((x0 + w_norm).min(0.98)).clamp(0.0, 1.0) * out_w as f64).round();
-                let y2 = (layer.end_y.unwrap_or((y0 + h_norm).min(0.98)).clamp(0.0, 1.0) * out_h as f64).round();
-                let rate = (0.45 * speed).clamp(0.15, 2.0);
-                let mid_label = format!("[vmid_{idx}]");
-                filter_parts.push(format!("[{dot_idx}:v]format=rgba,split=2[d{idx}a][d{idx}b]"));
-                filter_parts.push(format!(
-                    "{cur_label}[d{idx}a]overlay=x='{x1:.1}+({x2:.1}-{x1:.1})*mod(t*{rate:.3},1)-w/2':y='{y1:.1}+({y2:.1}-{y1:.1})*mod(t*{rate:.3},1)-h/2':shortest=1{mid_label}"
-                ));
-                filter_parts.push(format!(
-                    "{mid_label}[d{idx}b]overlay=x='{x1:.1}+({x2:.1}-{x1:.1})*mod(t*{rate:.3}+0.5,1)-w/2':y='{y1:.1}+({y2:.1}-{y1:.1})*mod(t*{rate:.3}+0.5,1)-h/2':shortest=1{next_label}"
-                ));
-                cur_label = next_label;
-            }
-            "sway" | "float" | "pan_drift" => {
-                let patch_png = tmp_dir.join(format!("patch_{idx}.png"));
-                let infill_png = tmp_dir.join(format!("infill_{idx}.png"));
-                write_object_patch_assets(&base_rgba, &patch_png, &infill_png, px, py, rw, rh, feather)?;
-                let infill_idx = inputs.len();
-                inputs.push(infill_png);
-                let patch_idx = inputs.len();
-                inputs.push(patch_png);
-
-                let amp_x = ((rw as f64) * 0.08 * intensity).clamp(3.0, 26.0);
-                let amp_y = ((rh as f64) * 0.08 * intensity).clamp(3.0, 26.0);
-                let (expr_x, expr_y) = match effect.as_str() {
-                    "float" => (
-                        format!("{px}+{:.2}*sin(2*PI*{:.3}*t)", amp_x * 0.28, speed * 0.5),
-                        format!("{py}-{amp_y:.2}*sin(2*PI*{speed:.3}*t)"),
-                    ),
-                    "pan_drift" => (
-                        format!("{px}+{amp_x:.2}*sin(2*PI*{speed:.3}*t)"),
-                        format!("{py}"),
-                    ),
-                    _ => (
-                        format!("{px}+{amp_x:.2}*sin(2*PI*{speed:.3}*t)"),
-                        format!("{py}+{:.2}*cos(2*PI*{:.3}*t)", amp_y * 0.32, speed),
-                    ),
-                };
-
-                let base_fill = format!("[vfill_{idx}]");
-                filter_parts.push(format!(
-                    "{cur_label}[{infill_idx}:v]overlay=x={px}:y={py}:shortest=1{base_fill}"
-                ));
-                filter_parts.push(format!(
-                    "{base_fill}[{patch_idx}:v]overlay=x='{expr_x}':y='{expr_y}':shortest=1{next_label}"
-                ));
-                cur_label = next_label;
-            }
-            other => {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
-                return Err(format!(
-                    "不支持的局部动效类型：{other}（支持 pulse_glow / steam_rise / path_dot / sway / float / pan_drift）"
-                ));
-            }
-        }
-    }
-
-    filter_parts.push(format!("{cur_label}format=yuv420p[vout]"));
-    let filter_complex = filter_parts.join(";");
+    let filter_complex = build_local_motion_filter_graph(
+        &active_layers,
+        &base_rgba,
+        &tmp_dir,
+        out_w,
+        out_h,
+        &mut inputs,
+    )?;
 
     let stem = sanitize_stem(req.output_name.as_deref());
     let output_mp4 = videos_dir.join(format!("{stem}-{uid}.mp4"));
 
-    let mut cmd = Command::new(&ffmpeg);
-    cmd.args(["-y", "-hide_banner", "-loglevel", "error"]);
-    let fps_str = fps.to_string();
-    let dur_str = format!("{duration_sec:.3}");
-    for input_path in &inputs {
-        cmd.args([
-            "-loop",
-            "1",
-            "-framerate",
-            &fps_str,
-            "-t",
-            &dur_str,
-            "-i",
-            &input_path.to_string_lossy(),
-        ]);
-    }
-    cmd.args([
-        "-filter_complex",
+    run_local_motion_ffmpeg(
+        &ffmpeg,
+        &inputs,
         &filter_complex,
-        "-map",
-        "[vout]",
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "18",
-        "-r",
-        &fps_str,
-        "-movflags",
-        "+faststart",
-    ]);
-    cmd.arg(&output_mp4);
-
-    let err_path = tmp_dir.join("ffmpeg.log");
-    let err_file =
-        std::fs::File::create(&err_path).map_err(|e| format!("创建 ffmpeg 日志失败：{e}"))?;
-
-    let mut child = cmd
-        .stdout(Stdio::null())
-        .stderr(Stdio::from(err_file))
-        .spawn()
-        .map_err(|e| {
-            let _ = std::fs::remove_dir_all(&tmp_dir);
-            format!("启动 ffmpeg 局部动效合成失败：{e}")
-        })?;
-
-    let deadline = Instant::now() + RENDER_TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => {
-                if Instant::now() > deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = std::fs::remove_file(&output_mp4);
-                    let _ = std::fs::remove_dir_all(&tmp_dir);
-                    return Err("局部动效合成超时，已中止并清理半成品".to_owned());
-                }
-                std::thread::sleep(Duration::from_millis(120));
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&output_mp4);
-                let _ = std::fs::remove_dir_all(&tmp_dir);
-                return Err(format!("等待 ffmpeg 失败：{e}"));
-            }
-        }
-    };
-
-    let stderr = std::fs::read_to_string(&err_path).unwrap_or_default();
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-
-    if !status.success() {
-        let _ = std::fs::remove_file(&output_mp4);
-        return Err(format!(
-            "局部动效合成失败：{}",
-            stderr.lines().last().unwrap_or(stderr.trim())
-        ));
-    }
+        fps,
+        duration_sec,
+        &tmp_dir,
+        &output_mp4,
+    )?;
 
     let probe = autocut::probe_media(&output_mp4)?;
     let verified = probe.has_video
@@ -693,9 +780,17 @@ mod tests {
         for (ts, out) in [("0.25", &f1_path), ("0.75", &f2_path)] {
             let st = Command::new(&ffmpeg)
                 .args([
-                    "-y", "-hide_banner", "-loglevel", "error",
-                    "-ss", ts, "-i", &res.output_path,
-                    "-frames:v", "1", &out.to_string_lossy(),
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    ts,
+                    "-i",
+                    &res.output_path,
+                    "-frames:v",
+                    "1",
+                    &out.to_string_lossy(),
                 ])
                 .status()
                 .unwrap();

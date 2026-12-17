@@ -227,7 +227,8 @@ pub struct DownloadedMediaFile {
 
 /// 将本地图片文件编码为 `data:image/<ext>;base64,...` 供商业 I2V API 使用。
 pub fn encode_image_file_as_data_uri(path: &Path) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("读取参考图失败（{}）：{e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("读取参考图失败（{}）：{e}", path.display()))?;
     let mime = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         "image/png"
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -235,7 +236,10 @@ pub fn encode_image_file_as_data_uri(path: &Path) -> Result<String, String> {
     } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         "image/webp"
     } else {
-        return Err(format!("参考图不是受支持的 PNG/JPEG/WEBP 格式：{}", path.display()));
+        return Err(format!(
+            "参考图不是受支持的 PNG/JPEG/WEBP 格式：{}",
+            path.display()
+        ));
     };
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     Ok(format!("data:{mime};base64,{b64}"))
@@ -267,9 +271,7 @@ pub fn download_video_verified(
     if let Some(k) = bearer_key.filter(|s| !s.trim().is_empty()) {
         req = req.set("Authorization", &format!("Bearer {k}"));
     }
-    let resp = req
-        .call()
-        .map_err(|e| format!("下载视频成片失败：{e}"))?;
+    let resp = req.call().map_err(|e| format!("下载视频成片失败：{e}"))?;
 
     let mut bytes = Vec::new();
     resp.into_reader()
@@ -295,7 +297,11 @@ pub fn download_video_verified(
 
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
-    let sha256: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let sha256: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
 
     Ok(DownloadedMediaFile {
         sha256,
@@ -310,8 +316,12 @@ fn read_ureq_response_or_err(res: Result<ureq::Response, ureq::Error>) -> Result
             let text = resp
                 .into_string()
                 .map_err(|e| format!("读取上游响应体失败：{e}"))?;
-            serde_json::from_str::<Value>(&text)
-                .map_err(|e| format!("解析上游 JSON 失败（{e}）：{}", &text[..text.len().min(240)]))
+            serde_json::from_str::<Value>(&text).map_err(|e| {
+                format!(
+                    "解析上游 JSON 失败（{e}）：{}",
+                    &text[..text.len().min(240)]
+                )
+            })
         }
         Err(ureq::Error::Status(code, resp)) => {
             let body = resp.into_string().unwrap_or_default();
@@ -474,7 +484,9 @@ pub fn parse_seedance_poll_response(val: &Value) -> Result<VideoPollOutcome, Str
                 error: msg.to_owned(),
             })
         }
-        other => Err(format!("无法识别的火山 Seedance 任务状态「{other}」：{val}")),
+        other => Err(format!(
+            "无法识别的火山 Seedance 任务状态「{other}」：{val}"
+        )),
     }
 }
 

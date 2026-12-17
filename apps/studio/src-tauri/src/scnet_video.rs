@@ -154,7 +154,13 @@ pub fn submit(
     first_image: &Path,
     prompt: &str,
 ) -> Result<ScnetVideoJob, String> {
-    submit_to_route(config, first_image, "/v1/videos/generations", prompt, serde_json::json!({}))
+    submit_to_route(
+        config,
+        first_image,
+        "/v1/videos/generations",
+        prompt,
+        serde_json::json!({}),
+    )
 }
 
 /// Submit a prompt-driven Wan2.2 TI2V-5B job.
@@ -227,7 +233,7 @@ fn download(config: &BridgeConfig, videos_dir: &Path, id: &str) -> Result<PathBu
         format!("读取 SCNet 视频失败：{error}")
     })?;
     drop(file);
-    if written > MAX_VIDEO_BYTES || written < 1024 {
+    if !(1024..=MAX_VIDEO_BYTES).contains(&written) {
         let _ = std::fs::remove_file(&temp);
         return Err(format!("SCNet 视频大小无效（{written} 字节），已拒绝导入"));
     }
@@ -314,7 +320,7 @@ pub fn cancel(config: &BridgeConfig, id: &str) -> Result<ScnetCancelOutcome, Str
         .call()
     {
         Ok(_) => Ok(ScnetCancelOutcome::Cancelled),
-        Err(ureq::Error::Status(code, _)) if matches!(code, 404 | 405 | 501) => {
+        Err(ureq::Error::Status(404 | 405 | 501, _)) => {
             Ok(ScnetCancelOutcome::Unsupported(
                 "当前 SCNet 桥接版本不支持取消运行中的 Slurm 作业".to_owned(),
             ))
@@ -443,9 +449,11 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         let png = root.join("frame.png");
         std::fs::write(&png, b"\x89PNG\r\n\x1a\nsmall").unwrap();
-        assert!(image_data_url(&png)
-            .unwrap()
-            .starts_with("data:image/png;base64,"));
+        assert!(
+            image_data_url(&png)
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
         let bad = root.join("bad.png");
         std::fs::write(&bad, b"not a png").unwrap();
         assert!(image_data_url(&bad).is_err());
@@ -489,8 +497,10 @@ mod tests {
                         br#"{"status":"done","results":["video.mp4"]}"#,
                     );
                 } else {
-                    assert!(request_text
-                        .starts_with(&format!("GET /api/jobs/{TEST_ID}/files/video.mp4 ")));
+                    assert!(
+                        request_text
+                            .starts_with(&format!("GET /api/jobs/{TEST_ID}/files/video.mp4 "))
+                    );
                     let mut mp4 = b"\0\0\0\x18ftypisom".to_vec();
                     mp4.resize(2048, 0);
                     respond(&mut stream, status, "video/mp4", &mp4);
@@ -529,15 +539,28 @@ mod tests {
         let bridge = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let request = read_request(&mut stream);
-            let header_end = request.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+            let header_end = request
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+                .unwrap();
             let header = String::from_utf8_lossy(&request[..header_end]);
             assert!(header.starts_with("POST /v1/videos/wan22/generations "));
-            assert!(header.to_ascii_lowercase().contains("x-bridge-token: test-secret"));
-            let body: serde_json::Value = serde_json::from_slice(&request[header_end + 4..]).unwrap();
+            assert!(
+                header
+                    .to_ascii_lowercase()
+                    .contains("x-bridge-token: test-secret")
+            );
+            let body: serde_json::Value =
+                serde_json::from_slice(&request[header_end + 4..]).unwrap();
             assert_eq!(body["prompt"], "steam curls upward; locked camera");
             assert_eq!(body["negative_prompt"], "zooming image");
             assert_eq!(body["seed"], 42);
-            assert!(body["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
+            assert!(
+                body["image"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("data:image/png;base64,")
+            );
             respond(
                 &mut stream,
                 "504 Gateway Timeout",
@@ -546,7 +569,8 @@ mod tests {
             );
         });
 
-        let root = std::env::temp_dir().join(format!("scnet-wan22-api-test-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("scnet-wan22-api-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let image = root.join("frame.png");
@@ -576,15 +600,28 @@ mod tests {
         let bridge = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let request = read_request(&mut stream);
-            let header_end = request.windows(4).position(|window| window == b"\r\n\r\n").unwrap();
+            let header_end = request
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+                .unwrap();
             let header = String::from_utf8_lossy(&request[..header_end]);
             assert!(header.starts_with("POST /v1/videos/cosmos3/generations "));
-            assert!(header.to_ascii_lowercase().contains("x-bridge-token: test-secret"));
-            let body: serde_json::Value = serde_json::from_slice(&request[header_end + 4..]).unwrap();
+            assert!(
+                header
+                    .to_ascii_lowercase()
+                    .contains("x-bridge-token: test-secret")
+            );
+            let body: serde_json::Value =
+                serde_json::from_slice(&request[header_end + 4..]).unwrap();
             assert_eq!(body["prompt"], "steam curls upward; locked camera");
             assert_eq!(body["negative_prompt"], "whole-image zoom");
             assert_eq!(body["seed"], 314);
-            assert!(body["image"].as_str().unwrap().starts_with("data:image/png;base64,"));
+            assert!(
+                body["image"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("data:image/png;base64,")
+            );
             respond(
                 &mut stream,
                 "504 Gateway Timeout",
@@ -593,7 +630,8 @@ mod tests {
             );
         });
 
-        let root = std::env::temp_dir().join(format!("scnet-cosmos3-api-test-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("scnet-cosmos3-api-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let image = root.join("frame.png");
@@ -655,10 +693,8 @@ mod tests {
             );
         });
 
-        let root = std::env::temp_dir().join(format!(
-            "scnet-detailed-cancel-test-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("scnet-detailed-cancel-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let config = BridgeConfig {
             url: format!("http://{addr}"),

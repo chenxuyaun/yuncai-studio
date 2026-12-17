@@ -15,7 +15,11 @@ pub(super) fn load_run_task(
     Ok((run, task))
 }
 
-pub(super) fn resume_script_pipeline(root: &Path, run_id: &str, reserved: bool) -> Result<(), String> {
+pub(super) fn resume_script_pipeline(
+    root: &Path,
+    run_id: &str,
+    reserved: bool,
+) -> Result<(), String> {
     let (run, mut task) = load_run_task(root, run_id)?;
     let Some(mut task) = task.take() else {
         return Err("该运行不是多步骤任务".to_owned());
@@ -94,7 +98,10 @@ pub(super) fn task_ticket<'a>(
         .max_by_key(|t| t.status == "consumed")
 }
 
-pub(super) fn reconcile_task_saved(root: &Path, run_id: &str) -> Result<Option<DialogueRunRecord>, String> {
+pub(super) fn reconcile_task_saved(
+    root: &Path,
+    run_id: &str,
+) -> Result<Option<DialogueRunRecord>, String> {
     let (run, task) = load_run_task(root, run_id)?;
     let Some(task) = task else {
         return Ok(None);
@@ -132,21 +139,21 @@ pub(super) fn reconcile_task_saved(root: &Path, run_id: &str) -> Result<Option<D
             .get("books")
             .and_then(|v| v.as_array())
             .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
-                .find(|b| b.id == task.book_id)
-                .and_then(|b| {
-                    b.chapters
-                        .iter()
-                        .find(|c| c.id == task.chapter_id)
+                arr.iter()
+                    .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
+                    .find(|b| b.id == task.book_id)
+                    .and_then(|b| {
+                        b.chapters
+                            .iter()
+                            .find(|c| c.id == task.chapter_id)
                             .and_then(|c| {
                                 c.revisions
                                     .iter()
                                     .find(|r| r.id == task.result_work_id)
                                     .map(|r| (b.clone(), c.clone(), r.clone()))
                             })
-                })
-        });
+                    })
+            });
         let Some((book, chapter, rev)) = found else {
             return Ok(None);
         };
@@ -327,7 +334,7 @@ pub(super) fn reconcile_task_saved(root: &Path, run_id: &str) -> Result<Option<D
 /// 从任务卡继续：已完成步骤不重跑；待确认时只返回同一份预览，不重新生成。
 pub fn dialogue_task_resume(root: &Path, run_id: &str) -> Result<Value, String> {
     if task_executor_alive(run_id) {
-        let (run, task) = load_run_task(root, run_id)?;
+        let (run, _task) = load_run_task(root, run_id)?;
         return Ok(json!({
             "resumed": false,
             "alreadyRunning": true,
@@ -1418,4 +1425,3 @@ pub fn dialogue_adopt_artifact(
     }
     Ok(json!({ "threads": threads }))
 }
-

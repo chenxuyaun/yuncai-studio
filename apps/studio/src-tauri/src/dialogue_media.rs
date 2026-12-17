@@ -11,12 +11,12 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::saios_store::{
-    update_dialogue_store, DialogueEditTarget, DialogueMediaItem, DialogueMessage, DialogueThread,
+    DialogueEditTarget, DialogueMediaItem, DialogueMessage, DialogueThread, update_dialogue_store,
 };
-use crate::{poll_all_jobs_for_sync, submit_job_of, AppState, JobView, SubmitPayload};
+use crate::{AppState, JobView, SubmitPayload, poll_all_jobs_for_sync, submit_job_of};
 
 // ── 权威付费路径幂等账本（供生图与视频共用） ──────────────────────────────────
 
@@ -77,8 +77,8 @@ fn save_idempotency_ledger(path: &Path, ledger: &MediaIdempotencyLedger) -> Resu
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建幂等账本目录失败：{e}"))?;
     }
-    let text = serde_json::to_string_pretty(ledger)
-        .map_err(|e| format!("序列化幂等账本失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(ledger).map_err(|e| format!("序列化幂等账本失败：{e}"))?;
     crate::write_text_atomic(path, &text).map_err(|e| format!("写入幂等账本失败：{e}"))
 }
 
@@ -99,19 +99,27 @@ pub(crate) fn claim_media_idempotency(
         return Ok(IdempotencyClaim::Claimed);
     }
     let scoped = scoped_idem_key(thread_id, clean);
-    let _guard = idempotency_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = idempotency_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = idempotency_ledger_path(root);
     let _file_lock = crate::store_lock::FileLock::acquire(&path)?;
     let mut ledger = load_idempotency_ledger(&path);
     let now = now_secs();
     let my_pid = std::process::id();
 
-    if let Some(existing) = ledger.entries.iter().find(|e| e.scoped_key == scoped).cloned() {
+    if let Some(existing) = ledger
+        .entries
+        .iter()
+        .find(|e| e.scoped_key == scoped)
+        .cloned()
+    {
         match existing.status.as_str() {
             "submitted" => return Ok(IdempotencyClaim::AlreadySubmitted(existing)),
             "claiming" => {
                 // 同进程并发或另一存活云章进程正在提交中：严格拦截，不双发。
-                if existing.pid == my_pid || crate::store_lock::pid_is_yuncai_process(existing.pid) {
+                if existing.pid == my_pid || crate::store_lock::pid_is_yuncai_process(existing.pid)
+                {
                     return Ok(IdempotencyClaim::InFlight(existing));
                 }
                 // 上一进程在提交中途崩溃退出，外部结果未知：要求先对账，禁止盲目重扣费。
@@ -162,7 +170,9 @@ pub(crate) fn finish_media_idempotency_submitted(
         return Ok(());
     }
     let scoped = scoped_idem_key(thread_id, clean);
-    let _guard = idempotency_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = idempotency_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = idempotency_ledger_path(root);
     let _file_lock = crate::store_lock::FileLock::acquire(&path)?;
     let mut ledger = load_idempotency_ledger(&path);
@@ -189,7 +199,9 @@ pub(crate) fn finish_media_idempotency_failed(
         return;
     }
     let scoped = scoped_idem_key(thread_id, clean);
-    let _guard = idempotency_mutex().lock().unwrap_or_else(|e| e.into_inner());
+    let _guard = idempotency_mutex()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let path = idempotency_ledger_path(root);
     let Ok(_file_lock) = crate::store_lock::FileLock::acquire(&path) else {
         return;
@@ -215,7 +227,9 @@ pub(crate) fn wait_for_inflight_idempotency(
     let started = std::time::Instant::now();
     loop {
         let entry = {
-            let _guard = idempotency_mutex().lock().unwrap_or_else(|e| e.into_inner());
+            let _guard = idempotency_mutex()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             load_idempotency_ledger(&path)
                 .entries
                 .into_iter()
@@ -336,7 +350,10 @@ pub(crate) fn now_secs() -> u64 {
 }
 
 pub(crate) fn new_msg_id(prefix: &str) -> String {
-    format!("{prefix}-{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
+    format!(
+        "{prefix}-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..12]
+    )
 }
 
 // ── 意图识别与普通问答保护 ──────────────────────────────────────────────────
@@ -344,19 +361,50 @@ pub(crate) fn new_msg_id(prefix: &str) -> String {
 pub(crate) fn looks_like_video_domain(text: &str) -> bool {
     let lower = text.to_lowercase();
     let video_phrases = [
-        "做成视频", "生成视频", "转成视频", "变成视频", "做视频", "做个视频",
-        "5秒视频", "5 秒视频", "10秒视频", "10 秒视频", "秒视频", "秒短视频",
-        "短视频", "动态视频", "分镜视频", "i2v", "图生视频", "视频，镜头",
-        "镜头推进", "镜头慢慢推进", "镜头拉远", "镜头再慢", "运镜", "让它动起来", "动起来",
+        "做成视频",
+        "生成视频",
+        "转成视频",
+        "变成视频",
+        "做视频",
+        "做个视频",
+        "5秒视频",
+        "5 秒视频",
+        "10秒视频",
+        "10 秒视频",
+        "秒视频",
+        "秒短视频",
+        "短视频",
+        "动态视频",
+        "分镜视频",
+        "i2v",
+        "图生视频",
+        "视频，镜头",
+        "镜头推进",
+        "镜头慢慢推进",
+        "镜头拉远",
+        "镜头再慢",
+        "运镜",
+        "让它动起来",
+        "动起来",
     ];
     if video_phrases.iter().any(|k| lower.contains(k)) {
         return true;
     }
     // 例如「把这张做成 8 秒视频」「再生成一版 10 秒视频」
     lower.contains("视频")
-        && ["做成", "生成", "转成", "变成", "重做", "修改", "慢一点", "快一点", "镜头"]
-            .iter()
-            .any(|k| lower.contains(k))
+        && [
+            "做成",
+            "生成",
+            "转成",
+            "变成",
+            "重做",
+            "修改",
+            "慢一点",
+            "快一点",
+            "镜头",
+        ]
+        .iter()
+        .any(|k| lower.contains(k))
 }
 
 fn looks_like_non_image_domain(text: &str) -> bool {
@@ -364,15 +412,39 @@ fn looks_like_non_image_domain(text: &str) -> bool {
         return true;
     }
     let lower = text.to_lowercase();
-    let has_other_media = [
-        "写一章小说", "续写小说", "写小说", "开一本", "写一本", "新小说",
-        "这一章", "下一章", "本章", "去ai味", "去 ai 味", "剧情走向", "后续走向",
-        "主角对白", "对白", "台词", "漫剧剧本", "漫剧分镜", "转成剧本", "改成剧本",
-        "拆剧本", "写一首歌", "生成音乐", "写首歌", "作曲", "拆书", "大纲", "分镜脚本", "剪辑视频",
+    [
+        "写一章小说",
+        "续写小说",
+        "写小说",
+        "开一本",
+        "写一本",
+        "新小说",
+        "这一章",
+        "下一章",
+        "本章",
+        "去ai味",
+        "去 ai 味",
+        "剧情走向",
+        "后续走向",
+        "主角对白",
+        "对白",
+        "台词",
+        "漫剧剧本",
+        "漫剧分镜",
+        "转成剧本",
+        "改成剧本",
+        "拆剧本",
+        "写一首歌",
+        "生成音乐",
+        "写首歌",
+        "作曲",
+        "拆书",
+        "大纲",
+        "分镜脚本",
+        "剪辑视频",
     ]
     .iter()
-    .any(|k| lower.contains(k));
-    has_other_media
+    .any(|k| lower.contains(k))
 }
 
 /// 严格保护普通提问、概念解释与图片视觉分析，不因当前会话有图而误提交改图任务。
@@ -385,11 +457,20 @@ pub(crate) fn looks_like_pure_question_or_discussion(text: &str) -> bool {
 
     // 明确的纯视觉问答
     let visual_qa = [
-        "这张图里有什么", "图里有什么", "描述一下这张图", "分析这张图", "帮我看看这张图",
-        "图上写的什么", "识别图里的字", "图里写了什么", "这张图是什么", "这是什么图",
+        "这张图里有什么",
+        "图里有什么",
+        "描述一下这张图",
+        "分析这张图",
+        "帮我看看这张图",
+        "图上写的什么",
+        "识别图里的字",
+        "图里写了什么",
+        "这张图是什么",
+        "这是什么图",
     ];
     let has_edit_verb = [
-        "改", "换", "加", "去", "删", "重绘", "生成", "画", "做", "变", "调", "修", "扩", "放大", "缩小",
+        "改", "换", "加", "去", "删", "重绘", "生成", "画", "做", "变", "调", "修", "扩", "放大",
+        "缩小",
     ]
     .iter()
     .any(|k| t.contains(k));
@@ -399,16 +480,50 @@ pub(crate) fn looks_like_pure_question_or_discussion(text: &str) -> bool {
 
     // 概念科普、普通提问、讨论型句子（「暖色是什么」「冷暖色有什么区别」「为什么雨天显冷」）
     let qa_markers = [
-        "是什么", "是什么意思", "有什么区别", "区别是什么", "为什么", "怎么回事",
-        "原理", "概念", "定义", "介绍一下", "解释一下", "科普", "帮我解释",
-        "帮我分析", "分析一下", "怎么理解", "有哪些", "推荐几个", "总结一下",
-        "写一段文案", "写一篇", "怎么写", "怎么起标题", "你好", "谢谢", "早上好", "晚上好",
+        "是什么",
+        "是什么意思",
+        "有什么区别",
+        "区别是什么",
+        "为什么",
+        "怎么回事",
+        "原理",
+        "概念",
+        "定义",
+        "介绍一下",
+        "解释一下",
+        "科普",
+        "帮我解释",
+        "帮我分析",
+        "分析一下",
+        "怎么理解",
+        "有哪些",
+        "推荐几个",
+        "总结一下",
+        "写一段文案",
+        "写一篇",
+        "怎么写",
+        "怎么起标题",
+        "你好",
+        "谢谢",
+        "早上好",
+        "晚上好",
     ];
     if qa_markers.iter().any(|k| lower.contains(k)) {
         // 除非明确点名了「把招牌改成…」「画两张…」这类直接执行指令
         let explicit_exec = [
-            "把招牌", "把背景", "把文字", "改成", "换成", "画一张", "画两张", "画三张", "画四张",
-            "生成一张", "生成两张", "做成", "转成",
+            "把招牌",
+            "把背景",
+            "把文字",
+            "改成",
+            "换成",
+            "画一张",
+            "画两张",
+            "画三张",
+            "画四张",
+            "生成一张",
+            "生成两张",
+            "做成",
+            "转成",
         ]
         .iter()
         .any(|k| t.contains(k));
@@ -426,9 +541,20 @@ pub(crate) fn looks_like_pure_question_or_discussion(text: &str) -> bool {
 
 /// 是否明确指向「原来的 / 最初的 / 第一轮的」旧批次图
 pub(crate) fn wants_original_batch(text: &str) -> bool {
-    ["原来的", "最初的", "最初那", "原第", "原图第", "原图", "第一次", "第一轮", "第1轮", "最初"]
-        .iter()
-        .any(|k| text.contains(k))
+    [
+        "原来的",
+        "最初的",
+        "最初那",
+        "原第",
+        "原图第",
+        "原图",
+        "第一次",
+        "第一轮",
+        "第1轮",
+        "最初",
+    ]
+    .iter()
+    .any(|k| text.contains(k))
 }
 
 /// 从自然语言中解析引用的序号（1-based）：
@@ -438,10 +564,62 @@ pub(crate) fn wants_original_batch(text: &str) -> bool {
 pub fn parse_ordinal_reference(text: &str) -> Option<usize> {
     let lower = text.to_lowercase();
     let pairs: &[(&[&str], usize)] = &[
-        (&["第一张", "第1张", "图一", "图1", "第一幅", "第1幅", "#1", "原第1张", "原第一张"], 1),
-        (&["第二张", "第2张", "图二", "图2", "第二幅", "第2幅", "#2", "原第2张", "原第二张"], 2),
-        (&["第三张", "第3张", "图三", "图3", "第三幅", "第3幅", "#3", "原第3张", "原第三张"], 3),
-        (&["第四张", "第4张", "图四", "图4", "第四幅", "第4幅", "#4", "原第4张", "原第四张"], 4),
+        (
+            &[
+                "第一张",
+                "第1张",
+                "图一",
+                "图1",
+                "第一幅",
+                "第1幅",
+                "#1",
+                "原第1张",
+                "原第一张",
+            ],
+            1,
+        ),
+        (
+            &[
+                "第二张",
+                "第2张",
+                "图二",
+                "图2",
+                "第二幅",
+                "第2幅",
+                "#2",
+                "原第2张",
+                "原第二张",
+            ],
+            2,
+        ),
+        (
+            &[
+                "第三张",
+                "第3张",
+                "图三",
+                "图3",
+                "第三幅",
+                "第3幅",
+                "#3",
+                "原第3张",
+                "原第三张",
+            ],
+            3,
+        ),
+        (
+            &[
+                "第四张",
+                "第4张",
+                "图四",
+                "图4",
+                "第四幅",
+                "第4幅",
+                "#4",
+                "原第4张",
+                "原第四张",
+            ],
+            4,
+        ),
     ];
     for (keys, idx) in pairs {
         if keys.iter().any(|k| lower.contains(k)) {
@@ -449,8 +627,20 @@ pub fn parse_ordinal_reference(text: &str) -> Option<usize> {
         }
     }
     let latest_keys = [
-        "上一张", "刚才那张", "最新那张", "最后那张", "刚才的图", "当前这张", "当前这幅",
-        "把这张", "用这张", "改这张", "在这张", "把这幅", "用这幅", "这张图",
+        "上一张",
+        "刚才那张",
+        "最新那张",
+        "最后那张",
+        "刚才的图",
+        "当前这张",
+        "当前这幅",
+        "把这张",
+        "用这张",
+        "改这张",
+        "在这张",
+        "把这幅",
+        "用这幅",
+        "这张图",
     ];
     if latest_keys.iter().any(|k| lower.contains(k)) {
         return Some(0);
@@ -473,10 +663,10 @@ pub fn looks_like_short_followup_edit(text: &str) -> bool {
     // 1. 强程度/微调尾缀或前缀：「再…一点」「更…一点」「…一点」「…一些」「…些」
     let delta_suffixes = ["一点", "一些", "些", "一点儿", "一点点"];
     let visual_attrs = [
-        "暖", "冷", "亮", "暗", "黑", "白", "红", "蓝", "绿", "黄", "粉", "紫", "灰",
-        "大", "小", "粗", "细", "清晰", "柔和", "锐利", "饱和", "鲜艳", "淡", "深", "浅",
-        "复古", "现代", "简约", "极简", "通透", "梦幻", "温暖", "明亮", "昏暗", "高级", "干净",
-        "居中", "靠上", "靠下", "靠左", "靠右", "清楚", "突出", "自然", "细腻", "真实",
+        "暖", "冷", "亮", "暗", "黑", "白", "红", "蓝", "绿", "黄", "粉", "紫", "灰", "大", "小",
+        "粗", "细", "清晰", "柔和", "锐利", "饱和", "鲜艳", "淡", "深", "浅", "复古", "现代",
+        "简约", "极简", "通透", "梦幻", "温暖", "明亮", "昏暗", "高级", "干净", "居中", "靠上",
+        "靠下", "靠左", "靠右", "清楚", "突出", "自然", "细腻", "真实",
     ];
     if delta_suffixes.iter().any(|s| t.contains(s)) && visual_attrs.iter().any(|a| t.contains(a)) {
         return true;
@@ -484,20 +674,50 @@ pub fn looks_like_short_followup_edit(text: &str) -> bool {
 
     // 2. 明确指向画面局部元素的简短修改指令
     let visual_targets = [
-        "背景", "招牌", "文字", "字体", "标题", "颜色", "色调", "灯光", "光线", "光影",
-        "氛围", "天空", "人物", "构图", "边框", "滤镜", "细节", "水印", "阴影", "高光",
-        "色彩", "曝光", "对比度", "清晰度", "风格", "画面", "雨", "雪", "雾", "夜景",
+        "背景",
+        "招牌",
+        "文字",
+        "字体",
+        "标题",
+        "颜色",
+        "色调",
+        "灯光",
+        "光线",
+        "光影",
+        "氛围",
+        "天空",
+        "人物",
+        "构图",
+        "边框",
+        "滤镜",
+        "细节",
+        "水印",
+        "阴影",
+        "高光",
+        "色彩",
+        "曝光",
+        "对比度",
+        "清晰度",
+        "风格",
+        "画面",
+        "雨",
+        "雪",
+        "雾",
+        "夜景",
     ];
     let edit_actions = [
-        "改", "换", "调", "加", "去", "删", "保留", "放大", "缩小", "变", "更", "再",
-        "移", "提亮", "压暗", "增", "减", "重绘", "微调", "优化", "修", "变成", "换成",
+        "改", "换", "调", "加", "去", "删", "保留", "放大", "缩小", "变", "更", "再", "移", "提亮",
+        "压暗", "增", "减", "重绘", "微调", "优化", "修", "变成", "换成",
     ];
     if visual_targets.iter().any(|k| t.contains(k)) && edit_actions.iter().any(|a| t.contains(a)) {
         return true;
     }
 
     // 3. 明确动词起手的单句改图（「把…改成…」「去掉…」「加上…」「换成…」「微调…」）
-    let action_prefixes = ["把", "去掉", "删除", "加上", "添加", "换成", "改成", "微调", "调暖", "调冷", "调亮", "调暗", "提亮", "压暗"];
+    let action_prefixes = [
+        "把", "去掉", "删除", "加上", "添加", "换成", "改成", "微调", "调暖", "调冷", "调亮",
+        "调暗", "提亮", "压暗",
+    ];
     if action_prefixes.iter().any(|p| t.starts_with(p)) && t.chars().count() <= 40 {
         return true;
     }
@@ -517,16 +737,28 @@ fn parse_requested_count(text: &str, default_count: u8) -> u8 {
         .replace("第四张", "")
         .replace("第4张", "");
 
-    if ["四张", "4张", "4 张", "四幅", "4幅"].iter().any(|k| stripped.contains(k)) {
+    if ["四张", "4张", "4 张", "四幅", "4幅"]
+        .iter()
+        .any(|k| stripped.contains(k))
+    {
         return 4;
     }
-    if ["三张", "3张", "3 张", "三幅", "3幅"].iter().any(|k| stripped.contains(k)) {
+    if ["三张", "3张", "3 张", "三幅", "3幅"]
+        .iter()
+        .any(|k| stripped.contains(k))
+    {
         return 3;
     }
-    if ["两张", "二张", "2张", "2 张", "两幅", "2幅"].iter().any(|k| stripped.contains(k)) {
+    if ["两张", "二张", "2张", "2 张", "两幅", "2幅"]
+        .iter()
+        .any(|k| stripped.contains(k))
+    {
         return 2;
     }
-    if ["一张", "1张", "1 张", "一幅", "1幅"].iter().any(|k| stripped.contains(k)) {
+    if ["一张", "1张", "1 张", "一幅", "1幅"]
+        .iter()
+        .any(|k| stripped.contains(k))
+    {
         return 1;
     }
     default_count.clamp(1, 4)
@@ -534,13 +766,21 @@ fn parse_requested_count(text: &str, default_count: u8) -> u8 {
 
 pub(crate) fn parse_requested_ratio(text: &str, fallback: Option<&str>) -> String {
     let lower = text.to_lowercase();
-    if lower.contains("16:9") || text.contains("横屏") || text.contains("宽屏") || text.contains("横版") {
+    if lower.contains("16:9")
+        || text.contains("横屏")
+        || text.contains("宽屏")
+        || text.contains("横版")
+    {
         return "16:9".to_owned();
     }
     if lower.contains("9:16") {
         return "9:16".to_owned();
     }
-    if lower.contains("3:4") || text.contains("竖屏") || text.contains("竖版") || text.contains("小红书") {
+    if lower.contains("3:4")
+        || text.contains("竖屏")
+        || text.contains("竖版")
+        || text.contains("小红书")
+    {
         return "3:4".to_owned();
     }
     if lower.contains("2:3") {
@@ -570,19 +810,58 @@ pub(crate) fn looks_like_direct_image_draw(text: &str) -> bool {
         return false;
     }
     let draw_verbs = [
-        "画一张", "画两张", "画三张", "画四张", "画1张", "画2张", "画3张", "画4张",
-        "画一幅", "画两幅", "画个", "帮我画", "给我画", "请画", "绘制一张", "绘制两张",
-        "生成一张", "生成两张", "生成三张", "生成四张", "生成1张", "生成2张", "生成3张", "生成4张",
-        "生图", "出两张", "出一张", "出图", "来两张", "来一张", "做一张海报", "做两张海报",
-        "画海报", "生成海报", "生成图片", "生成配图", "画配图", "生成封面图", "画封面",
+        "画一张",
+        "画两张",
+        "画三张",
+        "画四张",
+        "画1张",
+        "画2张",
+        "画3张",
+        "画4张",
+        "画一幅",
+        "画两幅",
+        "画个",
+        "帮我画",
+        "给我画",
+        "请画",
+        "绘制一张",
+        "绘制两张",
+        "生成一张",
+        "生成两张",
+        "生成三张",
+        "生成四张",
+        "生成1张",
+        "生成2张",
+        "生成3张",
+        "生成4张",
+        "生图",
+        "出两张",
+        "出一张",
+        "出图",
+        "来两张",
+        "来一张",
+        "做一张海报",
+        "做两张海报",
+        "画海报",
+        "生成海报",
+        "生成图片",
+        "生成配图",
+        "画配图",
+        "生成封面图",
+        "画封面",
     ];
     if draw_verbs.iter().any(|k| t.contains(k)) {
         return true;
     }
-    let starts_draw = t.starts_with("画") || t.starts_with("请画") || t.starts_with("帮我画") || t.starts_with("生成");
-    let mentions_img = ["海报", "插画", "图片", "配图", "封面", "壁纸", "头像", "照片", "贴图", "立绘"]
-        .iter()
-        .any(|k| t.contains(k));
+    let starts_draw = t.starts_with("画")
+        || t.starts_with("请画")
+        || t.starts_with("帮我画")
+        || t.starts_with("生成");
+    let mentions_img = [
+        "海报", "插画", "图片", "配图", "封面", "壁纸", "头像", "照片", "贴图", "立绘",
+    ]
+    .iter()
+    .any(|k| t.contains(k));
     starts_draw && mentions_img
 }
 
@@ -605,7 +884,11 @@ pub(crate) fn next_batch_no(thread: &DialogueThread, kind: &str) -> u32 {
     max_recorded.max(msg_batches) + 1
 }
 
-pub(crate) fn format_media_label(msg: &DialogueMessage, item: &DialogueMediaItem, batch_no: u32) -> String {
+pub(crate) fn format_media_label(
+    msg: &DialogueMessage,
+    item: &DialogueMediaItem,
+    batch_no: u32,
+) -> String {
     let same_kind_count = msg.media.iter().filter(|m| m.kind == item.kind).count();
     if item.kind == "video" {
         if batch_no > 0 {
@@ -666,13 +949,18 @@ pub(crate) fn collect_thread_candidates(
     let mut out = Vec::new();
     let mut batch_seq = 0u32;
     for msg in &thread.messages {
-        let items: Vec<&DialogueMediaItem> = msg.media.iter().filter(|it| it.kind == kind).collect();
+        let items: Vec<&DialogueMediaItem> =
+            msg.media.iter().filter(|it| it.kind == kind).collect();
         if items.is_empty() {
             continue;
         }
         batch_seq += 1;
         for item in items {
-            let bno = if item.batch_no > 0 { item.batch_no } else { batch_seq };
+            let bno = if item.batch_no > 0 {
+                item.batch_no
+            } else {
+                batch_seq
+            };
             let missing = item.status == "done"
                 && item
                     .file_path
@@ -851,7 +1139,8 @@ pub(crate) fn resolve_image_target_in_thread(
         }
         if batches.is_empty() {
             return TargetLookup::Ambiguous {
-                reason: "当前对话里还没有已生成的图片；请先让我画图，或点击左下角上传/拖入参考图。".to_owned(),
+                reason: "当前对话里还没有已生成的图片；请先让我画图，或点击左下角上传/拖入参考图。"
+                    .to_owned(),
                 candidates: Vec::new(),
                 file_missing: false,
             };
@@ -1059,7 +1348,11 @@ pub(crate) fn resolve_image_target_in_thread(
         return TargetLookup::Ambiguous {
             reason: format!(
                 "上一张图片仍在{}，请稍候完成后再继续修改。",
-                if only.status == "running" { "生成中" } else { "排队中" }
+                if only.status == "running" {
+                    "生成中"
+                } else {
+                    "排队中"
+                }
             ),
             candidates: Vec::new(),
             file_missing: false,
@@ -1124,9 +1417,31 @@ pub fn decide_chat_image_request(
             || !attached_images.is_empty()
             || looks_like_short_followup_edit(trimmed)
             || [
-                "改", "换", "加", "去", "删", "保留", "调", "修", "重绘", "把",
-                "用第", "用原", "回到第", "选第", "基于", "生成", "做", "变", "微调",
-                "暖", "冷", "亮", "暗", "大一点", "小一点",
+                "改",
+                "换",
+                "加",
+                "去",
+                "删",
+                "保留",
+                "调",
+                "修",
+                "重绘",
+                "把",
+                "用第",
+                "用原",
+                "回到第",
+                "选第",
+                "基于",
+                "生成",
+                "做",
+                "变",
+                "微调",
+                "暖",
+                "冷",
+                "亮",
+                "暗",
+                "大一点",
+                "小一点",
             ]
             .iter()
             .any(|k| trimmed.contains(k));
@@ -1198,9 +1513,32 @@ pub fn decide_chat_image_request(
     if ordinal == Some(0) {
         let has_edit_intent = force_image
             || looks_like_short_followup_edit(trimmed)
-            || ["改", "换", "加", "去", "删", "保留", "调", "修", "重绘", "把", "用这", "基于", "生成", "做", "变", "微调", "暖", "冷", "亮", "暗", "大一点", "小一点"]
-                .iter()
-                .any(|k| trimmed.contains(k));
+            || [
+                "改",
+                "换",
+                "加",
+                "去",
+                "删",
+                "保留",
+                "调",
+                "修",
+                "重绘",
+                "把",
+                "用这",
+                "基于",
+                "生成",
+                "做",
+                "变",
+                "微调",
+                "暖",
+                "冷",
+                "亮",
+                "暗",
+                "大一点",
+                "小一点",
+            ]
+            .iter()
+            .any(|k| trimmed.contains(k));
         if has_edit_intent {
             match resolve_image_target_in_thread(thread, trimmed, Some(0), check_disk) {
                 TargetLookup::Found(target) => {
@@ -1235,7 +1573,8 @@ pub fn decide_chat_image_request(
                 }
                 TargetLookup::Missing => {
                     return ChatImageDecision::Clarify {
-                        reason: "当前对话里还没有已生成的图片；请先让我画图，或拖入参考图。".to_owned(),
+                        reason: "当前对话里还没有已生成的图片；请先让我画图，或拖入参考图。"
+                            .to_owned(),
                         candidates: Vec::new(),
                         file_missing: false,
                     };
@@ -1251,19 +1590,26 @@ pub fn decide_chat_image_request(
             .active_edit_target
             .as_ref()
             .is_some_and(|t| t.kind == "video")
-            && ["镜头", "节奏", "慢一点", "快一点", "推近", "拉远", "动效", "运镜"]
-                .iter()
-                .any(|k| trimmed.contains(k))
+            && [
+                "镜头",
+                "节奏",
+                "慢一点",
+                "快一点",
+                "推近",
+                "拉远",
+                "动效",
+                "运镜",
+            ]
+            .iter()
+            .any(|k| trimmed.contains(k))
         {
             return ChatImageDecision::NotHandled;
         }
         match resolve_image_target_in_thread(thread, trimmed, None, check_disk) {
             TargetLookup::Found(target) => {
                 let count = parse_requested_count(trimmed, count_override.unwrap_or(1));
-                let ratio = parse_requested_ratio(
-                    trimmed,
-                    ratio_override.or(Some(target.ratio.as_str())),
-                );
+                let ratio =
+                    parse_requested_ratio(trimmed, ratio_override.or(Some(target.ratio.as_str())));
                 return ChatImageDecision::Execute(ChatImagePlan {
                     is_edit: true,
                     prompt: trimmed.to_owned(),
@@ -1344,7 +1690,8 @@ pub fn set_active_edit_target(
         // 严格校验该媒体属于当前 thread_id（拒绝跨会话篡改）
         let resolved = lookup_media_in_thread(thread, mid, media_id, true).map_err(|e| {
             if e.starts_with("MEDIA_NOT_FOUND::") {
-                "CROSS_THREAD_DENIED::所选图片/视频不属于当前会话，无法设为本会话编辑目标。".to_owned()
+                "CROSS_THREAD_DENIED::所选图片/视频不属于当前会话，无法设为本会话编辑目标。"
+                    .to_owned()
             } else {
                 e
             }
@@ -1375,6 +1722,239 @@ pub fn set_active_edit_target(
 
 // ── 对话原生生图/改图提交入口 ───────────────────────────────────────────────
 
+#[inline(never)]
+fn claim_or_dedupe_image_idempotency(
+    root: &Path,
+    all_threads: &[crate::saios_store::DialogueThread],
+    thread: &crate::saios_store::DialogueThread,
+    thread_id: &str,
+    idem: &str,
+) -> Result<Option<Value>, String> {
+    // 若会话内已有同 key 消息（兼容旧会话），直接幂等返回
+    if let Some(existing_msg) = thread
+        .messages
+        .iter()
+        .find(|m| m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem))
+    {
+        return Ok(Some(json!({
+            "handled": true,
+            "deduped": true,
+            "threadId": thread_id,
+            "messageId": existing_msg.id,
+            "jobIds": existing_msg.media.iter().map(|it| it.id.clone()).collect::<Vec<_>>(),
+            "threads": all_threads,
+        })));
+    }
+
+    match claim_media_idempotency(root, thread_id, idem, "image")? {
+        IdempotencyClaim::Claimed => Ok(None),
+        IdempotencyClaim::AlreadySubmitted(entry) => {
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "deduped": true,
+                "threadId": thread_id,
+                "messageId": entry.message_id,
+                "jobIds": entry.job_ids,
+                "threads": latest,
+            })))
+        }
+        IdempotencyClaim::InFlight(_) => {
+            // 并发到达：短等首请求写盘，拿到同一个权威回执
+            let waited =
+                wait_for_inflight_idempotency(root, thread_id, idem, Duration::from_millis(1500));
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            Ok(Some(json!({
+                "handled": true,
+                "deduped": true,
+                "inFlight": waited.as_ref().map(|e| e.status == "claiming").unwrap_or(true),
+                "threadId": thread_id,
+                "messageId": waited.as_ref().and_then(|e| e.message_id.clone()),
+                "jobIds": waited.map(|e| e.job_ids).unwrap_or_default(),
+                "threads": latest,
+            })))
+        }
+        IdempotencyClaim::ReconcileNeeded(entry) => {
+            // 上次提交中途进程崩溃：先从 dialogues.json 对账，绝不盲目重复扣费
+            let latest = crate::saios_store::dialogue_list(root).threads;
+            if let Some(msg) = latest
+                .iter()
+                .find(|t| t.id == thread_id)
+                .and_then(|t| {
+                    t.messages.iter().find(|m| {
+                        m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem)
+                    })
+                })
+            {
+                let jids: Vec<String> = msg.media.iter().map(|it| it.id.clone()).collect();
+                let _ = finish_media_idempotency_submitted(
+                    root,
+                    thread_id,
+                    idem,
+                    &msg.id,
+                    &jids,
+                    &[],
+                );
+                return Ok(Some(json!({
+                    "handled": true,
+                    "deduped": true,
+                    "reconciled": true,
+                    "threadId": thread_id,
+                    "messageId": msg.id,
+                    "jobIds": jids,
+                    "threads": latest,
+                })));
+            }
+            Ok(Some(json!({
+                "handled": true,
+                "reconcilePending": true,
+                "deduped": true,
+                "threadId": thread_id,
+                "message": format!(
+                    "检测到上次请求（{}）在提交中途发生中断，后端已拦截自动重发以防重复扣费。请刷新会话核对结果，如需重新生成请修改描述或重新发起。",
+                    entry.idempotency_key
+                ),
+                "threads": latest,
+            })))
+        }
+    }
+}
+
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn persist_chat_image_submission(
+    root: &Path,
+    thread: &crate::saios_store::DialogueThread,
+    args: &ChatImageSubmitArgs,
+    plan: &ChatImagePlan,
+    batch_ids: Vec<String>,
+    routed_bot_id: Option<String>,
+    handoff_from_bot_id: Option<String>,
+    idem_clean: Option<String>,
+) -> Result<Value, String> {
+    let now = now_secs();
+    let batch_no = next_batch_no(thread, "image");
+    let initiated_rev = thread.target_revision;
+
+    let user_msg = DialogueMessage {
+        id: new_msg_id("msg-u"),
+        role: "user".to_owned(),
+        content: args.content.trim().to_owned(),
+        created_at: now,
+        idempotency_key: idem_clean.clone(),
+        attached_images: plan.source_images.clone(),
+        ..Default::default()
+    };
+
+    let media_items: Vec<DialogueMediaItem> = batch_ids
+        .iter()
+        .enumerate()
+        .map(|(i, job_id)| DialogueMediaItem {
+            id: job_id.clone(),
+            index: (i + 1) as u32,
+            kind: "image".to_owned(),
+            status: "pending".to_owned(),
+            file_path: None,
+            prompt: plan.prompt.clone(),
+            ratio: plan.ratio.clone(),
+            long_edge: plan.long_edge,
+            source_image_path: plan.source_images.first().cloned(),
+            source_label: plan.source_label.clone(),
+            source_message_id: plan.source_message_id.clone(),
+            source_media_id: plan.source_media_id.clone(),
+            edit_instruction: plan.edit_instruction.clone(),
+            batch_no,
+            initiated_target_revision: initiated_rev,
+            mime_type: Some("image/png".to_owned()),
+            ..Default::default()
+        })
+        .collect();
+
+    let reply_text = if plan.is_edit {
+        format!(
+            "已引用{}发起改图（{} · {} 张），原图已保留，改图完成后会直接展示在这里。",
+            plan.source_label.as_deref().unwrap_or("所选图片"),
+            plan.ratio,
+            media_items.len()
+        )
+    } else {
+        format!(
+            "正在为你生成 {} 张图片（{} · 长边 {}px），完成后直接展示在这里，可随时点选或说「改第 1/2 张」。",
+            media_items.len(),
+            plan.ratio,
+            plan.long_edge
+        )
+    };
+
+    let assistant_msg_id = new_msg_id("msg-a");
+    let assistant_msg = DialogueMessage {
+        id: assistant_msg_id.clone(),
+        role: "assistant".to_owned(),
+        content: reply_text,
+        model: "image-worker".to_owned(),
+        bot_id: routed_bot_id.clone(),
+        handoff_from_bot_id,
+        created_at: now,
+        intent: Some(
+            if plan.is_edit {
+                "chat_image_edit"
+            } else {
+                "chat_image_gen"
+            }
+            .to_owned(),
+        ),
+        delivery_status: Some("running".to_owned()),
+        idempotency_key: idem_clean.clone(),
+        media: media_items,
+        ..Default::default()
+    };
+
+    // 先把已提交的 job_ids 记入权威幂等账本，再落 dialogues.json（即便后者受阻也不会重复下单）
+    if let Some(ref idem) = idem_clean {
+        let _ = finish_media_idempotency_submitted(
+            root,
+            &args.thread_id,
+            idem,
+            &assistant_msg_id,
+            &batch_ids,
+            &[],
+        );
+    }
+
+    let updated_threads = update_dialogue_store(root, |store| {
+        let Some(t) = store.threads.iter_mut().find(|t| t.id == args.thread_id) else {
+            return Err(format!("THREAD_NOT_FOUND::找不到会话：{}", args.thread_id));
+        };
+        if t.title == "新对话" || t.title.contains("默认工作会话") {
+            let short: String = args.content.trim().chars().take(22).collect();
+            if !short.is_empty() {
+                t.title = short;
+            }
+        }
+        // 如果是全新生成多张图（非改图），不强行锁定某一张，等用户选定
+        if !plan.is_edit && batch_ids.len() > 1 {
+            t.active_edit_target = None;
+        }
+        t.routed_bot_id = routed_bot_id;
+        t.messages.push(user_msg);
+        t.messages.push(assistant_msg);
+        t.updated_at = now;
+        Ok(store.threads.clone())
+    })?;
+
+    Ok(json!({
+        "handled": true,
+        "threadId": args.thread_id,
+        "messageId": assistant_msg_id,
+        "jobIds": batch_ids,
+        "isEdit": plan.is_edit,
+        "sourceLabel": plan.source_label,
+        "sourceMessageId": plan.source_message_id,
+        "sourceMediaId": plan.source_media_id,
+        "threads": updated_threads,
+    }))
+}
+
 pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Result<Value, String> {
     let root = app.data.root();
 
@@ -1390,7 +1970,9 @@ pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Resul
 
     // 校验显式附带图片的会话隔离与文件存在性
     if !args.attached_images.is_empty() {
-        if let Err(err) = validate_attached_images_for_thread(root, &all_threads, &thread, &args.attached_images) {
+        if let Err(err) =
+            validate_attached_images_for_thread(root, &all_threads, &thread, &args.attached_images)
+        {
             if err.starts_with("FILE_MISSING::") {
                 let clean = err.trim_start_matches("FILE_MISSING::").to_owned();
                 let candidates = collect_thread_candidates(&thread, "image", true)
@@ -1462,11 +2044,8 @@ pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Resul
     });
     let routed_bot_id = selected_bot.as_ref().map(|bot| bot.id.clone());
     if let Some(bot) = selected_bot.as_ref() {
-        plan.prompt = crate::saios_store::agent_bot_apply_media_guidance(
-            bot,
-            "image",
-            &plan.prompt,
-        );
+        plan.prompt =
+            crate::saios_store::agent_bot_apply_media_guidance(bot, "image", &plan.prompt);
     }
 
     // 再次确认目标源图文件都存在
@@ -1495,98 +2074,10 @@ pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Resul
         .map(str::to_owned);
 
     if let Some(ref idem) = idem_clean {
-        // 若会话内已有同 key 消息（兼容旧会话），直接幂等返回
-        if let Some(existing_msg) = thread
-            .messages
-            .iter()
-            .find(|m| m.role == "assistant" && m.idempotency_key.as_deref() == Some(idem.as_str()))
+        if let Some(early) =
+            claim_or_dedupe_image_idempotency(root, &all_threads, &thread, &args.thread_id, idem)?
         {
-            return Ok(json!({
-                "handled": true,
-                "deduped": true,
-                "threadId": args.thread_id,
-                "messageId": existing_msg.id,
-                "jobIds": existing_msg.media.iter().map(|it| it.id.clone()).collect::<Vec<_>>(),
-                "threads": all_threads,
-            }));
-        }
-
-        match claim_media_idempotency(root, &args.thread_id, idem, "image")? {
-            IdempotencyClaim::Claimed => {}
-            IdempotencyClaim::AlreadySubmitted(entry) => {
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "deduped": true,
-                    "threadId": args.thread_id,
-                    "messageId": entry.message_id,
-                    "jobIds": entry.job_ids,
-                    "threads": latest,
-                }));
-            }
-            IdempotencyClaim::InFlight(_) => {
-                // 并发到达：短等首请求写盘，拿到同一个权威回执
-                let waited = wait_for_inflight_idempotency(
-                    root,
-                    &args.thread_id,
-                    idem,
-                    Duration::from_millis(1500),
-                );
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                return Ok(json!({
-                    "handled": true,
-                    "deduped": true,
-                    "inFlight": waited.as_ref().map(|e| e.status == "claiming").unwrap_or(true),
-                    "threadId": args.thread_id,
-                    "messageId": waited.as_ref().and_then(|e| e.message_id.clone()),
-                    "jobIds": waited.map(|e| e.job_ids).unwrap_or_default(),
-                    "threads": latest,
-                }));
-            }
-            IdempotencyClaim::ReconcileNeeded(entry) => {
-                // 上次提交中途进程崩溃：先从 dialogues.json 对账，绝不盲目重复扣费
-                let latest = crate::saios_store::dialogue_list(root).threads;
-                if let Some(msg) = latest
-                    .iter()
-                    .find(|t| t.id == args.thread_id)
-                    .and_then(|t| {
-                        t.messages.iter().find(|m| {
-                            m.role == "assistant"
-                                && m.idempotency_key.as_deref() == Some(idem.as_str())
-                        })
-                    })
-                {
-                    let jids: Vec<String> = msg.media.iter().map(|it| it.id.clone()).collect();
-                    let _ = finish_media_idempotency_submitted(
-                        root,
-                        &args.thread_id,
-                        idem,
-                        &msg.id,
-                        &jids,
-                        &[],
-                    );
-                    return Ok(json!({
-                        "handled": true,
-                        "deduped": true,
-                        "reconciled": true,
-                        "threadId": args.thread_id,
-                        "messageId": msg.id,
-                        "jobIds": jids,
-                        "threads": latest,
-                    }));
-                }
-                return Ok(json!({
-                    "handled": true,
-                    "reconcilePending": true,
-                    "deduped": true,
-                    "threadId": args.thread_id,
-                    "message": format!(
-                        "检测到上次请求（{}）在提交中途发生中断，后端已拦截自动重发以防重复扣费。请刷新会话核对结果，如需重新生成请修改描述或重新发起。",
-                        entry.idempotency_key
-                    ),
-                    "threads": latest,
-                }));
-            }
+            return Ok(early);
         }
     }
 
@@ -1634,121 +2125,16 @@ pub fn try_submit_chat_image(app: &AppState, args: ChatImageSubmitArgs) -> Resul
         return Err(err);
     }
 
-    let now = now_secs();
-    let batch_no = next_batch_no(&thread, "image");
-    let initiated_rev = thread.target_revision;
-
-    let user_msg = DialogueMessage {
-        id: new_msg_id("msg-u"),
-        role: "user".to_owned(),
-        content: args.content.trim().to_owned(),
-        created_at: now,
-        idempotency_key: idem_clean.clone(),
-        attached_images: plan.source_images.clone(),
-        ..Default::default()
-    };
-
-    let media_items: Vec<DialogueMediaItem> = batch
-        .ids
-        .iter()
-        .enumerate()
-        .map(|(i, job_id)| DialogueMediaItem {
-            id: job_id.clone(),
-            index: (i + 1) as u32,
-            kind: "image".to_owned(),
-            status: "pending".to_owned(),
-            file_path: None,
-            prompt: plan.prompt.clone(),
-            ratio: plan.ratio.clone(),
-            long_edge: plan.long_edge,
-            source_image_path: plan.source_images.first().cloned(),
-            source_label: plan.source_label.clone(),
-            source_message_id: plan.source_message_id.clone(),
-            source_media_id: plan.source_media_id.clone(),
-            edit_instruction: plan.edit_instruction.clone(),
-            batch_no,
-            initiated_target_revision: initiated_rev,
-            mime_type: Some("image/png".to_owned()),
-            ..Default::default()
-        })
-        .collect();
-
-    let reply_text = if plan.is_edit {
-        format!(
-            "已引用{}发起改图（{} · {} 张），原图已保留，改图完成后会直接展示在这里。",
-            plan.source_label.as_deref().unwrap_or("所选图片"),
-            plan.ratio,
-            media_items.len()
-        )
-    } else {
-        format!(
-            "正在为你生成 {} 张图片（{} · 长边 {}px），完成后直接展示在这里，可随时点选或说「改第 1/2 张」。",
-            media_items.len(),
-            plan.ratio,
-            plan.long_edge
-        )
-    };
-
-    let assistant_msg_id = new_msg_id("msg-a");
-    let assistant_msg = DialogueMessage {
-        id: assistant_msg_id.clone(),
-        role: "assistant".to_owned(),
-        content: reply_text,
-        model: "image-worker".to_owned(),
-        bot_id: routed_bot_id.clone(),
+    persist_chat_image_submission(
+        root,
+        &thread,
+        &args,
+        &plan,
+        batch.ids,
+        routed_bot_id,
         handoff_from_bot_id,
-        created_at: now,
-        intent: Some(if plan.is_edit { "chat_image_edit" } else { "chat_image_gen" }.to_owned()),
-        delivery_status: Some("running".to_owned()),
-        idempotency_key: idem_clean.clone(),
-        media: media_items,
-        ..Default::default()
-    };
-
-    // 先把已提交的 job_ids 记入权威幂等账本，再落 dialogues.json（即便后者受阻也不会重复下单）
-    if let Some(ref idem) = idem_clean {
-        let _ = finish_media_idempotency_submitted(
-            root,
-            &args.thread_id,
-            idem,
-            &assistant_msg_id,
-            &batch.ids,
-            &[],
-        );
-    }
-
-    let updated_threads = update_dialogue_store(root, |store| {
-        let Some(t) = store.threads.iter_mut().find(|t| t.id == args.thread_id) else {
-            return Err(format!("THREAD_NOT_FOUND::找不到会话：{}", args.thread_id));
-        };
-        if t.title == "新对话" || t.title.contains("默认工作会话") {
-            let short: String = args.content.trim().chars().take(22).collect();
-            if !short.is_empty() {
-                t.title = short;
-            }
-        }
-        // 如果是全新生成多张图（非改图），不强行锁定某一张，等用户选定
-        if !plan.is_edit && batch.ids.len() > 1 {
-            t.active_edit_target = None;
-        }
-        t.routed_bot_id = routed_bot_id;
-        t.messages.push(user_msg);
-        t.messages.push(assistant_msg);
-        t.updated_at = now;
-        Ok(store.threads.clone())
-    })?;
-
-    Ok(json!({
-        "handled": true,
-        "threadId": args.thread_id,
-        "messageId": assistant_msg_id,
-        "jobIds": batch.ids,
-        "isEdit": plan.is_edit,
-        "sourceLabel": plan.source_label,
-        "sourceMessageId": plan.source_message_id,
-        "sourceMediaId": plan.source_media_id,
-        "threads": updated_threads,
-    }))
+        idem_clean,
+    )
 }
 
 fn map_job_status(raw: &str) -> &'static str {
@@ -1852,7 +2238,9 @@ pub fn sync_dialogue_media_with_jobs(
                                     item.error = Some(msg_text.to_owned());
                                     changed = true;
                                 }
-                                if next_status == "cancelled" && item.cancel_state.as_deref() != Some("cancelled") {
+                                if next_status == "cancelled"
+                                    && item.cancel_state.as_deref() != Some("cancelled")
+                                {
                                     item.cancel_state = Some("cancelled".to_owned());
                                     changed = true;
                                 }
@@ -1877,14 +2265,20 @@ pub fn sync_dialogue_media_with_jobs(
                         }
                     }
 
-                    if matches!(item.status.as_str(), "pending" | "running" | "reconcile_pending") {
+                    if matches!(
+                        item.status.as_str(),
+                        "pending" | "running" | "reconcile_pending"
+                    ) {
                         msg_has_pending = true;
                         pending_count += 1;
                     }
                     if item.status == "done" && item.file_path.is_some() && !item.file_missing {
                         msg_has_done = true;
                         msg_all_failed = false;
-                    } else if matches!(item.status.as_str(), "pending" | "running" | "reconcile_pending") {
+                    } else if matches!(
+                        item.status.as_str(),
+                        "pending" | "running" | "reconcile_pending"
+                    ) {
                         msg_all_failed = false;
                     }
                 }
@@ -2071,7 +2465,11 @@ mod tests {
         );
         match dec {
             ChatImageDecision::Clarify { candidates, .. } => {
-                assert_eq!(candidates.len(), 2, "must present both posters to pick from");
+                assert_eq!(
+                    candidates.len(),
+                    2,
+                    "must present both posters to pick from"
+                );
             }
             other => panic!("expected Clarify when multiple posters unselected, got {other:?}"),
         }
@@ -2187,13 +2585,18 @@ mod tests {
                 &thread,
                 false,
             );
-            assert_eq!(dec, ChatImageDecision::NotHandled, "should not hijack: {text}");
+            assert_eq!(
+                dec,
+                ChatImageDecision::NotHandled,
+                "should not hijack: {text}"
+            );
         }
     }
 
     #[test]
     fn late_background_result_does_not_clobber_user_switched_target() {
-        let root = std::env::temp_dir().join(format!("yz-dlg-late-{}", uuid::Uuid::new_v4().simple()));
+        let root =
+            std::env::temp_dir().join(format!("yz-dlg-late-{}", uuid::Uuid::new_v4().simple()));
         std::fs::create_dir_all(root.join("assets")).unwrap();
         let p1 = root.join("assets").join("p1.png");
         let p_edit = root.join("assets").join("edit.png");

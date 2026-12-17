@@ -59,7 +59,10 @@ struct GuardFiles {
 impl GuardFiles {
     fn create(cfg: &RuntimeConfig, allowed: &[String], denied: &[String]) -> Result<Self, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let nonce = format!("{}-{timestamp}-{next}", std::process::id());
         let dir = std::env::temp_dir().join(format!("yuncai-dsh-policy-{nonce}"));
@@ -67,7 +70,8 @@ impl GuardFiles {
         let files = Self { dir, nonce };
         std::fs::write(files.dir.join("guard.cjs"), include_str!("tool-guard.cjs"))
             .map_err(|err| format!("无法写入工具策略插件: {err}"))?;
-        let workspace = Path::new(&cfg.cwd).canonicalize()
+        let workspace = Path::new(&cfg.cwd)
+            .canonicalize()
             .map_err(|err| format!("无法定位策略工作区: {err}"))?;
         let config = json!({
             "workspace": workspace,
@@ -105,7 +109,10 @@ impl Runtime {
         allowed_tools: &[String],
         denied_tools: &[String],
     ) -> Result<Self, String> {
-        Self::spawn(cfg, Some(GuardFiles::create(cfg, allowed_tools, denied_tools)?))
+        Self::spawn(
+            cfg,
+            Some(GuardFiles::create(cfg, allowed_tools, denied_tools)?),
+        )
     }
 
     fn spawn(cfg: &RuntimeConfig, guard_files: Option<GuardFiles>) -> Result<Self, String> {
@@ -118,9 +125,21 @@ impl Runtime {
             cmd.arg("--patch").arg(files.dir.join("guard.yml"));
             cmd.env_clear();
             for key in [
-                "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
-                "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA",
-                "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+                "PATH",
+                "PATHEXT",
+                "SYSTEMROOT",
+                "WINDIR",
+                "SYSTEMDRIVE",
+                "COMSPEC",
+                "TEMP",
+                "TMP",
+                "USERPROFILE",
+                "HOME",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "PROGRAMDATA",
+                "PROGRAMFILES",
+                "PROGRAMFILES(X86)",
             ] {
                 if let Some(value) = std::env::var_os(key) {
                     cmd.env(key, value);
@@ -178,9 +197,11 @@ impl Runtime {
         });
 
         // stderr 单独读走，避免管道写满把 runtime 卡死；只保留最后几行给报错用。
-        let ready_marker = guard_files.as_ref()
+        let ready_marker = guard_files
+            .as_ref()
             .map(|files| format!("YUNCAI_TOOL_GUARD_READY:{}", files.nonce));
-        let registry_prefix = guard_files.as_ref()
+        let registry_prefix = guard_files
+            .as_ref()
             .map(|files| format!("YUNCAI_TOOL_REGISTRY:{}:", files.nonce));
         let (ready_tx, ready_rx) = channel::<Result<Vec<String>, String>>();
         let (registry_tx, registry_rx) = channel::<Vec<String>>();
@@ -340,7 +361,10 @@ impl Runtime {
                     if let Some(err) = value.get("error") {
                         return Err(format!("{method} 失败: {err}"));
                     }
-                    return Ok((value.get("result").cloned().unwrap_or(Value::Null), notifications));
+                    return Ok((
+                        value.get("result").cloned().unwrap_or(Value::Null),
+                        notifications,
+                    ));
                 }
                 // 别的 id（不该发生，但别吞掉）
                 notifications.push(value);
@@ -455,10 +479,7 @@ impl Runtime {
         let mut response: Option<Value> = None;
         loop {
             if let Some(response) = response.clone() {
-                if notifications
-                    .iter()
-                    .any(|n| event_type(n) == stop_type)
-                {
+                if notifications.iter().any(|n| event_type(n) == stop_type) {
                     return Ok((response, notifications));
                 }
             }

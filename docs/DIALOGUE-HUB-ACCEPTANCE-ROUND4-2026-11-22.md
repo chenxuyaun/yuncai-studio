@@ -47,14 +47,14 @@
 ## 4. 复现
 
 ```powershell
-$env:CARGO_TARGET_DIR='D:\software\code\ideas\yuncai\target-review'
+$env:CARGO_TARGET_DIR='<repo>\target-review'
 cargo test -p yuncai-studio --lib
 
 if (Test-Path .tmp\round4-data) { Remove-Item .tmp\round4-data -Recurse -Force }
 New-Item -ItemType Directory .tmp\round4-data
 $env:YC_FFMPEG='C:\...\ffmpeg.exe'
 node .tmp\round4-prepare.mjs
-$env:YZ_DATA_DIR='D:\software\code\ideas\yuncai\.tmp\round4-data'
+$env:YZ_DATA_DIR='<repo>\.tmp\round4-data'
 $env:YC_SAIOS_PORT='8800'
 target-review\debug\saios_server.exe
 node .tmp\round4-acceptance.mjs

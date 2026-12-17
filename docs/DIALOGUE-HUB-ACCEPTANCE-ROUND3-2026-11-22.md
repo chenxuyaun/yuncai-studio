@@ -38,11 +38,11 @@
 ## 4. 复现
 
 ```powershell
-$env:CARGO_TARGET_DIR='D:\software\code\ideas\yuncai\target-review'
+$env:CARGO_TARGET_DIR='<repo>\target-review'
 cargo test -p yuncai-studio --lib dialogue_agent::tests   # 38 passed
 cargo build -p yuncai-studio --bin saios_server
 
-$env:YZ_DATA_DIR='D:\software\code\ideas\yuncai\.tmp\round3-data'
+$env:YZ_DATA_DIR='<repo>\.tmp\round3-data'
 $env:YC_SAIOS_PORT='8799'
 target-review\debug\saios_server.exe
 $env:YC_FFMPEG='C:\...\ffmpeg.exe'

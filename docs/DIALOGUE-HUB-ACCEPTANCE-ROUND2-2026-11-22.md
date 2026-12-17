@@ -37,18 +37,18 @@
 
 ```powershell
 # Rust 单元测试（对话相关 34 项；全库 183 passed / 1 个既有 comfy 测试环境失败）
-$env:CARGO_TARGET_DIR='D:\software\code\ideas\yuncai\target-review'
+$env:CARGO_TARGET_DIR='<repo>\target-review'
 cargo test -p yuncai-studio --lib
 
 # A/D/F/H：隔离数据 + 真服务 + 对话 API（无模型供应商时走本地规则路由）
-$env:YZ_DATA_DIR='D:\software\code\ideas\yuncai\.tmp\round2-data'
+$env:YZ_DATA_DIR='<repo>\.tmp\round2-data'
 $env:YC_SAIOS_PORT='8797'
 target-review\debug\saios_server.exe
 node .tmp\round2-acceptance.mjs
 
 # B：确定性对话上游 + 真服务
 node .tmp\round2-chat-upstream.mjs
-$env:YZ_DATA_DIR='D:\software\code\ideas\yuncai\.tmp\round2-b-data'
+$env:YZ_DATA_DIR='<repo>\.tmp\round2-b-data'
 $env:YC_SAIOS_PORT='8798'
 target-review\debug\saios_server.exe
 node .tmp\round2-b-acceptance.mjs

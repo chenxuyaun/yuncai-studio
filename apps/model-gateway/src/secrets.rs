@@ -8,8 +8,8 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{FILETIME, GetLastError};
     use windows_sys::Win32::Security::Credentials::{
-        CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CredDeleteW, CredFree, CredReadW,
-        CredWriteW,
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
+        CredReadW, CredWriteW,
     };
 
     static CRED_LOCK: Mutex<()> = Mutex::new(());
@@ -33,7 +33,10 @@ mod imp {
             Type: CRED_TYPE_GENERIC,
             TargetName: target_w.as_mut_ptr(),
             Comment: ptr::null_mut(),
-            LastWritten: FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 },
+            LastWritten: FILETIME {
+                dwLowDateTime: 0,
+                dwHighDateTime: 0,
+            },
             CredentialBlobSize: blob.len() as u32,
             CredentialBlob: blob.as_mut_ptr(),
             Persist: CRED_PERSIST_LOCAL_MACHINE,
@@ -60,7 +63,10 @@ mod imp {
         }
         let credential = unsafe { &*raw };
         let bytes = unsafe {
-            std::slice::from_raw_parts(credential.CredentialBlob, credential.CredentialBlobSize as usize)
+            std::slice::from_raw_parts(
+                credential.CredentialBlob,
+                credential.CredentialBlobSize as usize,
+            )
         };
         let token = String::from_utf8_lossy(bytes).trim().to_owned();
         unsafe { CredFree(raw as *const core::ffi::c_void) };

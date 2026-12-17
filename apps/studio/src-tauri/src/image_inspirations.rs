@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 static STORE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -78,9 +78,9 @@ fn is_builtin_path(path: &str) -> bool {
     !filename.is_empty()
         && !filename.contains('/')
         && !filename.contains('\\')
-        && filename
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_'))
+        && filename.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_')
+        })
         && filename.to_ascii_lowercase().ends_with(".webp")
 }
 
@@ -108,9 +108,14 @@ fn normalize_source(source: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let lower = source.to_ascii_lowercase();
-    if !["https://x.com/", "https://www.x.com/", "https://twitter.com/", "https://www.twitter.com/"]
-        .iter()
-        .any(|prefix| lower.starts_with(prefix))
+    if ![
+        "https://x.com/",
+        "https://www.x.com/",
+        "https://twitter.com/",
+        "https://www.twitter.com/",
+    ]
+    .iter()
+    .any(|prefix| lower.starts_with(prefix))
     {
         return Err("来源链接请填写 X 的 https://x.com 或 twitter.com 地址".to_owned());
     }
@@ -121,7 +126,10 @@ fn normalize(mut entry: ImageInspiration, root: &Path) -> Result<ImageInspiratio
     entry.id = entry.id.trim().to_owned();
     if entry.id.is_empty()
         || entry.id.len() > 100
-        || !entry.id.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+        || !entry
+            .id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
     {
         return Err("美图条目标识无效".to_owned());
     }
@@ -149,7 +157,9 @@ pub fn list(root: &Path) -> Value {
 }
 
 pub fn upsert(root: &Path, entry: ImageInspiration) -> Result<Value, String> {
-    let _guard = store_lock().lock().unwrap_or_else(|error| error.into_inner());
+    let _guard = store_lock()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let mut store = load(root);
     let mut record = normalize(entry, root)?;
     if let Some(index) = store.items.iter().position(|item| item.id == record.id) {
@@ -162,7 +172,11 @@ pub fn upsert(root: &Path, entry: ImageInspiration) -> Result<Value, String> {
         store.items[index] = record;
     } else {
         let timestamp = now_ms();
-        record.created_at = if record.created_at == 0 { timestamp } else { record.created_at };
+        record.created_at = if record.created_at == 0 {
+            timestamp
+        } else {
+            record.created_at
+        };
         record.updated_at = timestamp;
         store.items.push(record);
     }
@@ -171,7 +185,9 @@ pub fn upsert(root: &Path, entry: ImageInspiration) -> Result<Value, String> {
 }
 
 pub fn delete(root: &Path, id: &str) -> Result<Value, String> {
-    let _guard = store_lock().lock().unwrap_or_else(|error| error.into_inner());
+    let _guard = store_lock()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
     let mut store = load(root);
     let before = store.items.len();
     store.items.retain(|item| item.id != id);
@@ -240,7 +256,11 @@ fn upgrade_x_image_candidates(url: &str) -> Vec<String> {
         format!("{base}?{}", params.join("&"))
     };
     let mut out = Vec::new();
-    for cand in [build_with_name("orig"), build_with_name("large"), clean.to_owned()] {
+    for cand in [
+        build_with_name("orig"),
+        build_with_name("large"),
+        clean.to_owned(),
+    ] {
         if !out.contains(&cand) {
             out.push(cand);
         }
@@ -282,7 +302,12 @@ fn download_x_image(url: &str) -> Result<(Vec<u8>, &'static str), String> {
             Ok(r) => {
                 let ct = r.header("Content-Type").unwrap_or("").to_owned();
                 let mut buf = Vec::new();
-                if r.into_reader().take(20 * 1024 * 1024).read_to_end(&mut buf).is_ok() && buf.len() >= 256 {
+                if r.into_reader()
+                    .take(20 * 1024 * 1024)
+                    .read_to_end(&mut buf)
+                    .is_ok()
+                    && buf.len() >= 256
+                {
                     return Ok((buf, infer_image_ext(&cand, &ct)));
                 }
             }
@@ -307,7 +332,15 @@ fn extract_prompt_from_tweet(tweet_text: &str) -> Option<String> {
             }
         }
     }
-    for prefix in ["prompt:", "prompt：", "prompts:", "提示词:", "提示词：", "咒语:", "咒语："] {
+    for prefix in [
+        "prompt:",
+        "prompt：",
+        "prompts:",
+        "提示词:",
+        "提示词：",
+        "咒语:",
+        "咒语：",
+    ] {
         let lower = text.to_ascii_lowercase();
         if let Some(idx) = lower.find(prefix) {
             let after = text[idx + prefix.len()..].trim();
@@ -445,15 +478,20 @@ fn reverse_prompt_with_default_model(
         .get("content")?
         .as_str()?
         .trim();
-    let cleaned = if let (Some(s), Some(e)) = (raw_content.find("<think>"), raw_content.find("</think>")) {
-        format!("{}{}", &raw_content[..s], &raw_content[e + 8..])
-    } else {
-        raw_content.to_owned()
-    };
+    let cleaned =
+        if let (Some(s), Some(e)) = (raw_content.find("<think>"), raw_content.find("</think>")) {
+            format!("{}{}", &raw_content[..s], &raw_content[e + 8..])
+        } else {
+            raw_content.to_owned()
+        };
     let json_start = cleaned.find('{')?;
     let json_end = cleaned.rfind('}')?;
     let parsed: Value = serde_json::from_str(&cleaned[json_start..=json_end]).ok()?;
-    let raw_cat = parsed.get("category").and_then(|v| v.as_str()).unwrap_or("自选").trim();
+    let raw_cat = parsed
+        .get("category")
+        .and_then(|v| v.as_str())
+        .unwrap_or("自选")
+        .trim();
     let category = if ["赤焰", "冷色", "白紫", "鎏金", "自选"].contains(&raw_cat) {
         raw_cat.to_owned()
     } else {
@@ -472,10 +510,27 @@ fn reverse_prompt_with_default_model(
         })
         .unwrap_or_default();
     Some(VisionReverseResult {
-        title: parsed.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(120).collect(),
+        title: parsed
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(120)
+            .collect(),
         category,
-        prompt: parsed.get("prompt").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned(),
-        prompt_zh: parsed.get("promptZh").and_then(|v| v.as_str()).unwrap_or("").trim().to_owned(),
+        prompt: parsed
+            .get("prompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned(),
+        prompt_zh: parsed
+            .get("promptZh")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_owned(),
         tags,
     })
 }
@@ -537,7 +592,9 @@ fn handle_x_sync_post(root: &Path, payload: XSyncPayload) -> Result<Value, Strin
     let vision = if extracted_prompt.is_none() {
         downloaded
             .first()
-            .and_then(|(_, _, bytes, ext)| reverse_prompt_with_default_model(root, bytes, ext, &payload.notes))
+            .and_then(|(_, _, bytes, ext)| {
+                reverse_prompt_with_default_model(root, bytes, ext, &payload.notes)
+            })
             .filter(|v| !v.prompt.is_empty())
     } else {
         None
@@ -590,7 +647,9 @@ fn handle_x_sync_post(root: &Path, payload: XSyncPayload) -> Result<Value, Strin
         if !payload.author.trim().is_empty() {
             notes_parts.push(format!("作者：{}", payload.author.trim()));
         }
-        if !payload.notes.trim().is_empty() && extracted_prompt.as_deref() != Some(payload.notes.trim()) {
+        if !payload.notes.trim().is_empty()
+            && extracted_prompt.as_deref() != Some(payload.notes.trim())
+        {
             notes_parts.push(format!("原帖内容：{}", payload.notes.trim()));
         }
 
@@ -669,17 +728,29 @@ fn handle_x_sync_conn(stream: std::net::TcpStream, root: &Path) {
     }
     if method == "GET" && path.trim_end_matches('/') == "/health" {
         let count = load(root).items.len();
-        write_x_sync_json(stream, 200, &json!({ "ok": true, "builtin": true, "count": count }));
+        write_x_sync_json(
+            stream,
+            200,
+            &json!({ "ok": true, "builtin": true, "count": count }),
+        );
         return;
     }
     if method == "POST" && path.trim_end_matches('/') == "/sync" {
         if content_length == 0 || content_length > 2 * 1024 * 1024 {
-            write_x_sync_json(stream, 400, &json!({ "ok": false, "error": "Invalid payload size" }));
+            write_x_sync_json(
+                stream,
+                400,
+                &json!({ "ok": false, "error": "Invalid payload size" }),
+            );
             return;
         }
         let mut buf = vec![0u8; content_length];
         if reader.read_exact(&mut buf).is_err() {
-            write_x_sync_json(stream, 400, &json!({ "ok": false, "error": "Failed to read body" }));
+            write_x_sync_json(
+                stream,
+                400,
+                &json!({ "ok": false, "error": "Failed to read body" }),
+            );
             return;
         }
         let parsed: Result<XSyncPayload, _> = serde_json::from_slice(&buf);
@@ -688,7 +759,11 @@ fn handle_x_sync_conn(stream: std::net::TcpStream, root: &Path) {
                 Ok(res) => write_x_sync_json(stream, 200, &res),
                 Err(err) => write_x_sync_json(stream, 400, &json!({ "ok": false, "error": err })),
             },
-            Err(err) => write_x_sync_json(stream, 400, &json!({ "ok": false, "error": format!("JSON 无效：{err}") })),
+            Err(err) => write_x_sync_json(
+                stream,
+                400,
+                &json!({ "ok": false, "error": format!("JSON 无效：{err}") }),
+            ),
         }
         return;
     }
@@ -711,7 +786,9 @@ pub fn reverse_prompt_for_entry(root: &Path, id: &str) -> Result<Value, String> 
         .unwrap_or("jpg");
     let vision = reverse_prompt_with_default_model(root, &bytes, ext, &entry.notes)
         .filter(|v| !v.prompt.is_empty())
-        .ok_or_else(|| "当前默认对话模型未返回有效的视觉反推提示词，请确认多模态模型已连接。".to_owned())?;
+        .ok_or_else(|| {
+            "当前默认对话模型未返回有效的视觉反推提示词，请确认多模态模型已连接。".to_owned()
+        })?;
 
     if !vision.title.is_empty() {
         entry.title = vision.title;
@@ -760,7 +837,8 @@ mod tests {
 
     #[test]
     fn upgrade_x_image_candidates_prefers_orig_then_large() {
-        let cands = upgrade_x_image_candidates("https://pbs.twimg.com/media/Abc123?format=png&name=small");
+        let cands =
+            upgrade_x_image_candidates("https://pbs.twimg.com/media/Abc123?format=png&name=small");
         assert_eq!(cands.len(), 3);
         assert!(cands[0].contains("name=orig"));
         assert!(cands[1].contains("name=large"));
@@ -768,14 +846,16 @@ mod tests {
 
     #[test]
     fn extract_prompt_from_tweet_handles_prompt_and_plain_text() {
-        let p = extract_prompt_from_tweet("Prompt: neon cyberpunk alley, rain reflections --ar 3:4");
+        let p =
+            extract_prompt_from_tweet("Prompt: neon cyberpunk alley, rain reflections --ar 3:4");
         assert!(p.as_deref().unwrap_or("").contains("neon cyberpunk alley"));
         assert!(extract_prompt_from_tweet("今天画的一张图").is_none());
     }
 
     #[test]
     fn resolve_vision_endpoint_falls_back_to_loopback_provider() {
-        let dir = std::env::temp_dir().join(format!("yuncai-vision-fallback-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("yuncai-vision-fallback-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(

@@ -71,4 +71,3 @@ pub fn dialogue_memory_forget(root: &Path, memory_id: &str) -> Result<Value, Str
     design_db::forget_kernel_memory(root, memory_id)?;
     Ok(json!({ "forgotten": memory_id }))
 }
-

@@ -68,10 +68,11 @@ impl EditModule {
             return;
         }
         if let Some(color_image) = yz_kernel::load_color_image(path) {
-            self.texture = Some(
-                ui.ctx()
-                    .load_texture("edit-source-image", color_image, egui::TextureOptions::LINEAR),
-            );
+            self.texture = Some(ui.ctx().load_texture(
+                "edit-source-image",
+                color_image,
+                egui::TextureOptions::LINEAR,
+            ));
             self.loaded_path = Some(path.clone());
             self.source_dims = yz_kernel::image_dimensions(path);
         } else {
@@ -100,13 +101,11 @@ impl FeatureModule for EditModule {
             && let Some(path) = &self.result_path
             && let Some(color_image) = yz_kernel::load_color_image(path)
         {
-            self.result_texture = Some(
-                ui.ctx().load_texture(
-                    "edit-result",
-                    color_image,
-                    egui::TextureOptions::LINEAR,
-                ),
-            );
+            self.result_texture = Some(ui.ctx().load_texture(
+                "edit-result",
+                color_image,
+                egui::TextureOptions::LINEAR,
+            ));
         }
 
         // 底部信息条固定占位，画布拿剩下的高度 —— 之前画布把「剩余高度 - 52」写死，
@@ -135,12 +134,15 @@ impl FeatureModule for EditModule {
                         .color(palette::MUTED),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if yz_kernel::quiet_button_with(ui, "查看原图", None, 92.0, 30.0, true).clicked() {
+                    if yz_kernel::quiet_button_with(ui, "查看原图", None, 92.0, 30.0, true)
+                        .clicked()
+                    {
                         self.view_mode = ViewMode::Source;
                     }
                     ui.add_space(6.0);
                     // 与生成页对齐：结果也要能另存（之前只有生成页有，两边不对称）。
-                    if yz_kernel::quiet_button_with(ui, "另存为…", None, 88.0, 30.0, true).clicked() {
+                    if yz_kernel::quiet_button_with(ui, "另存为…", None, 88.0, 30.0, true).clicked()
+                    {
                         self.save_result();
                     }
                 });
@@ -166,10 +168,16 @@ impl FeatureModule for EditModule {
                 .map(|(w, h)| format!("{w} × {h}"))
                 .unwrap_or_else(|| "尺寸未知".to_owned());
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(name).size(13.0).strong().color(palette::TEXT));
+                ui.label(
+                    egui::RichText::new(name)
+                        .size(13.0)
+                        .strong()
+                        .color(palette::TEXT),
+                );
                 ui.label(egui::RichText::new(dims).size(12.0).color(palette::MUTED));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if yz_kernel::quiet_button_with(ui, "更换图片", None, 92.0, 30.0, true).clicked()
+                    if yz_kernel::quiet_button_with(ui, "更换图片", None, 92.0, 30.0, true)
+                        .clicked()
                         && let Some(picked) = pick_image_file()
                     {
                         self.set_source(picked);
@@ -209,10 +217,7 @@ impl FeatureModule for EditModule {
 
     /// Ctrl+Enter：和点「生成修改版」同一条路。
     fn keyboard_submit(&mut self) -> Option<ModuleCommand> {
-        if self.busy
-            || self.source_image.is_none()
-            || self.prompt.trim().is_empty()
-        {
+        if self.busy || self.source_image.is_none() || self.prompt.trim().is_empty() {
             return None;
         }
         let (width, height) = self.aspect_ratio.dimensions();
@@ -274,7 +279,11 @@ impl FeatureModule for EditModule {
 
         ui.add_space(22.0);
         let enabled = self.source_image.is_some() && !self.prompt.trim().is_empty() && !self.busy;
-        let label = if self.busy { "正在修改…" } else { "生成修改版" };
+        let label = if self.busy {
+            "正在修改…"
+        } else {
+            "生成修改版"
+        };
         let response = yz_kernel::accent_button(ui, label, !self.busy, enabled, 46.0);
         if response.clicked() && enabled {
             let (width, height) = self.aspect_ratio.dimensions();
@@ -378,7 +387,10 @@ mod tests {
         };
         assert_eq!(request.operation, ImageOperation::Edit);
         assert_eq!(request.prompt, "改成雪山");
-        assert_eq!(request.source_image.as_deref(), Some(std::path::Path::new("C:\\a\\b.png")));
+        assert_eq!(
+            request.source_image.as_deref(),
+            Some(std::path::Path::new("C:\\a\\b.png"))
+        );
         assert_eq!((request.width, request.height), (1024, 1024));
         assert_eq!(request.count, 1);
     }

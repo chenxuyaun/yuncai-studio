@@ -120,7 +120,11 @@ pub fn node_body(spec: &Value, node_id: &str, node_kind: &str) -> String {
 }
 
 /// 建一条流水线：校验 spec、登记节点、返回需要立刻启动的根节点。
-pub fn create(spec: &Value, workspace_root: &Path, runs_root: &Path) -> Result<(String, Vec<(String, String)>), String> {
+pub fn create(
+    spec: &Value,
+    workspace_root: &Path,
+    runs_root: &Path,
+) -> Result<(String, Vec<(String, String)>), String> {
     let (pipeline, errors) = Pipeline::parse(spec);
     if !errors.is_empty() {
         return Err(errors.join("；"));
@@ -229,11 +233,14 @@ fn repair_body(spec: &Value, node_id: &str, attempt: u32, context: &str) -> Stri
         .get("goal")
         .and_then(|v| v.as_str())
         .unwrap_or("完成流水线任务");
-    let node = spec.get("nodes").and_then(|v| v.as_array()).and_then(|nodes| {
-        nodes
-            .iter()
-            .find(|item| item.get("id").and_then(|v| v.as_str()) == Some(node_id))
-    });
+    let node = spec
+        .get("nodes")
+        .and_then(|v| v.as_array())
+        .and_then(|nodes| {
+            nodes
+                .iter()
+                .find(|item| item.get("id").and_then(|v| v.as_str()) == Some(node_id))
+        });
     let node_goal = node
         .and_then(|item| item.get("goal"))
         .and_then(|v| v.as_str())
@@ -243,7 +250,9 @@ fn repair_body(spec: &Value, node_id: &str, attempt: u32, context: &str) -> Stri
         .and_then(|v| v.as_str())
         .map(str::to_owned)
         .unwrap_or_else(|| {
-            format!("- id: handoff\n  kind: artifact\n  path: pipeline/{node_id}.md\n  min_bytes: 1")
+            format!(
+                "- id: handoff\n  kind: artifact\n  path: pipeline/{node_id}.md\n  min_bytes: 1"
+            )
         });
     let evidence = if context.trim().is_empty() {
         "（没有留下证据，请自己跑一遍验收看问题在哪）".to_owned()
@@ -251,7 +260,9 @@ fn repair_body(spec: &Value, node_id: &str, attempt: u32, context: &str) -> Stri
         context.trim().to_owned()
     };
     let mut out = String::new();
-    out.push_str(&format!("# {goal}\n\n## 修复轮：{node_id} 第 {attempt} 次没通过\n\n{node_goal}\n\n"));
+    out.push_str(&format!(
+        "# {goal}\n\n## 修复轮：{node_id} 第 {attempt} 次没通过\n\n{node_goal}\n\n"
+    ));
     out.push_str("上一次失败证据：\n");
     out.push_str(&evidence);
     out.push_str("\n\n要求：定位原因并修好，不要只改验收；修完把结论补进交接文件。\n\n");
@@ -281,7 +292,11 @@ pub fn record(
     if let Some(orig) = state.repairs.get(node_id).cloned() {
         {
             let node = state.nodes.get_mut(node_id)?;
-            node.status = if passed { NodeStatus::Passed } else { NodeStatus::Failed };
+            node.status = if passed {
+                NodeStatus::Passed
+            } else {
+                NodeStatus::Failed
+            };
             node.outcome = Some(outcome.to_owned());
             node.verdict = Some(verdict.to_owned());
         }
@@ -336,7 +351,12 @@ pub fn record(
 /// 登记一个修复节点并把原节点标为「修复中」；返回要启动的 `(节点 id, 正文)`。
 ///
 /// 注意：调用方还持有注册表锁，这里**不能**再调 `persist`（会自锁死）。
-fn spawn_repair(state: &mut RunState, orig: &str, attempt: u32, context: &str) -> Vec<(String, String)> {
+fn spawn_repair(
+    state: &mut RunState,
+    orig: &str,
+    attempt: u32,
+    context: &str,
+) -> Vec<(String, String)> {
     let repair_id = format!("{orig}-r{attempt}");
     let body = repair_body(&state.spec, orig, attempt, context);
     if let Some(node) = state.nodes.get_mut(orig) {
@@ -385,7 +405,11 @@ pub fn pass_gate(pipeline_id: &str, node_id: &str) -> Vec<(String, String)> {
 /// 为什么不走 `record()`：那条路会按 `repair` 派模型修复轮 —— 对一条确定性命令来说毫无意义
 /// （重试由 `run_deterministic_node` 自己按 `deterministic_retries` 做，失败就失败）。
 /// 确定性节点也没有 run 目录：没有模型参与，就没有轮次可记；证据是命令日志 + 验收结果。
-pub fn record_deterministic(pipeline_id: &str, node_id: &str, passed: bool) -> Vec<(String, String)> {
+pub fn record_deterministic(
+    pipeline_id: &str,
+    node_id: &str,
+    passed: bool,
+) -> Vec<(String, String)> {
     let mut registry = registry().lock().unwrap();
     let Some(state) = registry.get_mut(pipeline_id) else {
         return Vec::new();
@@ -502,8 +526,14 @@ pub fn ensure_loaded(id: &str, runs_root: &Path) {
                 NodeState {
                     status,
                     dir,
-                    outcome: item.get("outcome").and_then(|v| v.as_str()).map(str::to_owned),
-                    verdict: item.get("verdict").and_then(|v| v.as_str()).map(str::to_owned),
+                    outcome: item
+                        .get("outcome")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned),
+                    verdict: item
+                        .get("verdict")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned),
                     started_at: None,
                 },
             );
@@ -875,7 +905,10 @@ mod tests {
         // nodes 按 id 字母序：impl / plan / review
         let state = status(&id).unwrap();
         assert_eq!(state["nodes"][1]["status"], "passed", "plan 已通过");
-        assert_eq!(state["nodes"][2]["status"], "pending", "review 还没解锁（impl 尚未通过）");
+        assert_eq!(
+            state["nodes"][2]["status"], "pending",
+            "review 还没解锁（impl 尚未通过）"
+        );
         assert_eq!(state["ready"][0], "review");
     }
 
@@ -887,11 +920,21 @@ mod tests {
         let root = temp("repair-ok");
         let (id, _) = create(&spec_with("repair-ok"), &root, &root).unwrap();
         bind_dir(&id, "plan", "C:/runs/plan");
-        let (_, next) = record(&id, "plan", "failed", "", "第 1 轮结论：fail\n- handoff 没过：缺 pipeline/plan.md").unwrap();
+        let (_, next) = record(
+            &id,
+            "plan",
+            "failed",
+            "",
+            "第 1 轮结论：fail\n- handoff 没过：缺 pipeline/plan.md",
+        )
+        .unwrap();
         assert_eq!(next.len(), 1, "失败应当派一轮修复");
         assert_eq!(next[0].0, "plan-r1");
         assert!(next[0].1.contains("修复轮"), "修复正文要说明这是修复轮");
-        assert!(next[0].1.contains("缺 pipeline/plan.md"), "修复正文要带上失败证据");
+        assert!(
+            next[0].1.contains("缺 pipeline/plan.md"),
+            "修复正文要带上失败证据"
+        );
         let state = status(&id).unwrap();
         assert_eq!(state["nodes"][1]["status"], "repairing", "原节点进修复中");
 
@@ -984,21 +1027,3 @@ mod tests {
         assert!(body.contains("本节点：impl"));
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

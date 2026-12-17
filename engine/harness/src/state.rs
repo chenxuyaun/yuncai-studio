@@ -125,9 +125,7 @@ pub fn parse_acceptance(text: &str) -> Result<Vec<Value>, String> {
         } else {
             json!(value)
         };
-        cur.as_mut()
-            .unwrap()
-            .insert(key.trim().to_owned(), parsed);
+        cur.as_mut().unwrap().insert(key.trim().to_owned(), parsed);
     }
     if let Some(done) = cur.take() {
         items.push(done);
@@ -255,18 +253,28 @@ impl Run {
             seq: 0,
         };
         run.save_state()?;
-        run.event("run/init", json!({"task_file": task_path.display().to_string(),
+        run.event(
+            "run/init",
+            json!({"task_file": task_path.display().to_string(),
                                      "workspace": workspace.display().to_string(),
-                                     "mode": mode, "max_rounds": max_rounds}));
-        run.event("run/code", run.state.get("code").cloned().unwrap_or(Value::Null));
+                                     "mode": mode, "max_rounds": max_rounds}),
+        );
+        run.event(
+            "run/code",
+            run.state.get("code").cloned().unwrap_or(Value::Null),
+        );
         Ok(run)
     }
 
     pub fn load(run_dir: &Path) -> Result<Self, String> {
         let path = run_dir.join("state.json");
         let text = fs::read_to_string(&path).map_err(|e| format!("读 state.json 失败: {e}"))?;
-        let state: Value = serde_json::from_str(&text).map_err(|e| format!("state.json 解析失败: {e}"))?;
-        let version = state.get("schema_version").and_then(|v| v.as_u64()).unwrap_or(0);
+        let state: Value =
+            serde_json::from_str(&text).map_err(|e| format!("state.json 解析失败: {e}"))?;
+        let version = state
+            .get("schema_version")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
         if version != SCHEMA_VERSION {
             return Err(format!(
                 "schema_version {version} is not {SCHEMA_VERSION}; refusing to load (no migration by design)"
@@ -403,7 +411,10 @@ mod tests {
     #[test]
     fn refuses_the_same_malformed_inputs_as_python() {
         assert!(parse_acceptance("# no block").is_err());
-        assert!(parse_acceptance("```yaml acceptance\n```\n").is_err(), "空块要拒");
+        assert!(
+            parse_acceptance("```yaml acceptance\n```\n").is_err(),
+            "空块要拒"
+        );
         assert!(
             parse_acceptance("```yaml acceptance\n- id: A1\n  kind: artifact\n```\n").is_err(),
             "artifact 缺 path 要拒"

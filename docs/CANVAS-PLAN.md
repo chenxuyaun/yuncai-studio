@@ -601,7 +601,7 @@ worker 上线后跑一次 `check-bridge.ps1`（应 exit 0），再在画布上�
 
 ### worker 在哪里（补上一轮的疑问）
 
-读 `D:\software\code\ideas\sourcess\pc-bridge_2.py` 确认：bridge 只是**队列服务**，
+读 `<external>\pc-bridge_2.py` 确认：bridge 只是**队列服务**，
 注释写明「Muse 侧 worker 通过 Tailscale 私有网络访问本服务的 8792 端口取任务、回传成品」。
 也就是说 worker 跑在**另一台机器**上，本地没有、也不该由本仓库启动。
 所以 504 不是配置遗漏，是那台机器/进程没上线。

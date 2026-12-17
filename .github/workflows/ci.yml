@@ -67,7 +67,19 @@ jobs:
           pnpm --dir apps/studio build
 
       - name: Run Rust library unit tests
-        run: cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib
+        run: cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib -- --test-threads=2
+
+      - name: Guard - yuncai-studio must not depend on egui
+        shell: pwsh
+        run: |
+          $hit = cargo tree -p yuncai-studio -e normal --prefix none | Select-String -Pattern '^(eframe|egui) v'
+          if ($hit) { Write-Error "yuncai-studio 的依赖树里出现了 egui：$hit"; exit 1 }
+
+      - name: Check harness without HTTP transport
+        run: cargo check -p harness-rs --lib --no-default-features
+
+      - name: Clippy lint gate
+        run: cargo clippy -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib --tests -- -D warnings
 
       - name: Check auxiliary binaries
         run: cargo check -p yuncai-model-gateway -p yuncai-desktop

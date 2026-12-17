@@ -631,7 +631,7 @@ file.export | 导出到 …\assets\短片.mp4
 ## 4. 复现方式
 
 ```powershell
-cd D:\software\code\ideas\yuncai
+cd <repo>
 cargo test -p yuncai-studio --lib
 cargo test -p yuncai-studio --lib -- --ignored   # 需要 YC_LAPIAN_TEST_VIDEO 指真实录屏
 cd apps\studio

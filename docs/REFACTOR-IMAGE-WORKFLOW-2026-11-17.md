@@ -18,15 +18,15 @@
 
 | 编号 | 现状与证据 | 用户感受/后果 | 重构决策 |
 | --- | --- | --- | --- |
-| U01 | `StudioPage` 以 `draftRef > canvasPick > base` 显示参考图，但 `useStudioTurns.submit` 只发送 `draftRef ?? snap.base`（`snap.base` 即 `studio.base`，并非另一份旧基准）。[展示](D:/software/code/ideas/yuncai/apps/studio/src/pages/StudioPage.tsx:102) / [提交](D:/software/code/ideas/yuncai/apps/studio/src/hooks/use-studio-turns.hook.ts:68) | 当来源是**画布选中**时，界面显示该图正被引用，提交却回落到固定基准，改图结果不可预期 | 展示和提交读取同一份 GenerationIntent；选择图片和设为参考拆为两个明确动作 |
-| U02 | 提示词、参数和临时参考图放在会卸载的页面 state，注释明确称切页重置草稿为预期。[use-studio-turns](D:/software/code/ideas/yuncai/apps/studio/src/hooks/use-studio-turns.hook.ts:45) | 去看设置、素材或提示词后回来，刚才输入的内容和参数可能消失 | 项目级草稿自动保存；切页、开抽屉和重启均可恢复 |
-| U03 | 创作台、独立画布、浮动助理都可发起创作；画布生成另有 90 秒轮询，图片节点重绘也只发 prompt。[画布生成](D:/software/code/ideas/yuncai/apps/studio/src/hooks/use-canvas-generation.hook.ts:84) / [全局助理](D:/software/code/ideas/yuncai/apps/studio/src/App.tsx:283) | 同名操作行为不同，用户要选择用哪个入口、理解不同等待和恢复语义 | 一个图片执行服务；工作区中的不同视图和助理调用同一个提交入口 |
-| U04 | 「素材库」下仍有历史、资产、图库、提示词、文档五个 module。[navigation](D:/software/code/ideas/yuncai/apps/studio/src/lib/navigation.ts:29) | 不知道某张图在哪、为何需要归档、提示词为何藏在素材里 | 我的作品按来源筛选；找灵感单独组织；文档进入帮助 |
-| U05 | 历史卡片只更新选择，详情仅 `xl:flex`，没有窄屏替代。[详情](D:/software/code/ideas/yuncai/apps/studio/src/components/history/history-detail.component.tsx:24) / [卡片](D:/software/code/ideas/yuncai/apps/studio/src/components/RecordCard.tsx:27) | 常见窄窗口里点图仅边框变化，单条导出/复用等操作不可达 | 统一预览：大屏侧栏，窄屏抽屉，核心操作不因窗口宽度消失 |
-| U06 | 资产、图库、画布通过 App 多个 pending state 转交素材，不同来源去不同页面。[App](D:/software/code/ideas/yuncai/apps/studio/src/App.tsx:70) | 同一张图因入口不同有不同操作路径；刷新后交接意图不可恢复 | 统一素材选择器和项目命令，不用切页来搬运数据 |
-| U07 | 输入区引图等按钮高 20px，出图按钮高 24px，费用文案 10px，还并列「交给 harness」。[出图按钮](D:/software/code/ideas/yuncai/apps/studio/src/components/studio/studio-composer.component.tsx:132) / [费用文案](D:/software/code/ideas/yuncai/apps/studio/src/components/studio/studio-composer.component.tsx:67) | 主操作弱、难点，普通创作被要求理解执行引擎 | 单一 44px 主按钮；基础参数精简；高级路由进入高级菜单 |
-| U08 | 助理独立维护 source，并在生成结果前选导出位置；画布整理只由独立画布页注册。[助理](D:/software/code/ideas/yuncai/apps/studio/src/components/assistant/assistant-panel.component.tsx:480) / [CanvasPage](D:/software/code/ideas/yuncai/apps/studio/src/pages/CanvasPage.tsx:36) | 重复选图，过早决定路径；明明看着画布仍被要求切页 | 助理使用当前项目引用；内部结果先自动保存，最终导出再选择目标；操作能力与页面挂载解耦 |
-| U09 | 画布名称承担轮次存储身份；视频、拉片、助理分别是单个全局活动文件。[studioTurns](D:/software/code/ideas/yuncai/apps/studio/src/lib/studioTurns.ts:94) / [video-draft](D:/software/code/ideas/yuncai/apps/studio/src/lib/video-draft.ts:91) | 「这次创作」缺少稳定身份；改名、换项目和后台任务归属难以解释 | 新增稳定 ProjectId/DocumentId，名称只用于显示；首批只迁图片主线 |
+| U01 | `StudioPage` 以 `draftRef > canvasPick > base` 显示参考图，但 `useStudioTurns.submit` 只发送 `draftRef ?? snap.base`（`snap.base` 即 `studio.base`，并非另一份旧基准）。[展示](../apps/studio/src/pages/StudioPage.tsx:102) / [提交](../apps/studio/src/hooks/use-studio-turns.hook.ts:68) | 当来源是**画布选中**时，界面显示该图正被引用，提交却回落到固定基准，改图结果不可预期 | 展示和提交读取同一份 GenerationIntent；选择图片和设为参考拆为两个明确动作 |
+| U02 | 提示词、参数和临时参考图放在会卸载的页面 state，注释明确称切页重置草稿为预期。[use-studio-turns](../apps/studio/src/hooks/use-studio-turns.hook.ts:45) | 去看设置、素材或提示词后回来，刚才输入的内容和参数可能消失 | 项目级草稿自动保存；切页、开抽屉和重启均可恢复 |
+| U03 | 创作台、独立画布、浮动助理都可发起创作；画布生成另有 90 秒轮询，图片节点重绘也只发 prompt。[画布生成](../apps/studio/src/hooks/use-canvas-generation.hook.ts:84) / [全局助理](../apps/studio/src/App.tsx:283) | 同名操作行为不同，用户要选择用哪个入口、理解不同等待和恢复语义 | 一个图片执行服务；工作区中的不同视图和助理调用同一个提交入口 |
+| U04 | 「素材库」下仍有历史、资产、图库、提示词、文档五个 module。[navigation](../apps/studio/src/lib/navigation.ts:29) | 不知道某张图在哪、为何需要归档、提示词为何藏在素材里 | 我的作品按来源筛选；找灵感单独组织；文档进入帮助 |
+| U05 | 历史卡片只更新选择，详情仅 `xl:flex`，没有窄屏替代。[详情](../apps/studio/src/components/history/history-detail.component.tsx:24) / [卡片](../apps/studio/src/components/RecordCard.tsx:27) | 常见窄窗口里点图仅边框变化，单条导出/复用等操作不可达 | 统一预览：大屏侧栏，窄屏抽屉，核心操作不因窗口宽度消失 |
+| U06 | 资产、图库、画布通过 App 多个 pending state 转交素材，不同来源去不同页面。[App](../apps/studio/src/App.tsx:70) | 同一张图因入口不同有不同操作路径；刷新后交接意图不可恢复 | 统一素材选择器和项目命令，不用切页来搬运数据 |
+| U07 | 输入区引图等按钮高 20px，出图按钮高 24px，费用文案 10px，还并列「交给 harness」。[出图按钮](../apps/studio/src/components/studio/studio-composer.component.tsx:132) / [费用文案](../apps/studio/src/components/studio/studio-composer.component.tsx:67) | 主操作弱、难点，普通创作被要求理解执行引擎 | 单一 44px 主按钮；基础参数精简；高级路由进入高级菜单 |
+| U08 | 助理独立维护 source，并在生成结果前选导出位置；画布整理只由独立画布页注册。[助理](../apps/studio/src/components/assistant/assistant-panel.component.tsx:480) / [CanvasPage](../apps/studio/src/pages/CanvasPage.tsx:36) | 重复选图，过早决定路径；明明看着画布仍被要求切页 | 助理使用当前项目引用；内部结果先自动保存，最终导出再选择目标；操作能力与页面挂载解耦 |
+| U09 | 画布名称承担轮次存储身份；视频、拉片、助理分别是单个全局活动文件。[studioTurns](../apps/studio/src/lib/studioTurns.ts:94) / [video-draft](../apps/studio/src/lib/video-draft.ts:91) | 「这次创作」缺少稳定身份；改名、换项目和后台任务归属难以解释 | 新增稳定 ProjectId/DocumentId，名称只用于显示；首批只迁图片主线 |
 | U10 | 主界面常用 10–12px 字体；服务、桥、worker、账本和诊断信息进入工作面 | 视觉层级接近，阅读与找按钮费力；关注点偏向系统运行方式 | 默认舒适密度；主界面只呈现可用性、费用、结果和下一步，诊断按需展开 |
 
 这些问题使换色、加动画、仅拆长文件的收益有限。此次工作单元按完整的用户操作路径组织。

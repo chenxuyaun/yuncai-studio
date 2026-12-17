@@ -22,25 +22,37 @@
 //! 响应里带 `total`（过滤后、分页前）。不带参数时行为和以前完全一样。
 //! | GET | `/api/diff?dir=&round=` | 某一轮的 `workspace.diff` 原文 |
 //!
+//! 传输层（监听、解析、CORS、SSE）在子模块 `server/http.rs`，受 `http` feature 控制；
+//! 本文件只放引擎逻辑，进程内 `core::Engine` 与 HTTP 路由共用。
+//!
 //! 只用 std 的 TcpListener：没有 tokio、没有 axum，因为这是个本地单线程小服务，
 //! 引框架只会让"单文件可执行"这件事变复杂。
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use crate::checks;
 use crate::pipeline_run;
-use crate::server_events::{read_new_lines_bounded, tail_lines_start, SSE_TAIL_LINES};
+use crate::server_events::read_new_lines_bounded;
 use crate::server_ledger::rebuild_ledger_index;
 /// core.rs 等旧调用方仍走 `server::scorecard_history` 路径：保持再导出兼容。
 pub(crate) use crate::server_ledger::scorecard_history;
 use crate::state::Run;
+
+/// HTTP 传输层（`harness-rs serve`）。进程内引擎（云章 Tauri）不需要，关掉 `http` feature 即可不编译。
+#[cfg(feature = "http")]
+mod http;
+#[cfg(feature = "http")]
+pub use self::http::serve;
+#[cfg(all(test, feature = "http"))]
+use self::http::{
+    sse_data_frame, MAX_HEADER_BYTES, MAX_HEADER_LINES, MAX_REQUEST_LINE_BYTES, SSE_PING,
+};
 
 /// 队列句柄：Tauri 进程内引擎与 HTTP serve 都用同一个类型（同一套语义）。
 pub type QueueHandle = Arc<Mutex<QueueState>>;
@@ -74,7 +86,11 @@ pub fn pump_now(exe: &Path, queue: &QueueHandle) {
 
 /// 泵线程取配置（克隆，避免长期持锁）。
 fn engine_cfg() -> Option<ServerConfig> {
-    engine_state().lock().unwrap().as_ref().map(|(cfg, _)| cfg.clone())
+    engine_state()
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|(cfg, _)| cfg.clone())
 }
 
 /// 发引擎事件（宿主注入的回调；CLI 模式没装回调 = no-op）。
@@ -264,7 +280,11 @@ fn file_fp_and_settled(path: &Path) -> Option<(u64, bool)> {
         .map(|d| d >= Duration::from_secs(2))
         .unwrap_or(false);
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in mtime.to_le_bytes().into_iter().chain(meta.len().to_le_bytes()) {
+    for b in mtime
+        .to_le_bytes()
+        .into_iter()
+        .chain(meta.len().to_le_bytes())
+    {
         hash ^= b as u64;
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -319,10 +339,22 @@ fn score_run_cache() -> &'static Mutex<HashMap<PathBuf, CachedScoreRun>> {
 
 fn build_run_entry(dir: &Path) -> Option<RunEntry> {
     let run = Run::load(dir).ok()?;
-    let run_id = run.state.get("run_id").and_then(|v| v.as_str()).unwrap_or("?");
+    let run_id = run
+        .state
+        .get("run_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or("?");
     let goal = run.state.get("goal").and_then(|v| v.as_str()).unwrap_or("");
-    let workspace = run.state.get("workspace").and_then(|v| v.as_str()).unwrap_or("");
-    let outcome = run.state.get("outcome").and_then(|v| v.as_str()).unwrap_or("");
+    let workspace = run
+        .state
+        .get("workspace")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let outcome = run
+        .state
+        .get("outcome")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     let labels: Vec<String> = run
         .state
         .get("labels")
@@ -376,20 +408,30 @@ fn list_run_entries(root: &Path, queue: &QueueState) -> Vec<RunEntry> {
             continue;
         };
         let cached = if settled {
-            list_run_cache()
-                .lock()
-                .ok()
-                .and_then(|guard| guard.get(&dir).filter(|c| c.state_fp == state_fp).map(|c| c.entry.clone()))
+            list_run_cache().lock().ok().and_then(|guard| {
+                guard
+                    .get(&dir)
+                    .filter(|c| c.state_fp == state_fp)
+                    .map(|c| c.entry.clone())
+            })
         } else {
             None
         };
         let mut entry = match cached {
             Some(hit) => hit,
             None => {
-                let Some(fresh) = build_run_entry(&dir) else { continue };
+                let Some(fresh) = build_run_entry(&dir) else {
+                    continue;
+                };
                 if settled {
                     if let Ok(mut guard) = list_run_cache().lock() {
-                        guard.insert(dir.clone(), CachedRunListEntry { state_fp, entry: fresh.clone() });
+                        guard.insert(
+                            dir.clone(),
+                            CachedRunListEntry {
+                                state_fp,
+                                entry: fresh.clone(),
+                            },
+                        );
                     }
                 }
                 fresh
@@ -569,7 +611,8 @@ impl CategoryStats {
     }
 
     fn to_json(&self) -> Value {
-        let finished = self.complete + self.failed + self.blocked + self.budget_limited + self.cancelled;
+        let finished =
+            self.complete + self.failed + self.blocked + self.budget_limited + self.cancelled;
         json!({
             "category": self.category,
             "total": self.total,
@@ -620,8 +663,14 @@ fn extract_usage(line: &str) -> Option<(u64, u64, u64)> {
         }
         let Some(end) = end else { break };
         if let Ok(value) = serde_json::from_str::<Value>(&rest[brace..brace + end]) {
-            let input = value.get("inputTokens").and_then(|v| v.as_u64()).unwrap_or(0);
-            let output = value.get("outputTokens").and_then(|v| v.as_u64()).unwrap_or(0);
+            let input = value
+                .get("inputTokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let output = value
+                .get("outputTokens")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
             let total = value
                 .get("totalTokens")
                 .and_then(|v| v.as_u64())
@@ -768,7 +817,15 @@ pub(crate) fn evaluation_report_csv(root: &Path, label: Option<&str>) -> String 
                 .and_then(|v| v.as_str())
                 .unwrap_or("?")
                 .to_owned();
-            rows.push((run_id, task, outcome.to_owned(), rounds.len(), seconds, run_tokens(&dir).2, model));
+            rows.push((
+                run_id,
+                task,
+                outcome.to_owned(),
+                rounds.len(),
+                seconds,
+                run_tokens(&dir).2,
+                model,
+            ));
         }
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
@@ -787,7 +844,11 @@ pub(crate) fn evaluation_report_csv(root: &Path, label: Option<&str>) -> String 
     out
 }
 /// 机器可读版报告：scorecard + 每单摘要 + 失败证据 + 快照（给外部看板/脚本用）。
-pub(crate) fn evaluation_report_json(root: &Path, label: Option<&str>, benchmarks_dir: Option<&Path>) -> Value {
+pub(crate) fn evaluation_report_json(
+    root: &Path,
+    label: Option<&str>,
+    benchmarks_dir: Option<&Path>,
+) -> Value {
     let card = scorecard(root, label);
     let mut runs: Vec<Value> = Vec::new();
     let mut failures: Vec<Value> = Vec::new();
@@ -953,7 +1014,12 @@ fn difficulty_section(root: &Path, dir: Option<&Path>) -> String {
 /// 生成一份 Markdown 评估报告：总览、按类别、任务明细、历史快照。
 ///
 /// 只读；数字全部来自 scorecard/state/executor，跟 UI 用同一套口径。
-pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir: Option<&Path>, slow: usize) -> String {
+pub(crate) fn evaluation_report(
+    root: &Path,
+    label: Option<&str>,
+    benchmarks_dir: Option<&Path>,
+    slow: usize,
+) -> String {
     let card = scorecard(root, label);
     type RunRow = (String, String, String, usize, f64, (u64, u64, u64));
     let mut rows: Vec<RunRow> = Vec::new();
@@ -1002,16 +1068,20 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
                 .iter()
                 .map(|r| r.get("seconds").and_then(|v| v.as_f64()).unwrap_or(0.0))
                 .sum();
-            rows.push((run_id, task, outcome, rounds.len(), seconds, run_tokens(&dir)));
+            rows.push((
+                run_id,
+                task,
+                outcome,
+                rounds.len(),
+                seconds,
+                run_tokens(&dir),
+            ));
         }
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut md = String::new();
-    md.push_str(&format!(
-        "# 评估报告 · {}\n\n",
-        label.unwrap_or("全部任务")
-    ));
+    md.push_str(&format!("# 评估报告 · {}\n\n", label.unwrap_or("全部任务")));
     let mut failures: Vec<(String, String, Vec<String>)> = Vec::new();
     for (run_id, _task, outcome, _rounds, _seconds, _tokens) in &rows {
         if outcome == "complete" || outcome.is_empty() || outcome == "(未结束)" {
@@ -1037,7 +1107,11 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
                         .and_then(|v| v.as_i64())
                         .map(|n| format!(" exit={n}"))
                         .unwrap_or_default();
-                    let output = item.get("output").and_then(|v| v.as_str()).unwrap_or("").trim();
+                    let output = item
+                        .get("output")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim();
                     let tail: String = output
                         .chars()
                         .rev()
@@ -1190,7 +1264,11 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
                 .unwrap_or(0)
                 .max(1);
             let human_avg = *minutes as f64 * 60.0 / count as f64;
-            let ratio = if human_avg > 0.0 { machine_median / human_avg } else { 0.0 };
+            let ratio = if human_avg > 0.0 {
+                machine_median / human_avg
+            } else {
+                0.0
+            };
             md.push_str(&format!(
                 "| {category} | {minutes} | {human_avg:.1}s | {machine_median:.1}s | {ratio:.2}× |\n"
             ));
@@ -1277,7 +1355,9 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
 
     let infra = infra_errors(root, label);
     if !infra.is_empty() {
-        md.push_str("\n## 基础设施错误（模型侧，供参考）\n\n| run | 错误码 | 结论 |\n| --- | --- | --- |\n");
+        md.push_str(
+            "\n## 基础设施错误（模型侧，供参考）\n\n| run | 错误码 | 结论 |\n| --- | --- | --- |\n",
+        );
         for item in &infra {
             md.push_str(&format!(
                 "| {} | {} | {} |\n",
@@ -1328,8 +1408,7 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
                         .map(|item| {
                             format!(
                                 "{} (第 {number} 轮)",
-                                item
-                                    .get("id")
+                                item.get("id")
                                     .or_else(|| item.get("acceptance_id"))
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("?")
@@ -1380,7 +1459,9 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
         use std::collections::BTreeMap;
         let mut by_suite: BTreeMap<(String, String), usize> = BTreeMap::new();
         for (run_id, _, details) in failures.iter() {
-            let Ok(run) = Run::load(&root.join(run_id)) else { continue };
+            let Ok(run) = Run::load(&root.join(run_id)) else {
+                continue;
+            };
             let suites: Vec<String> = run
                 .state
                 .get("labels")
@@ -1429,7 +1510,7 @@ pub(crate) fn evaluation_report(root: &Path, label: Option<&str>, benchmarks_dir
     let history = scorecard_history(root, label, 5);
     if let Some(items) = history["items"].as_array() {
         if !items.is_empty() {
-    md.push_str("\n## 历史快照（最近 5 条）\n\n| 时间 | 完成率 | 平均耗时 | token |\n| --- | --- | --- | --- |\n");
+            md.push_str("\n## 历史快照（最近 5 条）\n\n| 时间 | 完成率 | 平均耗时 | token |\n| --- | --- | --- | --- |\n");
             for item in items {
                 let ts = item.get("ts").and_then(|v| v.as_u64()).unwrap_or(0);
                 md.push_str(&format!(
@@ -1530,7 +1611,14 @@ pub(crate) fn leaderboard(root: &Path) -> Value {
                 accumulate(&mut suites, label, outcome, rounds.len(), seconds, tokens);
             }
             for cat in &cat_labels {
-                accumulate(&mut categories, cat.clone(), outcome, rounds.len(), seconds, tokens);
+                accumulate(
+                    &mut categories,
+                    cat.clone(),
+                    outcome,
+                    rounds.len(),
+                    seconds,
+                    tokens,
+                );
             }
             let model = run
                 .state
@@ -1713,13 +1801,13 @@ fn model_stats_for_label(root: &Path, label: &str) -> Vec<Value> {
         })
         .collect()
 }
-/// 指标聚合（评估层 v0.1）：从所有 run 的 `state.json` 汇总。
-///
-/// 口径写死在这里，免得 UI 各算各的：
-/// - `finished` = complete + failed + blocked + budget-limited + cancelled
-/// - `passRate` = complete / finished（没有已结束的单时为 0）
-/// - `avgRounds` / `avgSeconds` 对所有 run 取平均；seconds = 各轮 `seconds` 之和
-/// - `firstPass` = complete 且第 1 轮 verdict=pass；`recovered` = complete 但第 1 轮不是 pass
+// 指标聚合（评估层 v0.1）：从所有 run 的 `state.json` 汇总。
+//
+// 口径写死在这里，免得 UI 各算各的：
+// - `finished` = complete + failed + blocked + budget-limited + cancelled
+// - `passRate` = complete / finished（没有已结束的单时为 0）
+// - `avgRounds` / `avgSeconds` 对所有 run 取平均；seconds = 各轮 `seconds` 之和
+// - `firstPass` = complete 且第 1 轮 verdict=pass；`recovered` = complete 但第 1 轮不是 pass
 /// 记忆文件路径：HARNESS_MEMORY_FILE 或 %LOCALAPPDATA%\harness\memory.md。
 pub(crate) fn memory_path() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("HARNESS_MEMORY_FILE") {
@@ -1727,7 +1815,11 @@ pub(crate) fn memory_path() -> Option<PathBuf> {
             return Some(PathBuf::from(path));
         }
     }
-    Some(PathBuf::from(std::env::var("LOCALAPPDATA").ok()?).join("harness").join("memory.md"))
+    Some(
+        PathBuf::from(std::env::var("LOCALAPPDATA").ok()?)
+            .join("harness")
+            .join("memory.md"),
+    )
 }
 
 pub(crate) fn memory_info(path: &Path) -> Value {
@@ -1798,10 +1890,7 @@ fn tool_calls(dir: &Path) -> Vec<Value> {
             }
             let data = &value["data"];
             let name = data.get("name").and_then(|v| v.as_str()).unwrap_or("?");
-            let args = data
-                .get("arguments")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let args = data.get("arguments").and_then(|v| v.as_str()).unwrap_or("");
             let parsed: Value = serde_json::from_str(args).unwrap_or(Value::Null);
             let detail = parsed
                 .get("command")
@@ -1824,7 +1913,12 @@ fn tool_calls(dir: &Path) -> Vec<Value> {
 }
 
 /// 工具审计：?dir= 单 run；?label= 聚合多条（最多 limit 条调用）。
-pub(crate) fn tools_audit(root: &Path, dir: Option<&Path>, label: Option<&str>, limit: usize) -> Value {
+pub(crate) fn tools_audit(
+    root: &Path,
+    dir: Option<&Path>,
+    label: Option<&str>,
+    limit: usize,
+) -> Value {
     use std::collections::BTreeMap;
     if let Some(dir) = dir {
         let calls = tool_calls(dir);
@@ -1837,13 +1931,16 @@ pub(crate) fn tools_audit(root: &Path, dir: Option<&Path>, label: Option<&str>, 
         let allowed: Vec<String> = Run::load(dir)
             .ok()
             .and_then(|run| {
-                run.state.get("allowed_tools").and_then(|v| v.as_array()).map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| item.as_str())
-                        .map(str::to_owned)
-                        .collect()
-                })
+                run.state
+                    .get("allowed_tools")
+                    .and_then(|v| v.as_array())
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter_map(|item| item.as_str())
+                            .map(str::to_owned)
+                            .collect()
+                    })
             })
             .unwrap_or_default();
         let violations: Vec<Value> = if allowed.is_empty() {
@@ -1887,7 +1984,11 @@ pub(crate) fn tools_audit(root: &Path, dir: Option<&Path>, label: Option<&str>, 
             if !hit {
                 continue;
             }
-            let run_id = run.state.get("run_id").and_then(|v| v.as_str()).unwrap_or("?");
+            let run_id = run
+                .state
+                .get("run_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("?");
             for mut call in tool_calls(&path) {
                 *by_tool
                     .entry(call["name"].as_str().unwrap_or("?").to_owned())
@@ -1916,13 +2017,29 @@ pub(crate) fn test_b64(bytes: &[u8]) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let a = bytes[i] as u32;
-        let b = if i + 1 < bytes.len() { bytes[i + 1] as u32 } else { 0 };
-        let c = if i + 2 < bytes.len() { bytes[i + 2] as u32 } else { 0 };
+        let b = if i + 1 < bytes.len() {
+            bytes[i + 1] as u32
+        } else {
+            0
+        };
+        let c = if i + 2 < bytes.len() {
+            bytes[i + 2] as u32
+        } else {
+            0
+        };
         let n = (a << 16) | (b << 8) | c;
         out.push(CH[((n >> 18) & 63) as usize] as char);
         out.push(CH[((n >> 12) & 63) as usize] as char);
-        out.push(if i + 1 < bytes.len() { CH[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if i + 2 < bytes.len() { CH[(n & 63) as usize] as char } else { '=' });
+        out.push(if i + 1 < bytes.len() {
+            CH[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if i + 2 < bytes.len() {
+            CH[(n & 63) as usize] as char
+        } else {
+            '='
+        });
         i += 3;
     }
     out
@@ -1946,9 +2063,13 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
     let mut acc = 0u32;
     let mut bits = 0u32;
     for ch in s.bytes() {
-        if ch == b'=' { break; }
+        if ch == b'=' {
+            break;
+        }
         let v = *table.get(ch as usize).unwrap_or(&255);
-        if v == 255 { return None; }
+        if v == 255 {
+            return None;
+        }
         acc = (acc << 6) | v as u32;
         bits += 6;
         if bits >= 8 {
@@ -2000,11 +2121,19 @@ pub(crate) fn acceptance_audit(root: &Path, filter: &AuditFilter<'_>) -> Value {
     let mut skipped_no_created_at = 0usize;
     for entry in entries.flatten() {
         let dir = entry.path();
-        if !dir.is_dir() || !dir.join("state.json").exists() { continue; }
-        let Ok(run) = Run::load(&dir) else { continue; };
+        if !dir.is_dir() || !dir.join("state.json").exists() {
+            continue;
+        }
+        let Ok(run) = Run::load(&dir) else {
+            continue;
+        };
         if let Some(label) = filter.label {
-            let hit = run.state.get("labels").and_then(|v| v.as_array())
-                .map(|a| a.iter().any(|x| x.as_str() == Some(label))).unwrap_or(false);
+            let hit = run
+                .state
+                .get("labels")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().any(|x| x.as_str() == Some(label)))
+                .unwrap_or(false);
             if !hit {
                 skipped_label += 1;
                 continue;
@@ -2041,18 +2170,32 @@ pub(crate) fn acceptance_audit(root: &Path, filter: &AuditFilter<'_>) -> Value {
             }
         }
         scanned += 1;
-        let outcome = run.state.get("outcome").and_then(|v| v.as_str()).unwrap_or("").to_owned();
-        let run_id = run.state.get("run_id").and_then(|v| v.as_str()).unwrap_or("?").to_owned();
+        let outcome = run
+            .state
+            .get("outcome")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_owned();
+        let run_id = run
+            .state
+            .get("run_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_owned();
         let mut problems = Vec::new();
         for item in run.acceptance() {
-            if item.get("kind").and_then(|v| v.as_str()) != Some("command") { continue; }
+            if item.get("kind").and_then(|v| v.as_str()) != Some("command") {
+                continue;
+            }
             let cmd = item.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
             let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("?");
             if let Some(m) = cmd.chars().find(|c| matches!(c, '|' | '&' | '>' | '<')) {
                 problems.push(format!("{id}: cmd 元字符 '{m}'（cmd /C 会先拆）"));
             }
             if cmd.contains("Get-FileHash") {
-                problems.push(format!("{id}: Get-FileHash（harness 的 powershell 可能没有）"));
+                problems.push(format!(
+                    "{id}: Get-FileHash（harness 的 powershell 可能没有）"
+                ));
             }
             if let Some(re_b64) = cmd.find("FromBase64String('") {
                 let rest = &cmd[re_b64 + "FromBase64String('".len()..];
@@ -2060,7 +2203,8 @@ pub(crate) fn acceptance_audit(root: &Path, filter: &AuditFilter<'_>) -> Value {
                     if let Some(bytes) = b64_decode(&rest[..end]) {
                         if let Ok(text) = String::from_utf8(bytes) {
                             if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                                let is_2d = v.as_array()
+                                let is_2d = v
+                                    .as_array()
                                     .map(|a| !a.is_empty() && a[0].is_array())
                                     .unwrap_or(false);
                                 if cmd.contains("$a[$r][$c]") && !is_2d {
@@ -2075,7 +2219,9 @@ pub(crate) fn acceptance_audit(root: &Path, filter: &AuditFilter<'_>) -> Value {
             }
         }
         if !problems.is_empty() {
-            if outcome == "complete" { suspect_complete += 1; }
+            if outcome == "complete" {
+                suspect_complete += 1;
+            }
             rows.push(json!({
                 "run": run_id,
                 "outcome": outcome,
@@ -2137,7 +2283,13 @@ pub(crate) fn insights(root: &Path, limit: usize) -> Value {
             .state
             .get("labels")
             .and_then(|v| v.as_array())
-            .map(|items| items.iter().filter_map(|v| v.as_str()).map(str::to_owned).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default();
         let suites: Vec<String> = labels
             .iter()
@@ -2155,7 +2307,12 @@ pub(crate) fn insights(root: &Path, limit: usize) -> Value {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_owned();
-        let run_id = run.state.get("run_id").and_then(|v| v.as_str()).unwrap_or("?").to_owned();
+        let run_id = run
+            .state
+            .get("run_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?")
+            .to_owned();
         for round in run.rounds() {
             let n = round.get("n").and_then(|v| v.as_u64()).unwrap_or(0);
             let Some(evidence) = round.get("evidence").and_then(|v| v.as_array()) else {
@@ -2177,8 +2334,16 @@ pub(crate) fn insights(root: &Path, limit: usize) -> Value {
                     .chars()
                     .take(160)
                     .collect::<String>();
-                let suite_iter: Vec<&str> = if suites.is_empty() { vec!["-"] } else { suites.iter().map(String::as_str).collect() };
-                let task_iter: Vec<&str> = if tasks.is_empty() { vec!["-"] } else { tasks.iter().map(String::as_str).collect() };
+                let suite_iter: Vec<&str> = if suites.is_empty() {
+                    vec!["-"]
+                } else {
+                    suites.iter().map(String::as_str).collect()
+                };
+                let task_iter: Vec<&str> = if tasks.is_empty() {
+                    vec!["-"]
+                } else {
+                    tasks.iter().map(String::as_str).collect()
+                };
                 for suite in &suite_iter {
                     for task in &task_iter {
                         let slot = map
@@ -2268,7 +2433,12 @@ fn infra_errors(root: &Path, label: Option<&str>) -> Vec<Value> {
             .to_owned();
         let outcome = Run::load(&dir)
             .ok()
-            .and_then(|run| run.state.get("outcome").and_then(|v| v.as_str()).map(str::to_owned))
+            .and_then(|run| {
+                run.state
+                    .get("outcome")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned)
+            })
             .unwrap_or_else(|| "(未结束)".to_owned());
         out.push(json!({ "run": run_id, "code": code, "outcome": outcome }));
     }
@@ -2385,7 +2555,8 @@ pub(crate) fn scorecard_filtered(root: &Path, label: Option<&str>, model: Option
             if !dir.is_dir() {
                 continue;
             }
-            let Some((state_fp, state_settled)) = file_fp_and_settled(&dir.join("state.json")) else {
+            let Some((state_fp, state_settled)) = file_fp_and_settled(&dir.join("state.json"))
+            else {
                 continue;
             };
             let (rounds_fp, rounds_settled) = rounds_tokens_fp_and_settled(&dir);
@@ -2403,7 +2574,9 @@ pub(crate) fn scorecard_filtered(root: &Path, label: Option<&str>, model: Option
             let item = match cached {
                 Some(hit) => hit,
                 None => {
-                    let Some(fresh) = build_score_run(&dir, state_fp, rounds_fp) else { continue };
+                    let Some(fresh) = build_score_run(&dir, state_fp, rounds_fp) else {
+                        continue;
+                    };
                     if settled {
                         if let Ok(mut guard) = score_run_cache().lock() {
                             guard.insert(dir.clone(), fresh.clone());
@@ -2497,7 +2670,11 @@ pub(crate) fn scorecard_filtered(root: &Path, label: Option<&str>, model: Option
     } else {
         0.0
     };
-    let avg_seconds = if total > 0 { seconds_sum / total as f64 } else { 0.0 };
+    let avg_seconds = if total > 0 {
+        seconds_sum / total as f64
+    } else {
+        0.0
+    };
     json!({
         "total": total,
         "complete": complete,
@@ -2556,7 +2733,10 @@ fn resolve_repo_dir(exe: &Path, name: &str) -> Option<PathBuf> {
     }
     let mut dir = exe.parent()?;
     for _ in 0..=4 {
-        for candidate in [dir.join(name), dir.join("engine").join("harness").join(name)] {
+        for candidate in [
+            dir.join(name),
+            dir.join("engine").join("harness").join(name),
+        ] {
             if candidate.is_dir() {
                 return Some(candidate);
             }
@@ -2575,7 +2755,8 @@ fn load_templates(dir: &Path) -> Result<(Vec<String>, Vec<Value>, Vec<String>), 
     if !dir.is_dir() {
         return Err(format!("templates directory not found: {}", dir.display()));
     }
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("read {} failed: {e}", dir.display()))?;
+    let entries =
+        std::fs::read_dir(dir).map_err(|e| format!("read {} failed: {e}", dir.display()))?;
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
@@ -2592,7 +2773,11 @@ fn load_templates(dir: &Path) -> Result<(Vec<String>, Vec<Value>, Vec<String>), 
     let mut templates: Vec<Value> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     for file in files {
-        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("?").to_owned();
+        let name = file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("?")
+            .to_owned();
         let parsed: Value = match std::fs::read_to_string(&file).map_err(|e| e.to_string()) {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(v) => v,
@@ -2891,8 +3076,8 @@ pub(crate) fn import_arc(
     suite_id: Option<&str>,
     force: bool,
 ) -> Result<Value, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| format!("read {}: {e}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let doc: Value =
         serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?;
     let train = doc
@@ -2946,10 +3131,7 @@ pub(crate) fn import_arc(
         if expected.is_empty() {
             return Err(format!("test pair {index} output is empty"));
         }
-        let mut body = format!(
-            "# ARC：从示例推断输出（{stem} 第 {} 题）\n\n",
-            index + 1
-        );
+        let mut body = format!("# ARC：从示例推断输出（{stem} 第 {} 题）\n\n", index + 1);
         if train.is_empty() {
             body.push_str("这个文件没有训练示例；请根据输入结构推断。\n\n");
         } else {
@@ -3006,8 +3188,7 @@ pub(crate) fn import_arc_dir(
     prefix: Option<&str>,
     force: bool,
 ) -> Result<Value, String> {
-    let entries =
-        std::fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     let mut files: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
@@ -3108,74 +3289,72 @@ pub(crate) fn run_benchmark(
     for repeat_index in 1..=repeat {
         for task in tasks {
             let task_id = task.get("id").and_then(|v| v.as_str()).unwrap_or("task");
-        let category = task
-            .get("category")
-            .and_then(|v| v.as_str())
-            .unwrap_or("其它");
-        let goal = task
-            .get("body")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| format!("task {task_id} has no body"))?;
-        let workspace = base_ws.join(task_id);
-        // 套件可以给任务预置文件（相对工作区路径 + 内容）：用来做「修失败测试」这类题，
-        // 而不是让 agent 自己先造一个坏文件再修。
-        if let Some(seeds) = task.get("setup").and_then(|v| v.as_array()) {
-            for seed in seeds {
-                let rel = seed
-                    .get("path")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| format!("task {task_id}: setup item missing path"))?;
-                let content = seed
-                    .get("content")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                if rel.contains("..") || Path::new(rel).is_absolute() {
-                    return Err(format!("task {task_id}: illegal setup path {rel}"));
+            let category = task
+                .get("category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("其它");
+            let goal = task
+                .get("body")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| format!("task {task_id} has no body"))?;
+            let workspace = base_ws.join(task_id);
+            // 套件可以给任务预置文件（相对工作区路径 + 内容）：用来做「修失败测试」这类题，
+            // 而不是让 agent 自己先造一个坏文件再修。
+            if let Some(seeds) = task.get("setup").and_then(|v| v.as_array()) {
+                for seed in seeds {
+                    let rel = seed
+                        .get("path")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| format!("task {task_id}: setup item missing path"))?;
+                    let content = seed.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                    if rel.contains("..") || Path::new(rel).is_absolute() {
+                        return Err(format!("task {task_id}: illegal setup path {rel}"));
+                    }
+                    let target = workspace.join(rel);
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| {
+                            format!("task {task_id}: create {}: {e}", parent.display())
+                        })?;
+                    }
+                    std::fs::write(&target, content)
+                        .map_err(|e| format!("task {task_id}: seed {rel}: {e}"))?;
                 }
-                let target = workspace.join(rel);
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| format!("task {task_id}: create {}: {e}", parent.display()))?;
-                }
-                std::fs::write(&target, content)
-                    .map_err(|e| format!("task {task_id}: seed {rel}: {e}"))?;
             }
-        }
-        // 阶段分组（C2）：stages[].acceptance 合并进 hidden acceptance，并带上 stage 标记。
-        let mut extra_acceptance: Vec<Value> = task
-            .get("hidden")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        if let Some(stages) = task.get("stages").and_then(|v| v.as_array()) {
-            for stage in stages {
-                let stage_id = stage.get("id").and_then(|v| v.as_str()).unwrap_or("stage");
-                if let Some(items) = stage.get("acceptance").and_then(|v| v.as_array()) {
-                    for item in items {
-                        let mut item = item.clone();
-                        item["stage"] = json!(stage_id);
-                        extra_acceptance.push(item);
+            // 阶段分组（C2）：stages[].acceptance 合并进 hidden acceptance，并带上 stage 标记。
+            let mut extra_acceptance: Vec<Value> = task
+                .get("hidden")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if let Some(stages) = task.get("stages").and_then(|v| v.as_array()) {
+                for stage in stages {
+                    let stage_id = stage.get("id").and_then(|v| v.as_str()).unwrap_or("stage");
+                    if let Some(items) = stage.get("acceptance").and_then(|v| v.as_array()) {
+                        for item in items {
+                            let mut item = item.clone();
+                            item["stage"] = json!(stage_id);
+                            extra_acceptance.push(item);
+                        }
                     }
                 }
             }
-        }
-        let start_body = json!({
-            "goal": goal,
-            "workspace": workspace.display().to_string(),
-            "max_rounds": max_rounds,
-            "labels": [
-                format!("bench:{suite_id}"),
-                format!("category:{category}"),
-                format!("task:{task_id}"),
-                format!("repeat:{repeat_index}"),
-            ],
-            "acceptance_extra": extra_acceptance,
-            "allowed_tools": task.get("allowed_tools").cloned().unwrap_or(Value::Null),
-            "provider": provider_override,
-            "model": model_override,
-        });
-        let started = start_run(&serde_json::to_vec(&start_body).unwrap(), cfg, queue)
-            .map_err(|e| format!("task {task_id}: {e}"))?;
+            let start_body = json!({
+                "goal": goal,
+                "workspace": workspace.display().to_string(),
+                "max_rounds": max_rounds,
+                "labels": [
+                    format!("bench:{suite_id}"),
+                    format!("category:{category}"),
+                    format!("task:{task_id}"),
+                    format!("repeat:{repeat_index}"),
+                ],
+                "acceptance_extra": extra_acceptance,
+                "allowed_tools": task.get("allowed_tools").cloned().unwrap_or(Value::Null),
+                "provider": provider_override,
+                "model": model_override,
+            });
+            let started = start_run(&serde_json::to_vec(&start_body).unwrap(), cfg, queue)
+                .map_err(|e| format!("task {task_id}: {e}"))?;
             queued.push(json!({
                 "task": task_id,
                 "category": category,
@@ -3187,7 +3366,6 @@ pub(crate) fn run_benchmark(
     }
     Ok(json!({"suite": suite_id, "count": queued.len(), "queued": queued}))
 }
-
 
 /// 从 `offset` 开始读**完整行**；末尾没有换行的半行不发、offset 不前进。
 ///
@@ -3226,86 +3404,9 @@ pub(crate) fn events_since(dir: &Path, offset: u64) -> Value {
         Ok((lines, next, truncated)) => {
             json!({"lines": lines, "offset": next, "truncated": truncated, "total_bytes": total_bytes})
         }
-        Err(_) => json!({"lines": [], "offset": offset, "truncated": false, "total_bytes": total_bytes}),
-    }
-}
-
-fn sse_data_frame(line: &str) -> String {
-    format!("data: {line}\n\n")
-}
-
-const SSE_PING: &str = ": ping\n\n";
-
-/// SSE：先补发 `events.jsonl` 已有的完整行，之后每 500ms 追新增行，每 10s 一个 ping。
-///
-/// 不能用 `respond()`：它带 `Content-Length` 并关连接，而事件流是无限长的。
-/// 退出条件只有三个：写失败（客户端断了）、30 分钟没有新事件、或者进程结束。
-fn stream_events(stream: &mut TcpStream, dir: &Path) {
-    if !dir.join("state.json").exists() {
-        respond(
-            stream,
-            404,
-            &json!({"error": format!("no state.json in {}", dir.display())}).to_string(),
-        );
-        return;
-    }
-    let head = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
-         Cache-Control: no-cache\r\nConnection: keep-alive\r\n\
-         {}X-Accel-Buffering: no\r\n\r\n",
-        cors_allow_origin_line()
-    );
-    if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
-        return;
-    }
-    let _ = stream.set_nodelay(true);
-
-    let path = dir.join("events.jsonl");
-    // F5：初次重放不再从 offset 0 补发全部历史，而是「末尾 SSE_TAIL_LINES 行 +
-    // 首帧如实标注省略数」。控制行用 `type`（不是 kind）：前端 parseEventLine 要求
-    // record.type 非空，且 hook 会把它当控制行、不抬高 eventsRaw。
-    let (tail_start, omitted) = tail_lines_start(&path, SSE_TAIL_LINES).unwrap_or((0, 0));
-    if omitted > 0 {
-        let control = json!({
-            "seq": 0, "time": "", "type": "harness/log-window",
-            "data": {"omitted": omitted}
-        });
-        if stream.write_all(sse_data_frame(&control.to_string()).as_bytes()).is_err()
-            || stream.flush().is_err()
-        {
-            return;
+        Err(_) => {
+            json!({"lines": [], "offset": offset, "truncated": false, "total_bytes": total_bytes})
         }
-    }
-    let mut offset: u64 = tail_start;
-    let mut last_event = Instant::now();
-    let mut last_ping = Instant::now();
-    loop {
-        // 文件还不存在（run 刚建、还没写第一条事件）是正常情况，下一轮再看。
-        // 用有界读取：单次最多 256KB / 500 行，长 run 不会把整个事件文件读进内存。
-        if let Ok((lines, next, _truncated)) = read_new_lines_bounded(&path, offset) {
-            offset = next;
-            if !lines.is_empty() {
-                for line in lines {
-                    if stream.write_all(sse_data_frame(&line).as_bytes()).is_err() {
-                        return;
-                    }
-                }
-                if stream.flush().is_err() {
-                    return;
-                }
-                last_event = Instant::now();
-            }
-        }
-        if last_ping.elapsed() >= Duration::from_secs(10) {
-            if stream.write_all(SSE_PING.as_bytes()).is_err() || stream.flush().is_err() {
-                return;
-            }
-            last_ping = Instant::now();
-        }
-        if last_event.elapsed() >= Duration::from_secs(30 * 60) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(500));
     }
 }
 
@@ -3316,9 +3417,10 @@ pub(crate) fn run_detail(dir: &Path) -> Result<Value, String> {
         .iter()
         .map(|r| {
             let n = r.get("n").and_then(|v| v.as_u64()).unwrap_or(0);
-            let audit: Option<Value> = std::fs::read_to_string(run.round_dir(n as u32).join("audit.json"))
-                .ok()
-                .and_then(|t| serde_json::from_str(&t).ok());
+            let audit: Option<Value> =
+                std::fs::read_to_string(run.round_dir(n as u32).join("audit.json"))
+                    .ok()
+                    .and_then(|t| serde_json::from_str(&t).ok());
             json!({
                 "n": n,
                 "verdict": r.get("verdict"),
@@ -3395,10 +3497,7 @@ pub(crate) fn run_trace(dir: &Path) -> Result<Value, String> {
         })
         .collect();
     let tokens = run_tokens(dir);
-    let duration_seconds: f64 = rounds
-        .iter()
-        .filter_map(|r| r["seconds"].as_f64())
-        .sum();
+    let duration_seconds: f64 = rounds.iter().filter_map(|r| r["seconds"].as_f64()).sum();
     let value = json!({
         "schema": "harness-trace-v1",
         "run_id": run.state.get("run_id"),
@@ -3570,603 +3669,16 @@ pub(crate) fn remove_queue_item(queue: &mut QueueState, i: usize) -> Result<Valu
     Ok(out)
 }
 
-thread_local! {
-    /// 当前连接请求的 Origin。`handle` 在读完头部后写入；`respond` / SSE 头读它拼 CORS 头。
-    /// 不放进 ServerConfig：Origin 是每请求的值，而 cfg 是整个 serve 共享的。
-    static REQ_ORIGIN: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-}
-
-fn set_req_origin(origin: Option<&str>) {
-    REQ_ORIGIN.with(|cell| *cell.borrow_mut() = origin.map(|v| v.trim().to_owned()));
-}
-
-/// 从原始请求头里取一个字段值（字段名大小写不敏感，**值保留原样**：
-/// CORS 要求 `Access-Control-Allow-Origin` 与请求 Origin 逐字节一致）。
-fn header_value(headers: &str, name: &str) -> Option<String> {
-    headers.lines().find_map(|line| {
-        let (key, value) = line.split_once(':')?;
-        if key.trim().eq_ignore_ascii_case(name) {
-            Some(value.trim().to_owned())
-        } else {
-            None
-        }
-    })
-}
-
-fn is_loopback_origin(origin: &str) -> bool {
-    let rest = origin
-        .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"))
-        .unwrap_or("");
-    let authority = rest.split('/').next().unwrap_or("");
-    let host = if let Some(inner) = authority.strip_prefix('[') {
-        inner.split(']').next().unwrap_or("")
-    } else {
-        authority.split(':').next().unwrap_or("")
-    };
-    matches!(host, "127.0.0.1" | "localhost" | "::1") || host.starts_with("127.")
-}
-
-/// 来源白名单：`YC_HARNESS_ALLOWED_ORIGINS`（逗号分隔）覆盖；默认只放行回环来源
-/// —— vite preview 的 `http://127.0.0.1:<port>` 必须能用，其它来源一律不允许。
-fn origin_allowed(origin: &str) -> bool {
-    let normalized = origin.trim().to_ascii_lowercase();
-    if let Ok(list) = std::env::var("YC_HARNESS_ALLOWED_ORIGINS") {
-        if list
-            .split(',')
-            .any(|v| !v.trim().is_empty() && v.trim().to_ascii_lowercase() == normalized)
-        {
-            return true;
-        }
-    }
-    is_loopback_origin(&normalized)
-}
-
-/// 本次响应的 CORS 头：命中白名单就回显该 Origin；否则回 `null`。
-/// **绝不再返回 `*`** —— 独立 serve 能读账本、能提交任务，`*` 等于把本机端口开放给任意网页。
-fn cors_allow_origin_line() -> String {
-    let echoed = REQ_ORIGIN
-        .with(|cell| cell.borrow().clone())
-        .filter(|origin| origin_allowed(origin));
-    format!(
-        "Access-Control-Allow-Origin: {}\r\n",
-        echoed.unwrap_or_else(|| "null".to_owned())
-    )
-}
-
-fn respond(stream: &mut TcpStream, code: u16, body: &str) {
-    let reason = match code {
-        200 => "OK",
-        400 => "Bad Request",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        _ => "Error",
-    };
-    let _ = write!(
-        stream,
-        "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json; charset=utf-8\r\n\
-         Content-Length: {}\r\nCache-Control: no-store\r\n\
-         {}\
-         Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n\
-         Access-Control-Allow-Headers: Content-Type, X-Harness-Token\r\n\
-         Connection: close\r\n\r\n{body}",
-        body.len(),
-        cors_allow_origin_line(),
-    );
-}
-
-/// serve 的读超时：请求头 10 秒、之后每次读 30 秒（对齐 Python 版）。
-/// 事件流（stream_events）自己设 30 秒读超时，但写不超时 —— 不能用 30 秒写死整条连接。
-fn set_rw_timeouts(stream: &TcpStream) {
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(30)));
-}
-
-/// serve 并发计数（模块级：down/up 必须操作同一个计数）。
-static SERVE_LIVE_CONNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// serve 的连接闸：原子计数限并发，拿不到槽位就明确回 503，
-/// 而不是让第 65 个 socket 挂着「连接成功但永不响应」（那比拒绝更糟）。
-fn serve_conns_down(max: usize) -> bool {
-    let mut current = SERVE_LIVE_CONNS.load(std::sync::atomic::Ordering::Relaxed);
-    loop {
-        if current >= max {
-            return false;
-        }
-        match SERVE_LIVE_CONNS.compare_exchange_weak(
-            current,
-            current + 1,
-            std::sync::atomic::Ordering::Acquire,
-            std::sync::atomic::Ordering::Relaxed,
-        ) {
-            Ok(_) => return true,
-            Err(next) => current = next,
-        }
-    }
-}
-
-fn serve_conns_up() {
-    SERVE_LIVE_CONNS.fetch_sub(1, std::sync::atomic::Ordering::Release);
-}
-
-/// 并发上限：默认 64，`YC_HARNESS_MAX_CONNS` 覆盖（测试用小值）。
-fn serve_max_conns() -> usize {
-    std::env::var("YC_HARNESS_MAX_CONNS")
-        .ok()
-        .and_then(|v| v.trim().parse().ok())
-        .filter(|v: &usize| (1..=512).contains(v))
-        .unwrap_or(64)
-}
-
-/// 可选访问令牌：设了 `YC_HARNESS_TOKEN` 就要求 `X-Harness-Token` 完全一致。
-/// 默认不设 —— 监听器只绑回环，本机的其他用户进程仍可能连上，这是它唯一暴露面。
-fn serve_token_ok(headers: &str) -> bool {
-    match std::env::var("YC_HARNESS_TOKEN") {
-        Ok(expected) if !expected.trim().is_empty() => headers
-            .lines()
-            .any(|l| l.to_ascii_lowercase().strip_prefix("x-harness-token:").is_some_and(|v| v.trim() == expected.trim())),
-        _ => true,
-    }
-}
-
-/// F7：请求行 / 头部字节与行数上限，以及从 accept 到读完请求头的绝对时限。
-/// 单次 `read_line` 超时会被滴灌反复重置，所以这里另记一个不重置的 deadline。
-const MAX_REQUEST_LINE_BYTES: usize = 8 * 1024;
-const MAX_HEADER_BYTES: usize = 64 * 1024;
-const MAX_HEADER_LINES: usize = 128;
-const HEADER_READ_DEADLINE: Duration = Duration::from_secs(10);
-
-fn respond_431(stream: &mut TcpStream) {
-    let _ = write!(
-        stream,
-        "HTTP/1.1 431 Request Header Fields Too Large\r\n\
-         {}Content-Length: 0\r\nConnection: close\r\n\r\n",
-        cors_allow_origin_line()
-    );
-}
-
-fn handle(mut stream: TcpStream, cfg: &ServerConfig, queue: &Arc<Mutex<QueueState>>) {
-    // 读请求头/体给 10 秒：发半截请求的 socket 不能永久占住工作线程
-    let _ = stream.set_read_timeout(Some(HEADER_READ_DEADLINE));
-    // 绝对截止：滴灌式慢速发送不能靠持续重置单次读超时占住 64 个连接槽位。
-    let header_deadline = Instant::now() + HEADER_READ_DEADLINE;
-    let mut reader = BufReader::new(match stream.try_clone() {
-        Ok(s) => s,
-        Err(_) => return,
-    });
-    let mut request_line = String::new();
-    // 读超时/读失败（半截请求、慢连接）：静默关掉连接，不发响应。
-    // 既有 half_sent_request_line_times_out... 断言这种情况不应收到任何字节。
-    if reader.read_line(&mut request_line).is_err() {
-        return;
-    }
-    // 只有「确实读到了内容却越界」才回 431，让客户端知道是被拒而不是断线。
-    if request_line.len() > MAX_REQUEST_LINE_BYTES || Instant::now() > header_deadline {
-        respond_431(&mut stream);
-        return;
-    }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    if parts.len() < 2 {
-        return;
-    }
-    let method = parts[0];
-    let target = parts[1];
-    let (path, query) = match target.split_once('?') {
-        Some((p, q)) => (p, q),
-        None => (target, ""),
-    };
-
-    // 读掉头，POST 时把 body 也读进来。三个上限 + 绝对截止一起收束缓冲区。
-    let mut content_length = 0usize;
-    let mut headers_text = String::new();
-    let mut header_lines = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).is_err() {
-            return;
-        }
-        if line.trim().is_empty() {
-            break;
-        }
-        headers_text.push_str(&line);
-        header_lines += 1;
-        if headers_text.len() > MAX_HEADER_BYTES
-            || header_lines > MAX_HEADER_LINES
-            || Instant::now() > header_deadline
-        {
-            respond_431(&mut stream);
-            return;
-        }
-        if let Some(v) = line.to_lowercase().strip_prefix("content-length:") {
-            content_length = v.trim().parse().unwrap_or(0);
-        }
-    }
-    // 每请求记录 Origin，供 respond / SSE 头拼 CORS 回显（进程内 Engine 不进这里）。
-    let origin = header_value(&headers_text, "origin");
-    set_req_origin(origin.as_deref());
-    // OPTIONS 预检先答：它不带自定义头（包括 X-Harness-Token）、也没 body，
-    // 必须排在 413/令牌闸之前 —— 否则设了 YC_HARNESS_TOKEN 会让浏览器所有
-    // POST/DELETE 卡死在预检 401（实测会打断预览页与脚本）。
-    // 但来源必须命中白名单：不能让任意网页预检通过后再带令牌打写接口。
-    if method == "OPTIONS" {
-        let allowed = origin.as_deref().is_some_and(origin_allowed);
-        if !allowed {
-            let _ = write!(
-                stream,
-                "HTTP/1.1 403 Forbidden\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n",
-                cors_allow_origin_line()
-            );
-            return;
-        }
-        let _ = write!(
-            stream,
-            "HTTP/1.1 204 No Content\r\n{}\
-             Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n\
-             Access-Control-Allow-Headers: Content-Type, X-Harness-Token\r\n\
-             Content-Length: 0\r\nConnection: close\r\n\r\n",
-            cors_allow_origin_line()
-        );
-        return;
-    }
-    // 写接口（POST/DELETE）跨站防护：带 Origin 的浏览器请求必须命中白名单；
-    // 无 Origin 的本机 CLI/curl 请求仍要过令牌闸（下面）。
-    let is_write = matches!(method, "POST" | "DELETE");
-    if is_write {
-        if let Some(value) = origin.as_deref() {
-            if !origin_allowed(value) {
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 403 Forbidden\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n",
-                    cors_allow_origin_line()
-                );
-                return;
-            }
-        }
-    }
-    // 请求体上限：默认 8MB，`YC_HARNESS_MAX_BODY` 覆盖。超限直接拒绝，
-    // 不把那么大一个 JSON 读进内存再解析。
-    let max_body = std::env::var("YC_HARNESS_MAX_BODY")
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|v| (1024..=64 * 1024 * 1024).contains(v))
-        .unwrap_or(8 * 1024 * 1024);
-    if content_length > max_body {
-        let _ = write!(
-            stream,
-            "HTTP/1.1 413 Payload Too Large\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n",
-            cors_allow_origin_line()
-        );
-        return;
-    }
-    if !serve_token_ok(&headers_text) {
-        let _ = write!(
-            stream,
-            "HTTP/1.1 401 Unauthorized\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n",
-            cors_allow_origin_line()
-        );
-        return;
-    }
-    let mut body = vec![0u8; content_length];
-    if content_length > 0 {
-        // 头部读完还不够：慢 body 同样不能绕过 accept 起的绝对截止。
-        let remaining = header_deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            respond_431(&mut stream);
-            return;
-        }
-        let _ = stream.set_read_timeout(Some(remaining));
-        let _ = reader.read_exact(&mut body);
-    }
-    // 进路由前换成 30 秒读写超时：响应写慢半拍的本地服务也该有上限；
-    // 事件流每 10 秒有 ping，30 秒写超时只会掐掉真死掉的连接。
-    set_rw_timeouts(&stream);
-
-    match (method, path) {
-        ("GET", "/api/health") => {
-            let body = json!({"ok": true, "service": "harness-rs", "version": env!("CARGO_PKG_VERSION")});
-            respond(&mut stream, 200, &body.to_string());
-        }
-        ("GET", "/api/runs") => {
-            let q = queue.lock().unwrap();
-            let body = runs_response(&cfg.runs_root, &q, &parse_run_query(query));
-            respond(&mut stream, 200, &body.to_string());
-        }
-        ("GET", "/api/templates") => {
-            let body = templates_response(cfg.templates_dir.as_deref());
-            respond(&mut stream, 200, &body.to_string());
-        }
-        ("GET", "/api/benchmarks") => {
-            let body = benchmarks_response(cfg.benchmarks_dir.as_deref(), &cfg.runs_root);
-            respond(&mut stream, 200, &body.to_string());
-        }
-        ("POST", "/api/benchmark") => match run_benchmark(&body, cfg, queue) {
-            Ok(v) => respond(&mut stream, 200, &v.to_string()),
-            Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-        },
-        ("POST", "/api/benchmarks/import-arc") => {
-            let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
-            let Some(path) = req.get("path").and_then(|v| v.as_str()) else {
-                respond(&mut stream, 400, &json!({"error": "missing path"}).to_string());
-                return;
-            };
-            let suite = req.get("suite").and_then(|v| v.as_str());
-            let force = req.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            match cfg.benchmarks_dir.as_deref() {
-                Some(dir) => match import_arc(Path::new(path), dir, suite, force) {
-                    Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                    Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-                },
-                None => respond(
-                    &mut stream,
-                    400,
-                    &json!({"error": "benchmarks directory not found"}).to_string(),
-                ),
-            }
-        }
-        ("POST", "/api/benchmarks/import-arc-dir") => {
-            let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
-            let Some(dir) = req.get("dir").and_then(|v| v.as_str()) else {
-                respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string());
-                return;
-            };
-            let prefix = req
-                .get("prefix")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty());
-            let force = req.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
-            match cfg.benchmarks_dir.as_deref() {
-                Some(bench) => match import_arc_dir(Path::new(dir), bench, prefix, force) {
-                    Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                    Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-                },
-                None => respond(
-                    &mut stream,
-                    400,
-                    &json!({"error": "benchmarks directory not found"}).to_string(),
-                ),
-            }
-        }
-        ("POST", "/api/scorecard/snapshot") => {
-            match snapshot_scorecard(&cfg.runs_root, &body) {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-            }
-        }
-        ("GET", "/api/scorecard/history") => {
-            let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-            let limit = query_param(query, "limit")
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(20)
-                .clamp(1, 200);
-            let body = scorecard_history(&cfg.runs_root, label.as_deref(), limit);
-            respond(&mut stream, 200, &body.to_string());
-        }
-        ("GET", "/api/leaderboard") => {
-            respond(&mut stream, 200, &leaderboard(&cfg.runs_root).to_string());
-        }
-        ("GET", "/api/report") => {
-            let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-            let format = query_param(query, "format").unwrap_or_default();
-            if format == "json" {
-                let body =
-                    evaluation_report_json(&cfg.runs_root, label.as_deref(), cfg.benchmarks_dir.as_deref());
-                respond(&mut stream, 200, &body.to_string());
-            } else if format == "csv" {
-                let body = evaluation_report_csv(&cfg.runs_root, label.as_deref());
-                respond(&mut stream, 200, &body);
-            } else {
-                let slow = query_param(query, "slow")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
-                    .unwrap_or(5)
-                    .clamp(1, 20);
-                let body = evaluation_report(
-                    &cfg.runs_root,
-                    label.as_deref(),
-                    cfg.benchmarks_dir.as_deref(),
-                    slow,
-                );
-                respond(&mut stream, 200, &body);
-            }
-        }
-        ("GET", "/api/scorecard") => {
-            let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-            let model = query_param(query, "model").filter(|v| !v.trim().is_empty());
-            let body = scorecard_filtered(&cfg.runs_root, label.as_deref(), model.as_deref());
-            respond(&mut stream, 200, &body.to_string());
-        }
-        ("GET", "/api/events") => match query_param(query, "dir") {
-            Some(dir) => stream_events(&mut stream, Path::new(&dir)),
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
-        },
-        ("GET", "/api/run") => match query_param(query, "dir") {
-            Some(dir) => match run_detail(Path::new(&dir)) {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 404, &json!({"error": e}).to_string()),
-            },
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
-        },
-        ("GET", "/api/memory") => match memory_path() {
-            Some(path) => respond(&mut stream, 200, &memory_info(&path).to_string()),
-            None => respond(&mut stream, 400, &json!({"error": "no memory path"}).to_string()),
-        },
-        ("POST", "/api/memory") => {
-            let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
-            let content = req.get("content").and_then(|v| v.as_str()).unwrap_or("");
-            match memory_path() {
-                Some(path) => match memory_write(&path, content) {
-                    Ok(info) => respond(&mut stream, 200, &info.to_string()),
-                    Err(e) => respond(&mut stream, 500, &json!({"error": e}).to_string()),
-                },
-                None => respond(&mut stream, 400, &json!({"error": "no memory path"}).to_string()),
-            }
-        }
-        ("DELETE", "/api/memory") => match memory_path() {
-            Some(path) => {
-                let _ = std::fs::remove_file(&path);
-                respond(&mut stream, 200, &json!({"exists": false, "path": path.display().to_string()}).to_string());
-            }
-            None => respond(&mut stream, 400, &json!({"error": "no memory path"}).to_string()),
-        },
-        ("GET", "/api/checkpoints") => match query_param(query, "dir") {
-            Some(dir) => respond(&mut stream, 200, &checkpoints(Path::new(&dir)).to_string()),
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
-        },
-        ("GET", "/api/tools") => {
-            let limit = query_param(query, "limit")
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(200)
-                .clamp(1, 1000);
-            if let Some(dir) = query_param(query, "dir") {
-                respond(&mut stream, 200, &tools_audit(&cfg.runs_root, Some(Path::new(&dir)), None, limit).to_string());
-            } else {
-                let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-                respond(&mut stream, 200, &tools_audit(&cfg.runs_root, None, label.as_deref(), limit).to_string());
-            }
-        }
-        ("POST", "/api/pipeline") => {
-            let spec: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
-            let out = pipeline_parse_response(&spec);
-            let bad = out
-                .get("errors")
-                .and_then(|v| v.as_array())
-                .map(|a| !a.is_empty())
-                .unwrap_or(false);
-            let code = if bad { 400 } else { 200 };
-            respond(&mut stream, code, &out.to_string());
-        }
-        ("GET", "/api/pipeline") => {
-            respond(&mut stream, 200, &pipeline_example().to_string());
-        }
-        ("GET", "/api/pipeline/for-run") => {
-            let dir = query_param(query, "dir").unwrap_or_default();
-            match pipeline_for_run(&dir, &cfg.runs_root) {
-                Ok(value) => respond(&mut stream, 200, &value.to_string()),
-                Err(error) => respond(&mut stream, 404, &json!({"error": error}).to_string()),
-            }
-        }
-        ("POST", "/api/pipeline/rerun") => match pipeline_rerun(&body, cfg, queue) {
-            Ok(value) => respond(&mut stream, 200, &value.to_string()),
-            Err(error) => respond(&mut stream, 400, &json!({"error": error}).to_string()),
-        },        ("GET", "/api/pipelines") => {
-            respond(&mut stream, 200, &pipelines_list(&cfg.runs_root).to_string());
-        }
-        ("POST", "/api/pipeline/run") => match pipeline_start(&body, cfg, queue) {
-            Ok(value) => respond(&mut stream, 200, &value.to_string()),
-            Err(error) => respond(&mut stream, 400, &json!({"error": error}).to_string()),
-        },
-        ("GET", "/api/pipeline/status") => {
-            let id = query_param(query, "id").unwrap_or_default();
-            match pipeline_status_with_reconcile(&id, cfg, queue) {
-                Ok(value) => respond(&mut stream, 200, &value.to_string()),
-                Err(error) => respond(&mut stream, 404, &json!({"error": error}).to_string()),
-            }
-        }
-        ("POST", "/api/merge") => {
-            let req: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
-            let (code, value) = merge_respond(&req);
-            respond(&mut stream, code, &value.to_string());
-        }
-        ("GET", "/api/acceptance-audit") => {
-            // 口径：label（同以前）+ since（只看此时间之后记录的 run）+ engine（只看同一份引擎产出的 run）
-            let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-            let since = query_param(query, "since").filter(|v| !v.trim().is_empty());
-            let engine = query_param(query, "engine").filter(|v| !v.trim().is_empty());
-            let filter = AuditFilter {
-                label: label.as_deref(),
-                since: since.as_deref(),
-                engine: engine.as_deref(),
-            };
-            respond(&mut stream, 200, &acceptance_audit(&cfg.runs_root, &filter).to_string());
-        }
-        ("GET", "/api/insights") => {
-            let limit = query_param(query, "limit")
-                .and_then(|v| v.trim().parse::<usize>().ok())
-                .unwrap_or(30)
-                .clamp(1, 200);
-            respond(&mut stream, 200, &insights(&cfg.runs_root, limit).to_string());
-        }
-        ("GET", "/api/trace") => match query_param(query, "dir") {
-            Some(dir) => match run_trace(Path::new(&dir)) {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 404, &json!({"error": e}).to_string()),
-            },
-            None => {
-                let label = query_param(query, "label").filter(|v| !v.trim().is_empty());
-                let body = traces(&cfg.runs_root, label.as_deref());
-                if query_param(query, "format").as_deref() == Some("jsonl") {
-                    let lines = body["traces"]
-                        .as_array()
-                        .map(|items| {
-                            items
-                                .iter()
-                                .map(|item| item.to_string())
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                        })
-                        .unwrap_or_default();
-                    respond(&mut stream, 200, &lines);
-                } else {
-                    respond(&mut stream, 200, &body.to_string());
-                }
-            }
-        },
-        ("GET", "/api/live") => match query_param(query, "dir") {
-            Some(dir) => match live(Path::new(&dir)) {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 404, &json!({"error": e}).to_string()),
-            },
-            None => respond(&mut stream, 400, &json!({"error": "missing dir"}).to_string()),
-        },
-        ("POST", "/api/start") => {
-            let started = start_run(&body, cfg, queue);
-            match started {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-            }
-        }
-        ("POST", "/api/cancel") => match cancel_run(&body, queue) {
-            Ok(v) => respond(&mut stream, 200, &v.to_string()),
-            Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-        },
-        ("POST", "/api/resume") => match resume_run(&body, cfg, queue) {
-            Ok(v) => respond(&mut stream, 200, &v.to_string()),
-            Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-        },
-        ("GET", "/api/diff") => match (query_param(query, "dir"), query_param(query, "round")) {
-            (Some(dir), Some(round)) => match read_workspace_diff(Path::new(&dir), &round) {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 404, &json!({"error": e}).to_string()),
-            },
-            _ => respond(
-                &mut stream,
-                400,
-                &json!({"error": "missing dir or round"}).to_string(),
-            ),
-        },
-        ("DELETE", "/api/queue") => {
-            // 下标从 0 起；缺参、非数字、越界、队列空都给 400，错误文案是给人看的。
-            let removed = match query_param(query, "i") {
-                None => Err("missing index i".to_owned()),
-                Some(raw) => match raw.trim().parse::<usize>() {
-                    Ok(i) => remove_queue_item(&mut queue.lock().unwrap(), i),
-                    Err(_) => Err(format!("bad index i: {raw:?}")),
-                },
-            };
-            match removed {
-                Ok(v) => respond(&mut stream, 200, &v.to_string()),
-                Err(e) => respond(&mut stream, 400, &json!({"error": e}).to_string()),
-            }
-        }
-        _ => respond(&mut stream, 404, &json!({"error": "not found"}).to_string()),
-    }
-}
-
 /// merge gate：body 与 HTTP /api/merge 同形状；返回 (状态码, 响应体)。
 /// 409 冲突带 plan 回来（scripts/merge-gate.ps1 依赖 {error, plan} 结构）。
 pub(crate) fn merge_respond(req: &Value) -> (u16, Value) {
     let base = req.get("base").and_then(|v| v.as_str()).unwrap_or("");
     let dest = req.get("dest").and_then(|v| v.as_str()).unwrap_or("");
-    let list = req.get("agents").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let list = req
+        .get("agents")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
     if base.is_empty() || dest.is_empty() || list.len() < 2 {
         return (
             400,
@@ -4199,12 +3711,20 @@ pub(crate) fn pipeline_parse_response(spec: &Value) -> Value {
     let passed: Vec<String> = spec
         .get("passed")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     let failed: Vec<String> = spec
         .get("failed")
         .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     let mut out = p.to_json();
     out["errors"] = json!(errors);
@@ -4240,16 +3760,21 @@ pub(crate) fn pipeline_status_with_reconcile(
         let stopped = queue.lock().unwrap().stopped;
         if !stopped {
             if let Some(spec) = pipeline_run::spec_of(id) {
-                let max_rounds = spec
-                    .get("max_rounds")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(3) as u32;
+                let max_rounds =
+                    spec.get("max_rounds").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
                 let overrides = (
-                    spec.get("provider").and_then(|v| v.as_str()).map(str::to_owned),
-                    spec.get("model").and_then(|v| v.as_str()).map(str::to_owned),
-                    spec.get("gateway").and_then(|v| v.as_str()).map(str::to_owned),
+                    spec.get("provider")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned),
+                    spec.get("model")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned),
+                    spec.get("gateway")
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned),
                 );
-                let started = pipeline_enqueue(id, reconciled, max_rounds, &overrides, &spec, cfg, queue);
+                let started =
+                    pipeline_enqueue(id, reconciled, max_rounds, &overrides, &spec, cfg, queue);
                 for item in &started {
                     if let Some(error) = item.get("error").and_then(|v| v.as_str()) {
                         eprintln!("  ! 对账后启动节点失败：{error}");
@@ -4258,8 +3783,7 @@ pub(crate) fn pipeline_status_with_reconcile(
             }
         }
     }
-    pipeline_run::status_at(id, &cfg.runs_root)
-        .ok_or_else(|| format!("unknown pipeline: {id}"))
+    pipeline_run::status_at(id, &cfg.runs_root).ok_or_else(|| format!("unknown pipeline: {id}"))
 }
 
 /// 流水线列表（HTTP GET /api/pipelines 与进程内共用）。
@@ -4289,7 +3813,11 @@ pub fn cmd_init_for_server(
 }
 
 /// 下一单：写任务文件、init、后台起 `run`。
-pub(crate) fn start_run(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<QueueState>>) -> Result<Value, String> {
+pub(crate) fn start_run(
+    body: &[u8],
+    cfg: &ServerConfig,
+    queue: &Arc<Mutex<QueueState>>,
+) -> Result<Value, String> {
     let req: Value = serde_json::from_slice(body).map_err(|e| format!("bad json: {e}"))?;
     let goal = req
         .get("goal")
@@ -4302,16 +3830,13 @@ pub(crate) fn start_run(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<Queue
         .and_then(|v| v.as_str())
         .ok_or("missing workspace")?
         .to_owned();
-    let max_rounds = req
-        .get("max_rounds")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(6) as u32;
+    let max_rounds = req.get("max_rounds").and_then(|v| v.as_u64()).unwrap_or(6) as u32;
     // 可选：整单 token 预算（input+output，轮次边界检查）。0/缺省 = 不设上限。
-    let max_tokens = req
-        .get("max_tokens")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let mode = req.get("mode").and_then(|v| v.as_str()).unwrap_or("continued");
+    let max_tokens = req.get("max_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+    let mode = req
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .unwrap_or("continued");
     // 可选：按单覆盖模型（对比同一套件在不同模型上的表现）。不填就用服务端默认。
     let provider = req
         .get("provider")
@@ -4361,7 +3886,8 @@ pub(crate) fn start_run(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<Queue
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
-            .unwrap_or(0) * 1000
+            .unwrap_or(0)
+            * 1000
             + SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     );
     let run_dir = cfg.runs_root.join(&run_id);
@@ -4390,7 +3916,11 @@ pub(crate) fn start_run(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<Queue
         }
     }
     // 多 agent 角色（C3 骨架）：planner / executor / reviewer，只影响提示词与记录。
-    if let Some(role) = req.get("role").and_then(|v| v.as_str()).filter(|v| !v.trim().is_empty()) {
+    if let Some(role) = req
+        .get("role")
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.trim().is_empty())
+    {
         if let Ok(mut run) = Run::load(&created) {
             run.state["role"] = json!(role);
             run.event("run/role", json!({ "role": role }));
@@ -4464,10 +3994,16 @@ pub(crate) fn start_run(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<Queue
             item["gateway"] = json!(gateway);
         }
         q.queue.push(item.clone());
-        emit_event("queue/updated", json!({"queued": q.queue.len(), "item": item}));
+        emit_event(
+            "queue/updated",
+            json!({"queued": q.queue.len(), "item": item}),
+        );
     }
     pump_queue(cfg.exe.clone(), queue.clone());
-    emit_event("run/started", json!({"run": run_id, "dir": run_dir.display().to_string()}));
+    emit_event(
+        "run/started",
+        json!({"run": run_id, "dir": run_dir.display().to_string()}),
+    );
 
     Ok(json!({
         "run": run_id,
@@ -4476,59 +4012,6 @@ pub(crate) fn start_run(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<Queue
     }))
 }
 
-pub fn serve(cfg: ServerConfig) -> Result<(), String> {
-    let addr = format!("127.0.0.1:{}", cfg.port);
-    let listener = TcpListener::bind(&addr).map_err(|e| format!("绑定 {addr} 失败: {e}"))?;
-    println!("harness-rs API: http://{addr}");
-    println!("  runs: {}", cfg.runs_root.display());
-    match cfg.templates_dir.as_deref() {
-        Some(dir) => println!("  templates: {}", dir.display()),
-        None => println!("  templates: (not found -- /api/templates returns empty)"),
-    }
-    // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-    let queue = attach(cfg.clone());
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        // 并发闸：超了就 503，别让 socket 挂着不答复
-        let max = serve_max_conns();
-        if !serve_conns_down(max) {
-            let _ = write!(
-                stream,
-                "HTTP/1.1 503 Service Unavailable\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n",
-                cors_allow_origin_line()
-            );
-            continue;
-        }
-        let queue = queue.clone();
-        let runs_root = cfg.runs_root.clone();
-        let exe = cfg.exe.clone();
-        let templates_dir = cfg.templates_dir.clone();
-        let benchmarks_dir = cfg.benchmarks_dir.clone();
-        let port = cfg.port;
-        std::thread::spawn(move || {
-            // 请求结束（包括 panic 展开）都归还名额
-            struct ConnGuard;
-            impl Drop for ConnGuard {
-                fn drop(&mut self) {
-                    serve_conns_up();
-                }
-            }
-            let _guard = ConnGuard;
-            handle(
-                stream,
-                &ServerConfig {
-                    port,
-                    runs_root,
-                    exe,
-                    templates_dir,
-                    benchmarks_dir,
-                },
-                &queue,
-            );
-        });
-    }
-    Ok(())
-}
 /// 读一个 run 的 (outcome, 最后一轮 verdict)。
 fn run_outcome_and_verdict(dir: &str) -> (String, String) {
     let path = Path::new(dir).join("state.json");
@@ -4661,9 +4144,9 @@ fn run_deterministic_node(
     // 验收：节点的 acceptance 是 YAML 片段（可能不带 ```yaml 围栏），两种都认；
     // 解析不了就**响亮地失败** —— 静默当成「0 项」等于只看退出码，那是在骗自己。
     let acceptance = match spec_node_acceptance(spec, node) {
-        Some(text) => match crate::state::parse_acceptance(&text)
-            .or_else(|_| crate::state::parse_acceptance(&format!("```yaml acceptance\n{text}\n```")))
-        {
+        Some(text) => match crate::state::parse_acceptance(&text).or_else(|_| {
+            crate::state::parse_acceptance(&format!("```yaml acceptance\n{text}\n```"))
+        }) {
             Ok(items) => items,
             Err(error) => {
                 return json!({
@@ -4677,8 +4160,11 @@ fn run_deterministic_node(
     // 产物输入清单：命令执行前记下「我消费的是哪批字节」，下游 provenance 验收靠它比对。
     let inputs = crate::artifacts::resolve_inputs(spec, node);
     let outputs = crate::artifacts::node_list(spec, node, "outputs");
-    let manifest = crate::artifacts::write_inputs_manifest(workspace, pipeline_id, node, &inputs, &outputs);
-    let manifest_path = crate::artifacts::manifest_path(workspace, node).display().to_string();
+    let manifest =
+        crate::artifacts::write_inputs_manifest(workspace, pipeline_id, node, &inputs, &outputs);
+    let manifest_path = crate::artifacts::manifest_path(workspace, node)
+        .display()
+        .to_string();
     let missing: Vec<String> = manifest
         .as_ref()
         .ok()
@@ -4693,9 +4179,7 @@ fn run_deterministic_node(
         .unwrap_or_default();
     let manifest_error = match &manifest {
         Err(error) => Some(error.clone()),
-        Ok(_) if !missing.is_empty() => {
-            Some(format!("声明的输入不存在：{}", missing.join(", ")))
-        }
+        Ok(_) if !missing.is_empty() => Some(format!("声明的输入不存在：{}", missing.join(", "))),
         Ok(_) => None,
     };
     if let Some(error) = manifest_error {
@@ -4764,10 +4248,16 @@ fn run_deterministic_node(
 fn acceptance_detail(evidence: &[Value]) -> String {
     let mut out = String::new();
     for item in evidence {
-        let id = item.get("acceptance_id").and_then(|v| v.as_str()).unwrap_or("?");
+        let id = item
+            .get("acceptance_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?");
         let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("");
         let ok = item.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-        out.push_str(&format!("- {id}（{kind}）{}\n", if ok { "ok" } else { "未通过" }));
+        out.push_str(&format!(
+            "- {id}（{kind}）{}\n",
+            if ok { "ok" } else { "未通过" }
+        ));
         if ok {
             continue;
         }
@@ -4831,8 +4321,9 @@ pub(crate) fn pipeline_enqueue(
                 &inputs,
                 &outputs,
             );
-            let manifest_path =
-                crate::artifacts::manifest_path(&workspace, &node).display().to_string();
+            let manifest_path = crate::artifacts::manifest_path(&workspace, &node)
+                .display()
+                .to_string();
             let missing: Vec<String> = manifest
                 .as_ref()
                 .ok()
@@ -4891,7 +4382,8 @@ pub(crate) fn pipeline_enqueue(
         }
 
         let worktree = spec_node_worktree(spec, &node);
-        let workspace = pipeline_node_workspace(&cfg.runs_root, pipeline_id, &node, worktree.as_deref());
+        let workspace =
+            pipeline_node_workspace(&cfg.runs_root, pipeline_id, &node, worktree.as_deref());
         if let Err(error) = std::fs::create_dir_all(&workspace) {
             started.push(json!({"node": node, "error": format!("建工作区失败：{error}")}));
             continue;
@@ -4929,7 +4421,11 @@ pub(crate) fn pipeline_enqueue(
 }
 
 /// POST /api/pipeline/run：建流水线并启动根节点。
-pub(crate) fn pipeline_start(body: &[u8], cfg: &ServerConfig, queue: &Arc<Mutex<QueueState>>) -> Result<Value, String> {
+pub(crate) fn pipeline_start(
+    body: &[u8],
+    cfg: &ServerConfig,
+    queue: &Arc<Mutex<QueueState>>,
+) -> Result<Value, String> {
     let req: Value = serde_json::from_slice(body).map_err(|e| format!("bad json: {e}"))?;
     let mut spec = req.get("spec").cloned().ok_or("missing spec")?;
     merge_pipeline_overrides(&mut spec, &req);
@@ -4964,10 +4460,7 @@ fn pipeline_launch(
     cfg: &ServerConfig,
     queue: &Arc<Mutex<QueueState>>,
 ) -> Result<Value, String> {
-    let max_rounds = spec
-        .get("max_rounds")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(3) as u32;
+    let max_rounds = spec.get("max_rounds").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
     let workspace_root = match workspace_root_override.as_ref().and_then(|v| v.as_str()) {
         Some(root) if !root.trim().is_empty() => PathBuf::from(root),
         _ => cfg
@@ -4975,17 +4468,29 @@ fn pipeline_launch(
             .parent()
             .unwrap_or(&cfg.runs_root)
             .join("pipeline")
-            .join(spec.get("id").and_then(|v| v.as_str()).unwrap_or("pipeline")),
+            .join(
+                spec.get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("pipeline"),
+            ),
     };
     // 模型覆盖可以放在 spec 里（pipeline 级），也可以由 /run 的请求体给（见 merge_pipeline_overrides）
     let overrides = (
-        spec.get("provider").and_then(|v| v.as_str()).map(str::to_owned),
-        spec.get("model").and_then(|v| v.as_str()).map(str::to_owned),
-        spec.get("gateway").and_then(|v| v.as_str()).map(str::to_owned),
+        spec.get("provider")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
+        spec.get("model")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
+        spec.get("gateway")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
     );
     let (id, starts) = pipeline_run::create(&spec, &workspace_root, &cfg.runs_root)?;
     let started = pipeline_enqueue(&id, starts, max_rounds, &overrides, &spec, cfg, queue);
-    Ok(json!({"id": id, "workspace_root": workspace_root.display().to_string(), "started": started}))
+    Ok(
+        json!({"id": id, "workspace_root": workspace_root.display().to_string(), "started": started}),
+    )
 }
 
 /// POST /api/pipeline/rerun：拿原 spec 再跑一遍（新 id：`<id>-rN`）。
@@ -5029,14 +4534,23 @@ fn failure_context(dir: &str) -> String {
                     if ok {
                         continue;
                     }
-                    let id = item.get("acceptance_id").and_then(|v| v.as_str()).unwrap_or("?");
+                    let id = item
+                        .get("acceptance_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("?");
                     let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("");
                     let mut detail = String::new();
                     if let Some(cmd) = item.get("cmd").and_then(|v| v.as_str()) {
-                        detail.push_str(&format!("cmd=`{cmd}` exit={}", item.get("exit").map(|v| v.to_string()).unwrap_or_default()));
+                        detail.push_str(&format!(
+                            "cmd=`{cmd}` exit={}",
+                            item.get("exit").map(|v| v.to_string()).unwrap_or_default()
+                        ));
                     }
                     if let Some(p) = item.get("path").and_then(|v| v.as_str()) {
-                        detail.push_str(&format!("path={p} bytes={}", item.get("bytes").map(|v| v.to_string()).unwrap_or_default()));
+                        detail.push_str(&format!(
+                            "path={p} bytes={}",
+                            item.get("bytes").map(|v| v.to_string()).unwrap_or_default()
+                        ));
                     }
                     lines.push(format!("- {id}（{kind}）没过：{detail}"));
                     if let Some(tail) = item.get("stdout_tail").and_then(|v| v.as_str()) {
@@ -5067,11 +4581,18 @@ fn write_model_node_manifest(dir: &str, pipeline_id: &str, cfg: &ServerConfig) {
         return;
     }
     let Some(workspace) = run_workspace(dir) else {
-        eprintln!("  ! 流水线 {pipeline_id} 节点 {node_id}：run 里没有 workspace，跳过错写输入清单");
+        eprintln!(
+            "  ! 流水线 {pipeline_id} 节点 {node_id}：run 里没有 workspace，跳过错写输入清单"
+        );
         return;
     };
-    match crate::artifacts::write_inputs_manifest(&workspace, pipeline_id, &node_id, &inputs, &outputs)
-    {
+    match crate::artifacts::write_inputs_manifest(
+        &workspace,
+        pipeline_id,
+        &node_id,
+        &inputs,
+        &outputs,
+    ) {
         Ok(manifest) => {
             let missing: Vec<String> = manifest
                 .get("missing")
@@ -5114,7 +4635,9 @@ fn advance_pipeline(dir: &str, cfg: &ServerConfig, queue: &Arc<Mutex<QueueState>
     } else {
         failure_context(dir)
     };
-    let Some((pipeline_id, starts)) = pipeline_run::record_finished(dir, &outcome, &verdict, &context) else {
+    let Some((pipeline_id, starts)) =
+        pipeline_run::record_finished(dir, &outcome, &verdict, &context)
+    else {
         return;
     };
     // 通过了的节点先落产物输入清单，再派下游 —— 下游的 provenance 验收要读得到它。
@@ -5128,11 +4651,25 @@ fn advance_pipeline(dir: &str, cfg: &ServerConfig, queue: &Arc<Mutex<QueueState>
     let spec = pipeline_run::spec_of(&pipeline_id).unwrap_or(json!({}));
     let max_rounds = spec.get("max_rounds").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
     let overrides = (
-        spec.get("provider").and_then(|v| v.as_str()).map(str::to_owned),
-        spec.get("model").and_then(|v| v.as_str()).map(str::to_owned),
-        spec.get("gateway").and_then(|v| v.as_str()).map(str::to_owned),
+        spec.get("provider")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
+        spec.get("model")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
+        spec.get("gateway")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned),
     );
-    let started = pipeline_enqueue(&pipeline_id, starts, max_rounds, &overrides, &spec, cfg, queue);
+    let started = pipeline_enqueue(
+        &pipeline_id,
+        starts,
+        max_rounds,
+        &overrides,
+        &spec,
+        cfg,
+        queue,
+    );
     for item in &started {
         match item.get("error").and_then(|v| v.as_str()) {
             Some(error) => eprintln!("  ! 流水线 {pipeline_id} 启动节点失败：{error}"),
@@ -5249,10 +4786,7 @@ fn finish_running(
         q.running = None;
         cancelled
     };
-    emit_event(
-        "run/settled",
-        json!({"dir": dir, "cancelled": cancelled}),
-    );
+    emit_event("run/settled", json!({"dir": dir, "cancelled": cancelled}));
     if cancelled {
         // 进程已经被杀了，`outcome=cancelled` 只能由服务这边写（run 自己没机会了）。
         if let Err(e) = mark_run_cancelled(Path::new(dir), "cancelled by user") {
@@ -5270,11 +4804,18 @@ fn finish_running(
         return;
     }
     let code = match &status {
-        Ok(s) => s.code().map(|c| c.to_string()).unwrap_or_else(|| "?".to_owned()),
+        Ok(s) => s
+            .code()
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "?".to_owned()),
         Err(e) => e.to_string(),
     };
     if let Ok(mut run) = Run::load(Path::new(dir)) {
-        let outcome = run.state.get("outcome").and_then(|v| v.as_str()).unwrap_or("");
+        let outcome = run
+            .state
+            .get("outcome")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
         if outcome.is_empty() {
             run.state["outcome"] = json!("blocked");
             run.state["halted"] = json!({
@@ -5321,7 +4862,10 @@ pub(crate) fn cancel_run(body: &[u8], queue: &Arc<Mutex<QueueState>>) -> Result<
 }
 
 fn run_is_running(dir: &str, q: &QueueState) -> bool {
-    q.running.as_deref().map(|r| same_dir(r, dir)).unwrap_or(false)
+    q.running
+        .as_deref()
+        .map(|r| same_dir(r, dir))
+        .unwrap_or(false)
 }
 
 fn run_is_queued(dir: &str, q: &QueueState) -> bool {
@@ -5375,7 +4919,11 @@ fn resume_run_inner(body: &[u8], queue: &Arc<Mutex<QueueState>>) -> Result<Value
     let new_max = target.max(recorded).max(1);
 
     // 解武装：删掉字段本身（不是置 null）——diagnose 与任务页都按「有没有这个字段」判断
-    let halted = run.state.get("halted").map(|v| !v.is_null()).unwrap_or(false);
+    let halted = run
+        .state
+        .get("halted")
+        .map(|v| !v.is_null())
+        .unwrap_or(false);
     if let Some(obj) = run.state.as_object_mut() {
         obj.remove("halted");
     }
@@ -5406,7 +4954,8 @@ fn resume_run_inner(body: &[u8], queue: &Arc<Mutex<QueueState>>) -> Result<Value
         if run_is_queued(&dir, &q) {
             return Err("run is already queued".to_owned());
         }
-        q.queue.push(json!({"run": run_id, "dir": dir_stored.clone()}));
+        q.queue
+            .push(json!({"run": run_id, "dir": dir_stored.clone()}));
     }
 
     Ok(json!({
@@ -5432,12 +4981,19 @@ pub(crate) fn resume_run(
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::io::Write;
+    #[cfg(feature = "http")]
+    use std::net::TcpStream;
+
+    #[cfg(feature = "http")]
+    use crate::server_events::tail_lines_start;
 
     /// 造一个装满便宜占位项的队列，不碰磁盘、不联网。
     fn queue_with(n: usize) -> QueueState {
         let mut q = QueueState::default();
         for i in 0..n {
-            q.queue.push(json!({"run": format!("run-{i}"), "dir": format!("C:/tmp/run-{i}")}));
+            q.queue
+                .push(json!({"run": format!("run-{i}"), "dir": format!("C:/tmp/run-{i}")}));
         }
         q
     }
@@ -5456,10 +5012,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let path = std::env::temp_dir().join(format!(
-            "harness-rs-{tag}-{}-{nanos}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("harness-rs-{tag}-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&path).expect("create temp dir");
         TempDir(path)
     }
@@ -5471,8 +5025,7 @@ mod tests {
         let task_path = root.join(format!("{name}.md"));
         std::fs::write(&task_path, QUEUE_TASK).expect("write task");
         let run_dir = root.join(name);
-        Run::create(&run_dir, &task_path, root, "continued", 3, "queued")
-            .expect("create run");
+        Run::create(&run_dir, &task_path, root, "continued", 3, "queued").expect("create run");
         run_dir
     }
 
@@ -5569,7 +5122,13 @@ mod tests {
 
         let resp = benchmarks_response(Some(&dir), &tmp.0);
         assert_eq!(resp["suites"][0]["tasks"], json!(1));
-        assert_eq!(benchmarks_response(None, &tmp.0)["suites"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            benchmarks_response(None, &tmp.0)["suites"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
     }
 
     /// 评估套件：未知套件在入队前就报错；真实套件会真的创建 run 并带标签。
@@ -5591,7 +5150,7 @@ mod tests {
             benchmarks_dir: Some(bench),
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
 
         let err = run_benchmark(br#"{"suite":"nope"}"#, &cfg, &queue).unwrap_err();
         assert!(err.contains("unknown suite"), "{err}");
@@ -5599,10 +5158,9 @@ mod tests {
         let ok = run_benchmark(br#"{"suite":"s1","max_rounds":1}"#, &cfg, &queue).unwrap();
         assert_eq!(ok["count"], json!(1));
         let dir = ok["queued"][0]["dir"].as_str().unwrap();
-        let state: Value = serde_json::from_str(&std::fs::read_to_string(
-            Path::new(dir).join("state.json"),
+        let state: Value = serde_json::from_str(
+            &std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap(),
         )
-        .unwrap())
         .unwrap();
         let labels: Vec<&str> = state["labels"]
             .as_array()
@@ -5726,7 +5284,10 @@ mod tests {
         assert_eq!(trace["schema"], json!("harness-trace-v1"));
         assert_eq!(trace["run_id"], json!("r1"));
         assert_eq!(trace["rounds"][0]["n"], json!(1));
-        assert_eq!(trace["rounds"][0]["evidence"][0]["acceptance_id"], json!("a"));
+        assert_eq!(
+            trace["rounds"][0]["evidence"][0]["acceptance_id"],
+            json!("a")
+        );
         assert_eq!(trace["run_config"]["model"], json!("m"));
     }
 
@@ -5750,10 +5311,19 @@ mod tests {
         stale["goal"] = json!("from-cache");
         trace_run_cache().lock().unwrap().insert(
             dir.clone(),
-            CachedTraceRun { state_fp: sfp, rounds_fp: rfp, value: stale },
+            CachedTraceRun {
+                state_fp: sfp,
+                rounds_fp: rfp,
+                value: stale,
+            },
         );
 
-        let age = std::fs::File::open(&spath).unwrap().metadata().unwrap().modified().unwrap();
+        let age = std::fs::File::open(&spath)
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .modified()
+            .unwrap();
         // If age < 2s, settled=false skips cache cleanly; when we rewrite with longer payload state_fp changes.
         let _ = age;
         let s2 = json!({
@@ -5856,7 +5426,7 @@ mod tests {
             benchmarks_dir: Some(bench),
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         let started = run_benchmark(br#"{"suite":"s1"}"#, &cfg, &queue).unwrap();
         let dir = started["queued"][0]["dir"].as_str().unwrap();
         let state: Value = serde_json::from_str(
@@ -5904,7 +5474,7 @@ mod tests {
             benchmarks_dir: None,
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         let body = json!({
             "goal": "# t\n\n```yaml acceptance\n- id: visible\n  kind: artifact\n  path: f.txt\n  min_bytes: 1\n```\n",
             "workspace": tmp.0.join("ws").display().to_string(),
@@ -6073,7 +5643,15 @@ mod tests {
         let queue = Arc::new(Mutex::new(QueueState::default()));
         let (pipeline_id, starts) =
             crate::pipeline_run::create(&spec, &workspace_root, &runs_root).expect("建流水线");
-        let started = pipeline_enqueue(&pipeline_id, starts, 3, &(None, None, None), &spec, &cfg, &queue);
+        let started = pipeline_enqueue(
+            &pipeline_id,
+            starts,
+            3,
+            &(None, None, None),
+            &spec,
+            &cfg,
+            &queue,
+        );
 
         let nodes: Vec<&str> = started
             .iter()
@@ -6085,15 +5663,25 @@ mod tests {
             "每个节点只能出现一次；重复 = 会再跑一遍命令/门：{started:?}"
         );
         assert!(
-            started.iter().all(|item| item.get("error").and_then(|v| v.as_str()).is_none()),
+            started
+                .iter()
+                .all(|item| item.get("error").and_then(|v| v.as_str()).is_none()),
             "确定性节点都该跑成功：{started:?}"
         );
 
         // 命令真的执行了几次：日志每轮覆盖写，只有追加的计数文件骗不了人
         let shared = pipeline_node_workspace(&runs_root, &pipeline_id, "clip-a", Some("clips"));
         let ran = std::fs::read_to_string(shared.join("ran.txt")).expect("命令该留下 ran.txt");
-        let lines: Vec<&str> = ran.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
-        assert_eq!(lines, vec!["a", "b", "stitch"], "每条命令只该执行一次：{ran:?}");
+        let lines: Vec<&str> = ran
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(
+            lines,
+            vec!["a", "b", "stitch"],
+            "每条命令只该执行一次：{ran:?}"
+        );
 
         let state = crate::pipeline_run::status(&pipeline_id).expect("状态");
         let statuses: Vec<(&str, &str)> = state["nodes"]
@@ -6109,7 +5697,12 @@ mod tests {
             .collect();
         assert_eq!(
             statuses,
-            vec![("clip-a", "passed"), ("clip-b", "passed"), ("merge", "passed"), ("stitch", "passed")],
+            vec![
+                ("clip-a", "passed"),
+                ("clip-b", "passed"),
+                ("merge", "passed"),
+                ("stitch", "passed")
+            ],
             "四个节点都该 passed：{state}"
         );
         assert_eq!(state["ready"], json!([]), "没有待启动节点了");
@@ -6120,7 +5713,8 @@ mod tests {
     fn deterministic_node_fails_loudly_on_bad_acceptance() {
         let tmp = temp_dir("pipeline-det-bad-acceptance");
         let workspace = tmp.0.join("ws");
-        let spec = json!({"id": "p", "nodes": [{"id": "n", "role": "deterministic", "cmd": "echo ok"}]});
+        let spec =
+            json!({"id": "p", "nodes": [{"id": "n", "role": "deterministic", "cmd": "echo ok"}]});
         let mut broken = spec.clone();
         // 真实会踩到的写法：把条目挂在一个键下面（`artifacts:` 后面才是 `- `）
         broken["nodes"][0]["acceptance"] =
@@ -6182,8 +5776,9 @@ mod tests {
         crate::pipeline_run::bind_dir(&pipeline_id, "impl", run_dir.to_str().unwrap());
 
         write_model_node_manifest(run_dir.to_str().unwrap(), &pipeline_id, &cfg);
-        let manifest = crate::artifacts::load_manifest(&crate::artifacts::manifest_path(&shared, "impl"))
-            .expect("声明了 inputs 就该写清单");
+        let manifest =
+            crate::artifacts::load_manifest(&crate::artifacts::manifest_path(&shared, "impl"))
+                .expect("声明了 inputs 就该写清单");
         assert_eq!(manifest["missing"], json!([]));
         assert_eq!(manifest["inputs"][0]["path"], json!("handoff.bin"));
         assert_eq!(
@@ -6274,12 +5869,24 @@ mod tests {
         let spec = build_spec(&ok_id, false);
         let (pipeline_id, starts) =
             crate::pipeline_run::create(&spec, &workspace_root, &runs_root).expect("建流水线");
-        let started = pipeline_enqueue(&pipeline_id, starts, 3, &(None, None, None), &spec, &cfg, &queue);
+        let started = pipeline_enqueue(
+            &pipeline_id,
+            starts,
+            3,
+            &(None, None, None),
+            &spec,
+            &cfg,
+            &queue,
+        );
         let stitch = started
             .iter()
             .find(|item| item.get("node").and_then(|v| v.as_str()) == Some("stitch"))
             .expect("stitch 应该被派出去");
-        assert_eq!(stitch["passed"], json!(true), "清单齐、哈希对，验收该过：{stitch}");
+        assert_eq!(
+            stitch["passed"],
+            json!(true),
+            "清单齐、哈希对，验收该过：{stitch}"
+        );
         let evidence = stitch["evidence"].as_array().expect("要带出逐条验收证据");
         assert_eq!(evidence.len(), 1);
         assert_eq!(evidence[0]["kind"], json!("provenance"));
@@ -6287,8 +5894,9 @@ mod tests {
         assert_eq!(evidence[0]["entries"][0]["match"], json!(true));
 
         let shared = pipeline_node_workspace(&runs_root, &pipeline_id, "merge", Some("clips"));
-        let manifest = crate::artifacts::load_manifest(&crate::artifacts::manifest_path(&shared, "merge"))
-            .expect("合并门该写下输入清单");
+        let manifest =
+            crate::artifacts::load_manifest(&crate::artifacts::manifest_path(&shared, "merge"))
+                .expect("合并门该写下输入清单");
         assert_eq!(manifest["missing"], json!([]));
         assert_eq!(manifest["inputs"].as_array().unwrap().len(), 2);
         for entry in manifest["inputs"].as_array().unwrap() {
@@ -6308,7 +5916,15 @@ mod tests {
         let bad_spec = build_spec(&bad_id, true);
         let (bad_pipeline, starts) =
             crate::pipeline_run::create(&bad_spec, &workspace_root, &runs_root).expect("建流水线");
-        let started = pipeline_enqueue(&bad_pipeline, starts, 3, &(None, None, None), &bad_spec, &cfg, &queue);
+        let started = pipeline_enqueue(
+            &bad_pipeline,
+            starts,
+            3,
+            &(None, None, None),
+            &bad_spec,
+            &cfg,
+            &queue,
+        );
         let stitch = started
             .iter()
             .find(|item| item.get("node").and_then(|v| v.as_str()) == Some("stitch"))
@@ -6325,7 +5941,9 @@ mod tests {
             .map(|items| items.iter().filter_map(|item| item.as_str()).collect())
             .unwrap_or_default();
         assert!(
-            errors.iter().any(|error| error.contains("sha256 与上游清单不符")),
+            errors
+                .iter()
+                .any(|error| error.contains("sha256 与上游清单不符")),
             "要能说清哪条对不上：{errors:?}"
         );
         let state = crate::pipeline_run::status(&bad_pipeline).expect("状态");
@@ -6353,7 +5971,10 @@ mod tests {
         let outcome = run_deterministic_node("p", "n", "echo ran > ran.txt", &workspace, &spec);
         assert_eq!(outcome["passed"], json!(false), "{outcome}");
         assert!(
-            outcome["error"].as_str().unwrap_or("").contains("声明的输入不存在"),
+            outcome["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("声明的输入不存在"),
             "{outcome}"
         );
         assert_eq!(outcome["attempts"], json!(0), "一次都不该试");
@@ -6362,7 +5983,8 @@ mod tests {
         assert!(log.contains("没有执行"), "日志要写清命令没跑：{log}");
         // 清单照样落盘：里面记着「缺的是 handoff.bin」
         let manifest =
-            crate::artifacts::load_manifest(&crate::artifacts::manifest_path(&workspace, "n")).unwrap();
+            crate::artifacts::load_manifest(&crate::artifacts::manifest_path(&workspace, "n"))
+                .unwrap();
         assert_eq!(manifest["missing"], json!(["handoff.bin"]));
     }
 
@@ -6406,7 +6028,15 @@ mod tests {
         let queue = Arc::new(Mutex::new(QueueState::default()));
         let (pipeline_id, starts) =
             crate::pipeline_run::create(&spec, &workspace_root, &runs_root).expect("建流水线");
-        let started = pipeline_enqueue(&pipeline_id, starts, 3, &(None, None, None), &spec, &cfg, &queue);
+        let started = pipeline_enqueue(
+            &pipeline_id,
+            starts,
+            3,
+            &(None, None, None),
+            &spec,
+            &cfg,
+            &queue,
+        );
         let gate = started
             .iter()
             .find(|item| item.get("node").and_then(|v| v.as_str()) == Some("merge"))
@@ -6418,7 +6048,9 @@ mod tests {
             .contains("合并门的输入不存在"));
         assert_eq!(gate["missing"], json!(["ghost.mp4"]));
         assert!(
-            started.iter().all(|item| item.get("node").and_then(|v| v.as_str()) != Some("stitch")),
+            started
+                .iter()
+                .all(|item| item.get("node").and_then(|v| v.as_str()) != Some("stitch")),
             "门失败后下游不该被派出去：{started:?}"
         );
         let state = crate::pipeline_run::status(&pipeline_id).expect("状态");
@@ -6481,7 +6113,7 @@ mod tests {
         let root = tmp.0.join("runs");
         let dir = root.join("r1");
         std::fs::create_dir_all(&dir).unwrap();
-        let flat = json!([1,2,3]).to_string();
+        let flat = json!([1, 2, 3]).to_string();
         let b64 = super::test_b64(flat.as_bytes());
         let cmd = format!(
             "powershell -NoProfile -Command $a=ConvertFrom-Json (Get-Content -Raw answer.json); $e=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}'))); if($a[$r][$c] -ne $e[$r][$c]){{exit 1}}"
@@ -6496,7 +6128,13 @@ mod tests {
         let body = acceptance_audit(&root, &AuditFilter::default());
         assert_eq!(body["scanned"], json!(1));
         assert_eq!(body["suspectComplete"], json!(1), "{body}");
-        assert!(body["rows"][0]["problems"][0].as_str().unwrap().contains("不是二维数组"), "{body}");
+        assert!(
+            body["rows"][0]["problems"][0]
+                .as_str()
+                .unwrap()
+                .contains("不是二维数组"),
+            "{body}"
+        );
     }
 
     /// 口径切分（t3 的核心）：`since` 之前的可疑 run 不再算进「当前口径」，
@@ -6505,58 +6143,99 @@ mod tests {
     fn acceptance_audit_since_scopes_out_history() {
         let tmp = temp_dir("accept-audit-since");
         let root = tmp.0.join("runs");
-        let write_run = |name: &str, created_at: &str, engine: &str, suspect: bool, labels: Value| {
-            let dir = root.join(name);
-            std::fs::create_dir_all(&dir).unwrap();
-            let acceptance = if suspect {
-                json!([{"id": "rows", "kind": "command",
+        let write_run =
+            |name: &str, created_at: &str, engine: &str, suspect: bool, labels: Value| {
+                let dir = root.join(name);
+                std::fs::create_dir_all(&dir).unwrap();
+                let acceptance = if suspect {
+                    json!([{"id": "rows", "kind": "command",
                         "cmd": "powershell -Command Get-Content a.txt | Select-Object -First 1",
                         "expect_exit": 0}])
-            } else {
-                json!([{"id": "rows", "kind": "artifact", "path": "out.txt", "min_bytes": 1}])
+                } else {
+                    json!([{"id": "rows", "kind": "artifact", "path": "out.txt", "min_bytes": 1}])
+                };
+                let mut state = json!({
+                    "schema_version": 1, "run_id": name, "goal": "g", "workspace": "C:/ws",
+                    "outcome": "complete", "labels": labels,
+                    "acceptance": acceptance,
+                    "rounds": [{"n": 1, "verdict": "pass", "seconds": 1.0}],
+                });
+                if !created_at.is_empty() {
+                    state["created_at"] = json!(created_at);
+                }
+                state["code"] = json!({"harness_rs": engine, "at": "2026-11-08T00:00:00"});
+                std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
             };
-            let mut state = json!({
-                "schema_version": 1, "run_id": name, "goal": "g", "workspace": "C:/ws",
-                "outcome": "complete", "labels": labels,
-                "acceptance": acceptance,
-                "rounds": [{"n": 1, "verdict": "pass", "seconds": 1.0}],
-            });
-            if !created_at.is_empty() {
-                state["created_at"] = json!(created_at);
-            }
-            state["code"] = json!({"harness_rs": engine, "at": "2026-11-08T00:00:00"});
-            std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
-        };
-        write_run("run-old", "2026-11-08T13:43:22", "engine-old", true, json!(["bench:basic-v1"]));
-        write_run("run-new", "2026-11-13T09:00:00", "engine-new", false, json!(["bench:basic-v1"]));
-        write_run("run-undated", "", "engine-new", true, json!(["bench:basic-v1"]));
+        write_run(
+            "run-old",
+            "2026-11-08T13:43:22",
+            "engine-old",
+            true,
+            json!(["bench:basic-v1"]),
+        );
+        write_run(
+            "run-new",
+            "2026-11-13T09:00:00",
+            "engine-new",
+            false,
+            json!(["bench:basic-v1"]),
+        );
+        write_run(
+            "run-undated",
+            "",
+            "engine-new",
+            true,
+            json!(["bench:basic-v1"]),
+        );
 
         // 旧口径（扫全部历史）：老问题照样挂着 —— 这就是 A2 说「重跑清不掉」的原因
         let all = acceptance_audit(&root, &AuditFilter::default());
         assert_eq!(all["scanned"], json!(3));
         assert_eq!(all["suspectComplete"], json!(2), "{all}");
         assert_eq!(all["filter"]["since"], Value::Null);
-        assert_eq!(all["rows"][0]["createdAt"], json!("2026-11-08T13:43:22"), "行里要带时间，便于对账");
+        assert_eq!(
+            all["rows"][0]["createdAt"],
+            json!("2026-11-08T13:43:22"),
+            "行里要带时间，便于对账"
+        );
 
         // 新口径：只审 2026-11-12 之后
         let current = acceptance_audit(
             &root,
-            &AuditFilter { since: Some("2026-11-12"), ..Default::default() },
+            &AuditFilter {
+                since: Some("2026-11-12"),
+                ..Default::default()
+            },
         );
-        assert_eq!(current["scanned"], json!(1), "只有 run-new 落在口径内：{current}");
+        assert_eq!(
+            current["scanned"],
+            json!(1),
+            "只有 run-new 落在口径内：{current}"
+        );
         assert_eq!(current["suspectComplete"], json!(0), "{current}");
         assert_eq!(current["skipped"]["beforeSince"], json!(1));
-        assert_eq!(current["skipped"]["noCreatedAt"], json!(1), "没有 created_at 的不许静默算进来");
+        assert_eq!(
+            current["skipped"]["noCreatedAt"],
+            json!(1),
+            "没有 created_at 的不许静默算进来"
+        );
         assert_eq!(current["filter"]["since"], json!("2026-11-12"));
 
         // 按引擎版本切：只看同一份二进制产出的 run
         let by_engine = acceptance_audit(
             &root,
-            &AuditFilter { engine: Some("engine-new"), ..Default::default() },
+            &AuditFilter {
+                engine: Some("engine-new"),
+                ..Default::default()
+            },
         );
         assert_eq!(by_engine["scanned"], json!(2), "{by_engine}");
         assert_eq!(by_engine["skipped"]["engine"], json!(1));
-        assert_eq!(by_engine["suspectComplete"], json!(1), "run-undated 是 engine-new 产出、验收可疑");
+        assert_eq!(
+            by_engine["suspectComplete"],
+            json!(1),
+            "run-undated 是 engine-new 产出、验收可疑"
+        );
         assert!(
             by_engine["currentEngine"].as_str().map(str::len) == Some(16),
             "响应要带当前引擎指纹，便于 ?engine= 原样回传：{by_engine}"
@@ -6565,7 +6244,11 @@ mod tests {
         // label 过滤与 since 叠加：不相干的 label 记在 skipped.label
         let other = acceptance_audit(
             &root,
-            &AuditFilter { label: Some("bench:arc-x"), since: Some("2026-11-12"), ..Default::default() },
+            &AuditFilter {
+                label: Some("bench:arc-x"),
+                since: Some("2026-11-12"),
+                ..Default::default()
+            },
         );
         assert_eq!(other["scanned"], json!(0));
         assert_eq!(other["skipped"]["label"], json!(3), "{other}");
@@ -6594,9 +6277,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("rounds").join("round_1").join("checkpoint")).unwrap();
         std::fs::create_dir_all(dir.join("rounds").join("round_2")).unwrap();
         std::fs::write(
-            dir.join("rounds").join("round_1").join("checkpoint").join("manifest.json"),
+            dir.join("rounds")
+                .join("round_1")
+                .join("checkpoint")
+                .join("manifest.json"),
             json!({"files": 2, "bytes": 10, "truncated": false}).to_string(),
-        ).unwrap();
+        )
+        .unwrap();
         let body = checkpoints(&dir);
         assert_eq!(body["count"], json!(1));
         assert_eq!(body["rounds"][0]["round"], json!("round_1"));
@@ -6609,21 +6296,33 @@ mod tests {
         let tmp = temp_dir("tools-audit");
         let dir = tmp.0.join("r1");
         std::fs::create_dir_all(dir.join("rounds").join("round_1")).unwrap();
-        std::fs::write(dir.join("state.json"), json!({
-            "schema_version": 1, "run_id": "r1", "goal": "g", "workspace": "C:/ws",
-            "outcome": "complete", "labels": ["bench:x"], "allowed_tools": ["read"],
-            "rounds": [{"n": 1, "verdict": "pass", "seconds": 1.0}],
-        }).to_string()).unwrap();
+        std::fs::write(
+            dir.join("state.json"),
+            json!({
+                "schema_version": 1, "run_id": "r1", "goal": "g", "workspace": "C:/ws",
+                "outcome": "complete", "labels": ["bench:x"], "allowed_tools": ["read"],
+                "rounds": [{"n": 1, "verdict": "pass", "seconds": 1.0}],
+            })
+            .to_string(),
+        )
+        .unwrap();
         let lines = [
             json!({"type": "tool/call", "data": {"name": "pwsh", "arguments": "{\"command\":\"Get-ChildItem -Force\"}", "turn": 1, "step": 1}}).to_string(),
             json!({"type": "tool/call", "data": {"name": "read", "arguments": "{\"file_path\":\"a.txt\"}", "turn": 1, "step": 2}}).to_string(),
         ];
-        std::fs::write(dir.join("rounds").join("round_1").join("executor.jsonl"), lines.join("\n")).unwrap();
+        std::fs::write(
+            dir.join("rounds").join("round_1").join("executor.jsonl"),
+            lines.join("\n"),
+        )
+        .unwrap();
         let audit = tools_audit(&tmp.0, Some(&dir), None, 10);
         assert_eq!(audit["count"], json!(2), "{audit}");
         assert_eq!(audit["byTool"]["pwsh"], json!(1));
         assert_eq!(audit["calls"][0]["name"], json!("pwsh"));
-        assert!(audit["calls"][0]["detail"].as_str().unwrap().contains("Get-ChildItem"));
+        assert!(audit["calls"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Get-ChildItem"));
         assert_eq!(audit["allowed"], json!(["read"]));
         assert_eq!(audit["violationCount"], json!(1), "{audit}");
         assert_eq!(audit["violations"][0]["name"], json!("pwsh"));
@@ -6683,7 +6382,10 @@ mod tests {
     fn extract_usage_sums_chunks_and_ignores_lines_without_usage() {
         let line = r#"{"chunk":{"type":"usage","usage":{"cacheReadTokens":5,"inputTokens":10,"outputTokens":2,"totalTokens":12}},"type":"chunk"},{"chunk":{"type":"usage","usage":{"inputTokens":3,"outputTokens":1,"totalTokens":4}}}"#;
         assert_eq!(extract_usage(line), Some((13, 3, 16)));
-        assert_eq!(extract_usage(r#"{"type":"chunk","chunk":{"type":"text"}}"#), None);
+        assert_eq!(
+            extract_usage(r#"{"type":"chunk","chunk":{"type":"text"}}"#),
+            None
+        );
     }
 
     /// 分类聚合 + token：评估 run 带 category 标签，token 从 executor 日志里累加。
@@ -6767,7 +6469,7 @@ mod tests {
             benchmarks_dir: None,
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         let body = json!({
             "goal": "# t\n\n```yaml acceptance\n- id: f\n  kind: artifact\n  path: f.txt\n  min_bytes: 1\n```\n",
             "workspace": tmp.0.join("ws").display().to_string(),
@@ -6775,9 +6477,10 @@ mod tests {
         });
         let started = start_run(&serde_json::to_vec(&body).unwrap(), &cfg, &queue).unwrap();
         let dir = started["dir"].as_str().unwrap();
-        let state: Value =
-            serde_json::from_str(&std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap())
-                .unwrap();
+        let state: Value = serde_json::from_str(
+            &std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(state["budget"]["max_tokens"], json!(12345));
     }
 
@@ -6800,9 +6503,15 @@ mod tests {
             benchmarks_dir: Some(bench.clone()),
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         run_benchmark(br#"{"suite":"s2"}"#, &cfg, &queue).unwrap();
-        let seeded = tmp.0.join("bench").join("s2").join("t1").join("sub").join("a.txt");
+        let seeded = tmp
+            .0
+            .join("bench")
+            .join("s2")
+            .join("t1")
+            .join("sub")
+            .join("a.txt");
         assert_eq!(std::fs::read_to_string(&seeded).unwrap(), "hello");
 
         // 非法路径必须在写文件前被拒绝。
@@ -6839,7 +6548,10 @@ mod tests {
             .expect("imported suite");
         let body = suite["tasks"][0]["body"].as_str().unwrap();
         assert!(body.contains("示例 1 输入"), "body: {body}");
-        assert!(body.contains("8,7,6,5"), "expected flattened output in cmd: {body}");
+        assert!(
+            body.contains("8,7,6,5"),
+            "expected flattened output in cmd: {body}"
+        );
         let acceptance = crate::state::parse_acceptance(body).expect("acceptance parses");
         assert!(!acceptance.is_empty());
 
@@ -6866,10 +6578,7 @@ mod tests {
         assert_eq!(out["count"], json!(2));
         assert_eq!(out["errors"].as_array().unwrap().len(), 1);
         let suites = load_benchmarks(&bench).unwrap();
-        let ids: Vec<&str> = suites
-            .iter()
-            .filter_map(|s| s["id"].as_str())
-            .collect();
+        let ids: Vec<&str> = suites.iter().filter_map(|s| s["id"].as_str()).collect();
         assert!(
             ids.contains(&"arc-a-v1") && ids.contains(&"arc-b-v1"),
             "{ids:?}"
@@ -6893,7 +6602,7 @@ mod tests {
             benchmarks_dir: None,
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         let body = json!({
             "goal": "# t\n\n```yaml acceptance\n- id: visible\n  kind: artifact\n  path: f.txt\n  min_bytes: 1\n```\n",
             "workspace": tmp.0.join("ws").display().to_string(),
@@ -6906,9 +6615,10 @@ mod tests {
         });
         let started = start_run(&serde_json::to_vec(&body).unwrap(), &cfg, &queue).unwrap();
         let dir = started["dir"].as_str().unwrap();
-        let state: Value =
-            serde_json::from_str(&std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap())
-                .unwrap();
+        let state: Value = serde_json::from_str(
+            &std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap(),
+        )
+        .unwrap();
         let ids: Vec<&str> = state["acceptance"]
             .as_array()
             .unwrap()
@@ -6936,7 +6646,7 @@ mod tests {
             benchmarks_dir: None,
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         let body = json!({
             "goal": "# t\n\n```yaml acceptance\n- id: visible\n  kind: artifact\n  path: f.txt\n  min_bytes: 1\n```\n",
             "workspace": tmp.0.join("ws").display().to_string(),
@@ -6972,9 +6682,24 @@ mod tests {
             });
             std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
         };
-        make("run-a", vec!["bench:x", "category:代码", "task:alpha"], "complete", &[("pass", 2.0)]);
-        make("run-b", vec!["bench:x", "category:代码", "task:beta"], "failed", &[("fail", 1.0)]);
-        make("run-c", vec!["bench:y", "task:gamma"], "complete", &[("pass", 1.0)]);
+        make(
+            "run-a",
+            vec!["bench:x", "category:代码", "task:alpha"],
+            "complete",
+            &[("pass", 2.0)],
+        );
+        make(
+            "run-b",
+            vec!["bench:x", "category:代码", "task:beta"],
+            "failed",
+            &[("fail", 1.0)],
+        );
+        make(
+            "run-c",
+            vec!["bench:y", "task:gamma"],
+            "complete",
+            &[("pass", 1.0)],
+        );
 
         let md = evaluation_report(&root, Some("bench:x"), None, 5);
         assert!(md.starts_with("# 评估报告 · bench:x"), "{md}");
@@ -6985,7 +6710,10 @@ mod tests {
         assert!(md.contains("50%"), "pass rate 1/2:\n{md}");
         assert!(md.contains("首轮通过"), "{md}");
         assert!(md.contains("## 最慢的 5 单"), "{md}");
-        assert!(md.contains("| run-a | alpha | complete | 1 | 2.0s |"), "{md}");
+        assert!(
+            md.contains("| run-a | alpha | complete | 1 | 2.0s |"),
+            "{md}"
+        );
 
         let all = evaluation_report(&root, None, None, 5);
         assert!(all.contains("gamma"), "{all}");
@@ -7038,20 +6766,36 @@ mod tests {
             });
             std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
         };
-        make("r1", vec!["bench:x", "category:代码", "task:a"], "complete", 2.0);
-        make("r2", vec!["bench:x", "category:代码", "task:b"], "failed", 4.0);
+        make(
+            "r1",
+            vec!["bench:x", "category:代码", "task:a"],
+            "complete",
+            2.0,
+        );
+        make(
+            "r2",
+            vec!["bench:x", "category:代码", "task:b"],
+            "failed",
+            4.0,
+        );
         make("r3", vec!["bench:y", "task:c"], "complete", 1.0);
         make("r4", vec!["plain"], "complete", 1.0);
 
         let table = leaderboard(&root);
         let rows = table["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 2, "{table}");
-        let x = rows.iter().find(|r| r["label"] == json!("bench:x")).unwrap();
+        let x = rows
+            .iter()
+            .find(|r| r["label"] == json!("bench:x"))
+            .unwrap();
         assert_eq!(x["total"], json!(2));
         assert_eq!(x["complete"], json!(1));
         assert!((x["passRate"].as_f64().unwrap() - 0.5).abs() < 1e-9);
         assert!((x["avgSeconds"].as_f64().unwrap() - 3.0).abs() < 1e-9);
-        let y = rows.iter().find(|r| r["label"] == json!("bench:y")).unwrap();
+        let y = rows
+            .iter()
+            .find(|r| r["label"] == json!("bench:y"))
+            .unwrap();
         assert_eq!(y["total"], json!(1));
 
         // bench:x 的耗时 [2,4]：中位 3、p90 4
@@ -7059,7 +6803,10 @@ mod tests {
         assert!((x["p90Seconds"].as_f64().unwrap() - 4.0).abs() < 1e-9);
 
         let cats = table["categories"].as_array().unwrap();
-        let code = cats.iter().find(|r| r["category"] == json!("代码")).unwrap();
+        let code = cats
+            .iter()
+            .find(|r| r["category"] == json!("代码"))
+            .unwrap();
         assert_eq!(code["total"], json!(2));
         assert_eq!(code["complete"], json!(1));
     }
@@ -7091,7 +6838,10 @@ mod tests {
         let table = leaderboard(&root);
         let models = table["models"].as_array().unwrap();
         assert_eq!(models.len(), 3, "{table}");
-        let m1 = models.iter().find(|r| r["model"] == json!("p / m1")).unwrap();
+        let m1 = models
+            .iter()
+            .find(|r| r["model"] == json!("p / m1"))
+            .unwrap();
         assert_eq!(m1["total"], json!(1));
         let unknown = models
             .iter()
@@ -7120,7 +6870,7 @@ mod tests {
             benchmarks_dir: None,
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
+        let queue = attach(cfg.clone());
         let body = json!({
             "goal": "# t\n\n```yaml acceptance\n- id: f\n  kind: artifact\n  path: f.txt\n  min_bytes: 1\n```\n",
             "workspace": tmp.0.join("ws").display().to_string(),
@@ -7129,9 +6879,10 @@ mod tests {
         });
         let started = start_run(&serde_json::to_vec(&body).unwrap(), &cfg, &queue).unwrap();
         let dir = started["dir"].as_str().unwrap();
-        let state: Value =
-            serde_json::from_str(&std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap())
-                .unwrap();
+        let state: Value = serde_json::from_str(
+            &std::fs::read_to_string(Path::new(dir).join("state.json")).unwrap(),
+        )
+        .unwrap();
         assert_eq!(state["run_config"]["provider"], json!("custom-provider"));
         assert_eq!(state["run_config"]["model"], json!("custom-model-1"));
     }
@@ -7157,7 +6908,10 @@ mod tests {
         let lines: Vec<&str> = csv.lines().collect();
         assert_eq!(lines[0], "run,task,outcome,rounds,seconds,tokens,model");
         assert_eq!(lines.len(), 2, "{csv}");
-        assert!(lines[1].starts_with("\"run-a\",\"alpha\",\"complete\",1,1.5,0,\"p / m\""), "{csv}");
+        assert!(
+            lines[1].starts_with("\"run-a\",\"alpha\",\"complete\",1,1.5,0,\"p / m\""),
+            "{csv}"
+        );
     }
 
     /// slow 参数：控制「最慢的 N 单」行数（1..20）。
@@ -7207,8 +6961,11 @@ mod tests {
             "outcome": null, "rounds": [], "labels": [],
         });
         std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
-        let status = Command::new("cmd").args(["/C", "exit", "3"]).status().unwrap();
-    let queue = Arc::new(Mutex::new(QueueState::default()));
+        let status = Command::new("cmd")
+            .args(["/C", "exit", "3"])
+            .status()
+            .unwrap();
+        let queue = Arc::new(Mutex::new(QueueState::default()));
         finish_running(dir.to_str().unwrap(), Ok(status), &queue);
 
         let run = Run::load(&dir).unwrap();
@@ -7261,7 +7018,11 @@ mod tests {
             std::fs::write(dir.join("state.json"), state.to_string()).unwrap();
         };
         make("r1", "complete", json!([]));
-        make("r2", "failed", json!([{"id": "grid", "ok": false, "exit_code": 1, "output": "bad"}]));
+        make(
+            "r2",
+            "failed",
+            json!([{"id": "grid", "ok": false, "exit_code": 1, "output": "bad"}]),
+        );
 
         let report = evaluation_report_json(&root, Some("bench:x"), None);
         assert_eq!(report["scorecard"]["total"], json!(2));
@@ -7396,8 +7157,9 @@ mod tests {
             benchmarks_dir: Some(bench),
         };
         // attach() 登记全局配置并建队列：泵线程与进程内引擎共用同一份状态。
-  let queue = attach(cfg.clone());
-        let out = run_benchmark(br#"{"suite":"s1","repeat":2,"model":"m-x"}"#, &cfg, &queue).unwrap();
+        let queue = attach(cfg.clone());
+        let out =
+            run_benchmark(br#"{"suite":"s1","repeat":2,"model":"m-x"}"#, &cfg, &queue).unwrap();
         assert_eq!(out["count"], json!(2));
         let dirs: Vec<String> = out["queued"]
             .as_array()
@@ -7479,8 +7241,10 @@ mod tests {
         let other_dir = make_run(&tmp.0, "run-keep-me");
 
         let mut q = QueueState::default();
-        q.queue.push(json!({"run": "run-cancel-me", "dir": run_dir.display().to_string()}));
-        q.queue.push(json!({"run": "run-keep-me", "dir": other_dir.display().to_string()}));
+        q.queue
+            .push(json!({"run": "run-cancel-me", "dir": run_dir.display().to_string()}));
+        q.queue
+            .push(json!({"run": "run-keep-me", "dir": other_dir.display().to_string()}));
 
         let out = remove_queue_item(&mut q, 0).expect("i=0 should be removable");
         assert_eq!(out["cancelled"], json!(true), "out: {out}");
@@ -7502,7 +7266,10 @@ mod tests {
             .filter(|e| e["type"] == json!("run/cancelled"))
             .collect();
         assert_eq!(cancelled.len(), 1, "events: {events}");
-        assert_eq!(cancelled[0]["data"]["reason"], json!("removed from queue by user"));
+        assert_eq!(
+            cancelled[0]["data"]["reason"],
+            json!("removed from queue by user")
+        );
 
         // 另一单不受影响
         let kept = Run::load(&other_dir).expect("other run still loads");
@@ -7515,7 +7282,8 @@ mod tests {
         let missing = tmp.0.join("run-not-here");
 
         let mut q = QueueState::default();
-        q.queue.push(json!({"run": "run-not-here", "dir": missing.display().to_string()}));
+        q.queue
+            .push(json!({"run": "run-not-here", "dir": missing.display().to_string()}));
 
         let out = remove_queue_item(&mut q, 0).expect("removal itself must still succeed");
         assert_eq!(out["cancelled"], json!(false), "out: {out}");
@@ -7555,10 +7323,7 @@ mod tests {
     }
 
     /// 等子进程退出；超时就把它收掉并返回 None（别让测试挂 60 秒）。
-    fn wait_dead(
-        child: &mut std::process::Child,
-        secs: u64,
-    ) -> Option<std::process::ExitStatus> {
+    fn wait_dead(child: &mut std::process::Child, secs: u64) -> Option<std::process::ExitStatus> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
         loop {
             if let Ok(Some(st)) = child.try_wait() {
@@ -7605,7 +7370,11 @@ mod tests {
         {
             let q = queue.lock().unwrap();
             assert_eq!(q.cancel_requested.as_deref(), Some(dir_text.as_str()));
-            assert_eq!(q.running.as_deref(), Some(dir_text.as_str()), "进程没退之前不许清 running");
+            assert_eq!(
+                q.running.as_deref(),
+                Some(dir_text.as_str()),
+                "进程没退之前不许清 running"
+            );
         }
         let status = wait_dead(&mut child, 10).expect("taskkill /T /F should kill the dummy child");
 
@@ -7634,7 +7403,11 @@ mod tests {
         assert!(q.running.is_none());
         assert!(q.running_pid.is_none());
         assert!(q.cancel_requested.is_none());
-        assert!(q.last_error.is_none(), "no error expected: {:?}", q.last_error);
+        assert!(
+            q.last_error.is_none(),
+            "no error expected: {:?}",
+            q.last_error
+        );
     }
 
     /// 没在跑（或跑的是别的单、或还没有 pid）都要给 400 用的人话错误。
@@ -7651,7 +7424,8 @@ mod tests {
             running_pid: Some(999_999),
             ..Default::default()
         });
-        let err = cancel_run(br#"{"dir":"C:/tmp/run-b"}"#, &other).expect_err("not the running one");
+        let err =
+            cancel_run(br#"{"dir":"C:/tmp/run-b"}"#, &other).expect_err("not the running one");
         assert_eq!(err, "run is not running");
         assert!(other.lock().unwrap().cancel_requested.is_none());
 
@@ -7705,12 +7479,26 @@ mod tests {
 
         // 磁盘：halted 字段删掉（不是置 null），预算抬到 5
         let run = Run::load(&run_dir).expect("run loads after resume");
-        assert!(run.state.get("halted").is_none(), "halted must be gone: {:?}", run.state.get("halted"));
+        assert!(
+            run.state.get("halted").is_none(),
+            "halted must be gone: {:?}",
+            run.state.get("halted")
+        );
         assert_eq!(run.state["budget"]["max_rounds"], json!(5));
-        assert_eq!(run.state["budget"]["rounds_started"], json!(1), "已跑的轮数不能退");
+        assert_eq!(
+            run.state["budget"]["rounds_started"],
+            json!(1),
+            "已跑的轮数不能退"
+        );
         let types = event_types(&run_dir);
-        assert!(types.contains(&"budget/raised".to_owned()), "events: {types:?}");
-        assert!(types.contains(&"run/requeued".to_owned()), "events: {types:?}");
+        assert!(
+            types.contains(&"budget/raised".to_owned()),
+            "events: {types:?}"
+        );
+        assert!(
+            types.contains(&"run/requeued".to_owned()),
+            "events: {types:?}"
+        );
     }
 
     /// 没给 max_rounds 时至少抬到 `rounds_started + 2`。
@@ -7783,10 +7571,16 @@ mod tests {
         });
         let err = resume_run_inner(&body, &queued).expect_err("queued must be refused");
         assert!(err.contains("already queued"), "got: {err}");
-        assert_eq!(queued.lock().unwrap().queue.len(), 1, "队列里不许出现两条同一单");
+        assert_eq!(
+            queued.lock().unwrap().queue.len(),
+            1,
+            "队列里不许出现两条同一单"
+        );
 
         let empty = queue_arc(QueueState::default());
-        let missing = serde_json::to_vec(&json!({"dir": tmp.0.join("run-nope").display().to_string()})).unwrap();
+        let missing =
+            serde_json::to_vec(&json!({"dir": tmp.0.join("run-nope").display().to_string()}))
+                .unwrap();
         let err = resume_run_inner(&missing, &empty).expect_err("missing run must be refused");
         assert!(err.contains("state.json"), "got: {err}");
         assert!(empty.lock().unwrap().queue.is_empty());
@@ -7865,10 +7659,14 @@ mod tests {
                 let value = t.get(key).and_then(|v| v.as_str()).unwrap_or("");
                 assert!(!value.trim().is_empty(), "template missing {key}: {t}");
             }
-            assert!(ids.insert(t["id"].as_str().unwrap().to_owned()), "duplicate id: {t}");
+            assert!(
+                ids.insert(t["id"].as_str().unwrap().to_owned()),
+                "duplicate id: {t}"
+            );
             // body 是「完整任务正文」：harness 的解析器必须能直接读懂
             let body = t["body"].as_str().unwrap();
-            let acceptance = crate::state::parse_acceptance(body).expect("body has an acceptance block");
+            let acceptance =
+                crate::state::parse_acceptance(body).expect("body has an acceptance block");
             assert!(!acceptance.is_empty());
             assert_no_shell_metacharacters(&acceptance, &format!("template {}", t["id"]));
         }
@@ -7898,7 +7696,10 @@ mod tests {
                 let acceptance =
                     crate::state::parse_acceptance(body).expect("body has an acceptance block");
                 assert!(!acceptance.is_empty(), "task: {task}");
-                assert_no_shell_metacharacters(&acceptance, &format!("benchmark task {}", task["id"]));
+                assert_no_shell_metacharacters(
+                    &acceptance,
+                    &format!("benchmark task {}", task["id"]),
+                );
             }
         }
         let arc = suites
@@ -7920,7 +7721,10 @@ mod tests {
         assert_eq!(out["templates"], json!([]));
         assert_eq!(out["categories"], json!([]));
         assert!(
-            out["note"].as_str().unwrap_or("").contains("templates directory not found"),
+            out["note"]
+                .as_str()
+                .unwrap_or("")
+                .contains("templates directory not found"),
             "out: {out}"
         );
 
@@ -7928,7 +7732,10 @@ mod tests {
         let out = templates_response(None);
         assert_eq!(out["templates"], json!([]));
         assert_eq!(out["categories"], json!([]));
-        assert!(out["note"].as_str().unwrap_or("").contains("not found"), "out: {out}");
+        assert!(
+            out["note"].as_str().unwrap_or("").contains("not found"),
+            "out: {out}"
+        );
     }
 
     #[test]
@@ -7963,8 +7770,15 @@ mod tests {
         let out = templates_response(Some(dir));
         assert_eq!(out["categories"], json!(["乙", "甲"]), "out: {out}");
         let templates = out["templates"].as_array().unwrap();
-        let ids: Vec<&str> = templates.iter().map(|t| t["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, vec!["b1", "a1", "a2"], "坏条目/坏文件要跳过，顺序按文件名");
+        let ids: Vec<&str> = templates
+            .iter()
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            vec!["b1", "a1", "a2"],
+            "坏条目/坏文件要跳过，顺序按文件名"
+        );
         // 坏文件不吞掉整体，但要在 note 里留下线索
         let note = out["note"].as_str().unwrap_or("");
         assert!(note.contains("03-broken.json"), "note: {note}");
@@ -7985,7 +7799,10 @@ mod tests {
 
         // 半行补齐之后才发下一帧
         {
-            let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap();
             file.write_all(b"3}\n").unwrap();
         }
         let (lines, offset2) = read_new_lines(&path, offset).expect("read new");
@@ -8004,7 +7821,11 @@ mod tests {
         let path = tmp.0.join("events.jsonl");
         std::fs::write(&path, "{\"a\":1}\r\n\r\n{\"a\":2}\r\n").unwrap();
         let (lines, offset) = read_new_lines(&path, 0).expect("read");
-        assert_eq!(lines, vec!["{\"a\":1}", "{\"a\":2}"], "CRLF 去掉、空行不占帧");
+        assert_eq!(
+            lines,
+            vec!["{\"a\":1}", "{\"a\":2}"],
+            "CRLF 去掉、空行不占帧"
+        );
         assert_eq!(offset, std::fs::metadata(&path).unwrap().len());
     }
 
@@ -8020,6 +7841,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn sse_frames_are_data_lines_and_ping_comments() {
         assert_eq!(
             sse_data_frame("{\"type\":\"run/init\"}"),
@@ -8091,12 +7913,21 @@ mod tests {
         assert_eq!(query_runs(&tmp.0, "q=ws-alpha")["total"], json!(2));
 
         // workspace：路径子串
-        assert_eq!(run_names(&query_runs(&tmp.0, "workspace=ws-beta")), vec!["run-b"]);
+        assert_eq!(
+            run_names(&query_runs(&tmp.0, "workspace=ws-beta")),
+            vec!["run-b"]
+        );
         assert_eq!(query_runs(&tmp.0, "workspace=alpha")["total"], json!(2));
 
         // outcome：精确匹配（大小写不敏感），未结束的不会被 outcome=complete 命中
-        assert_eq!(run_names(&query_runs(&tmp.0, "outcome=complete")), vec!["run-a"]);
-        assert_eq!(run_names(&query_runs(&tmp.0, "outcome=FAILED")), vec!["run-b"]);
+        assert_eq!(
+            run_names(&query_runs(&tmp.0, "outcome=complete")),
+            vec!["run-a"]
+        );
+        assert_eq!(
+            run_names(&query_runs(&tmp.0, "outcome=FAILED")),
+            vec!["run-b"]
+        );
         assert_eq!(query_runs(&tmp.0, "outcome=cancelled")["total"], json!(0));
 
         // 过滤 + total：total 是过滤后、分页前的数
@@ -8125,7 +7956,13 @@ mod tests {
         make_run_with(&tmp.0, "run-x", "# x", &ws, Some("complete"));
         make_run_with(&tmp.0, "run-y", "# y", &ws, Some("failed"));
 
-        assert_eq!(query_runs(&tmp.0, "limit=0")["runs"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            query_runs(&tmp.0, "limit=0")["runs"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         let weird = query_runs(&tmp.0, "limit=abc&offset=-1");
         assert_eq!(weird["total"], json!(2));
         assert_eq!(weird["runs"].as_array().unwrap().len(), 2, "坏数字当没给");
@@ -8135,9 +7972,11 @@ mod tests {
 
     /// serve 测试共用锁：YC_HARNESS_TOKEN 是进程级 env，其它 serve 测试的请求
     /// 不能被它波及；同时避免并发 bind 抢走同一个临时端口。
+    #[cfg(feature = "http")]
     static SERVE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// 起一个真实监听的迷你 serve（固定端口，测试结束后线程与端口自然泄漏，不互相冲突）。
+    #[cfg(feature = "http")]
     fn spawn_serve(tmp: &TempDir, port: u16) -> std::thread::JoinHandle<()> {
         let runs_root = tmp.0.join("runs");
         std::fs::create_dir_all(&runs_root).unwrap();
@@ -8153,6 +7992,7 @@ mod tests {
         })
     }
 
+    #[cfg(feature = "http")]
     fn wait_serve_up(port: u16) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
@@ -8166,6 +8006,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "http")]
     fn http_request(port: u16, request: &str) -> Option<String> {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).ok()?;
         let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
@@ -8184,6 +8025,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn oversized_body_gets_413() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // 8MB 上限：声明 9MB 但不发 body —— 服务端必须在读体之前就拒绝。
@@ -8202,6 +8044,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn half_sent_request_line_times_out_instead_of_blocking_forever() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // 只发请求行的一半（连换行都没有）：10 秒读超时后连接必须被掐掉，
@@ -8212,7 +8055,9 @@ mod tests {
         if !wait_serve_up(port) {
             return;
         }
-        let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else { return };
+        let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
+            return;
+        };
         stream
             .write_all(b"GET /api/h")
             .expect("write partial request line");
@@ -8229,6 +8074,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn token_gate_blocks_and_allows() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = temp_dir("serve-token");
@@ -8257,6 +8103,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn options_preflight_passes_even_with_token_gate() {
         // 浏览器预检不带自定义头：令牌开着也必须先放行 OPTIONS，
         // 否则设了 YC_HARNESS_TOKEN 会让预览页所有 POST/DELETE 卡死在预检。
@@ -8281,7 +8128,10 @@ mod tests {
         let (Some(preflight), Some(post_no_token)) = outcomes else {
             return;
         };
-        assert!(preflight.starts_with("HTTP/1.1 204"), "预检应当 204：{preflight}");
+        assert!(
+            preflight.starts_with("HTTP/1.1 204"),
+            "预检应当 204：{preflight}"
+        );
         assert!(
             preflight.to_ascii_lowercase().contains("x-harness-token"),
             "预检要告诉浏览器自定义头可用：{preflight}"
@@ -8343,7 +8193,10 @@ mod tests {
                 entry: entry.clone(),
             },
         );
-        score_run_cache().lock().unwrap().insert(dir.clone(), score.clone());
+        score_run_cache()
+            .lock()
+            .unwrap()
+            .insert(dir.clone(), score.clone());
 
         let first = scorecard_filtered(root, None, None);
         assert_eq!(first["tokensTotal"], json!(15));
@@ -8370,7 +8223,9 @@ mod tests {
         let path = root.join("scorecard-history.jsonl");
         let mut all = String::new();
         for i in 0..500 {
-            all.push_str(&format!("{{\"at\":\"t{i}\",\"label\":\"bench:x\",\"passRate\":0.5}}\n"));
+            all.push_str(&format!(
+                "{{\"at\":\"t{i}\",\"label\":\"bench:x\",\"passRate\":0.5}}\n"
+            ));
         }
         all.push_str("{\"at\":\"t500\",\"label\":\"bench:y\",\"passRate\":1.0}\n");
         std::fs::write(&path, &all).unwrap();
@@ -8392,13 +8247,21 @@ mod tests {
         let tmp = temp_dir("events-bounded");
         let path = tmp.0.join("events.jsonl");
         // 造 1200 行、明显超过单次 256KB/500 行上限的文件。
-        let line = |i: usize| format!("{{\"seq\":{i},\"type\":\"run/tick\",\"data\":{{\"pad\":\"{}\"}}}}\n", "x".repeat(200));
+        let line = |i: usize| {
+            format!(
+                "{{\"seq\":{i},\"type\":\"run/tick\",\"data\":{{\"pad\":\"{}\"}}}}\n",
+                "x".repeat(200)
+            )
+        };
         let mut all = String::new();
         for i in 0..1200 {
             all.push_str(&line(i));
         }
         std::fs::write(&path, &all).unwrap();
-        assert!(all.len() > MAX_EVENT_BATCH_BYTES, "测试文件要真的超过单次上限");
+        assert!(
+            all.len() > MAX_EVENT_BATCH_BYTES,
+            "测试文件要真的超过单次上限"
+        );
 
         let mut offset = 0u64;
         let mut collected: Vec<String> = Vec::new();
@@ -8422,11 +8285,14 @@ mod tests {
         assert!(batches > 1, "大文件必须分批，不能一次读完");
 
         // 末尾 N 行：omitted 与 start 都要能如实核对。
-        let (start, omitted) = tail_lines_start(&path, 100).unwrap();
-        assert_eq!(omitted, 1100, "1200 行取末尾 100 行应省略 1100 行");
-        let (tail, _, _) = read_new_lines_bounded(&path, start).unwrap();
-        assert_eq!(tail.len(), 100, "从 start 起应正好读到末尾 100 行");
-        assert_eq!(tail[0], line(1100).trim_end().to_owned());
+        #[cfg(feature = "http")]
+        {
+            let (start, omitted) = tail_lines_start(&path, 100).unwrap();
+            assert_eq!(omitted, 1100, "1200 行取末尾 100 行应省略 1100 行");
+            let (tail, _, _) = read_new_lines_bounded(&path, start).unwrap();
+            assert_eq!(tail.len(), 100, "从 start 起应正好读到末尾 100 行");
+            assert_eq!(tail[0], line(1100).trim_end().to_owned());
+        }
     }
 
     #[test]
@@ -8446,11 +8312,13 @@ mod tests {
         let next = first["offset"].as_u64().unwrap();
         let second = events_since(&tmp.0, next);
         assert_eq!(second["truncated"], json!(false), "第二批应追到 EOF");
-        let total = first["lines"].as_array().unwrap().len() + second["lines"].as_array().unwrap().len();
+        let total =
+            first["lines"].as_array().unwrap().len() + second["lines"].as_array().unwrap().len();
         assert_eq!(total, 700, "两批合起来不能丢行");
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn oversized_request_line_gets_431() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = temp_dir("serve-long-line");
@@ -8466,6 +8334,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn too_many_headers_get_431() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = temp_dir("serve-many-headers");
@@ -8484,6 +8353,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn oversized_header_bytes_get_431() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = temp_dir("serve-big-headers");
@@ -8500,6 +8370,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn cors_never_wildcard_and_cross_site_writes_are_refused() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = temp_dir("serve-cors-scope");
@@ -8537,11 +8408,15 @@ mod tests {
                 .contains("access-control-allow-origin: http://127.0.0.1:5199"),
             "{loopback}"
         );
-        assert!(!loopback.contains("Access-Control-Allow-Origin: *"), "{loopback}");
+        assert!(
+            !loopback.contains("Access-Control-Allow-Origin: *"),
+            "{loopback}"
+        );
         // 不在白名单的来源：一律 `null`，不开放账本与提交能力。
         assert!(!evil.contains("Access-Control-Allow-Origin: *"), "{evil}");
         assert!(
-            evil.to_ascii_lowercase().contains("access-control-allow-origin: null"),
+            evil.to_ascii_lowercase()
+                .contains("access-control-allow-origin: null"),
             "{evil}"
         );
         // 跨站预检与跨站写接口都必须在进路由前被拒。
@@ -8550,6 +8425,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "http")]
     fn health_endpoint_serves_cors_for_preview() {
         let _guard = SERVE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = temp_dir("serve-health");
@@ -8562,131 +8438,10 @@ mod tests {
             .expect("health 应有响应");
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
         assert!(
-            response.to_ascii_lowercase().contains("access-control-allow-origin"),
+            response
+                .to_ascii_lowercase()
+                .contains("access-control-allow-origin"),
             "预览页面跨端口取数据需要 CORS：{response}"
         );
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

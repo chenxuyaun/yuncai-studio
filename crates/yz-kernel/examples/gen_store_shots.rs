@@ -57,7 +57,14 @@ fn frame_window(img: &mut RgbaImage) {
     // 导航项
     for i in 0..3 {
         let y = 150 + i * 56;
-        fill(img, 36, y, 66, 40, if i == 0 { [49, 54, 59, 255] } else { INK });
+        fill(
+            img,
+            36,
+            y,
+            66,
+            40,
+            if i == 0 { [49, 54, 59, 255] } else { INK },
+        );
         bar(img, 48, y + 16, 30, 8, SIDEBAR_TEXT);
     }
     // 右侧设置面板
@@ -87,8 +94,23 @@ fn shot_generate() -> RgbaImage {
     let canvas_y = 64;
     let cw = W - 150 - 350 - 44;
     let ch = H - 108;
-    gradient_row(&mut img, canvas_x, canvas_y, cw, ch / 2, [186, 208, 222, 255], [232, 226, 210, 255]);
-    fill(&mut img, canvas_x, canvas_y + ch / 2, cw, ch / 2, [205, 196, 180, 255]);
+    gradient_row(
+        &mut img,
+        canvas_x,
+        canvas_y,
+        cw,
+        ch / 2,
+        [186, 208, 222, 255],
+        [232, 226, 210, 255],
+    );
+    fill(
+        &mut img,
+        canvas_x,
+        canvas_y + ch / 2,
+        cw,
+        ch / 2,
+        [205, 196, 180, 255],
+    );
     // 山
     for i in 0..(cw / 2) {
         let x = canvas_x + i;
@@ -107,7 +129,14 @@ fn shot_generate() -> RgbaImage {
         let y = hy.saturating_sub(i);
         let half = i / 2;
         if y >= canvas_y && hx + half < canvas_x + cw && hx + 72 - half >= canvas_x {
-            bar(&mut img, hx + half - 2, y, 72u32.saturating_sub(half * 2), 3, ACCENT);
+            bar(
+                &mut img,
+                hx + half - 2,
+                y,
+                72u32.saturating_sub(half * 2),
+                3,
+                ACCENT,
+            );
         }
     }
     img
@@ -136,9 +165,23 @@ fn shot_history() -> RgbaImage {
         for col in 0..cols {
             let x = start_x + gap + col as u32 * (card_w + gap);
             let y = start_y + gap + row as u32 * (card_h + gap);
-            fill(&mut img, x, y, card_w, card_h, tints[(row * cols + col) as usize % 4]);
+            fill(
+                &mut img,
+                x,
+                y,
+                card_w,
+                card_h,
+                tints[(row * cols + col) as usize % 4],
+            );
             // 模拟缩略图差异
-            bar(&mut img, x + card_w / 4, y + card_h / 4, card_w / 2, card_h / 2, [217, 211, 201, 255]);
+            bar(
+                &mut img,
+                x + card_w / 4,
+                y + card_h / 4,
+                card_w / 2,
+                card_h / 2,
+                [217, 211, 201, 255],
+            );
         }
     }
     img

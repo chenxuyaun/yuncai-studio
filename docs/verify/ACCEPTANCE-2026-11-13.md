@@ -43,8 +43,8 @@ node 侧断言全部跑在真实生产源码上（node 24 原生 TS 剥离 + `mo
 
 cargo 环境变通（本机沙箱怪癖，普通终端无需）：
 
-- `CARGO_TARGET_DIR=D:\software\code\ideas\yuncai\.build-target`：默认 `target\debug\.cargo-lock` 被低完整性令牌 NO_WRITE_UP 拒绝（os error 5，无 cargo/rustc 进程，陈旧锁）。
-- `TMP`/`TEMP=D:\software\code\ideas\yuncai\.build-target\tmp\w\a\b\c\deeptmp`：层级要深——engine `missing_exe_is_a_hard_error` 会从临时目录向上 4 层找 `target\{profile}\harness-rs.exe`，太浅会误触仓库根 target 而误报（本轮深 TMP 下该测试通过）。见 docs/LAPIAN.md §六。
+- `CARGO_TARGET_DIR=<repo>\.build-target`：默认 `target\debug\.cargo-lock` 被低完整性令牌 NO_WRITE_UP 拒绝（os error 5，无 cargo/rustc 进程，陈旧锁）。
+- `TMP`/`TEMP=<repo>\.build-target\tmp\w\a\b\c\deeptmp`：层级要深——engine `missing_exe_is_a_hard_error` 会从临时目录向上 4 层找 `target\{profile}\harness-rs.exe`，太浅会误触仓库根 target 而误报（本轮深 TMP 下该测试通过）。见 docs/LAPIAN.md §六。
 
 ## 四、环境限制（实测证据，非推测）
 

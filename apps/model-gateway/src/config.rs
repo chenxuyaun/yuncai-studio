@@ -115,20 +115,42 @@ fn import_from_studio() -> StoreFile {
     let mut providers = Vec::new();
     if let Some(items) = value.get("providers").and_then(|v| v.as_array()) {
         for item in items {
-            let Some(id) = item.get("id").and_then(|v| v.as_str()) else { continue };
-            let Some(base) = item.get("baseUrl").and_then(|v| v.as_str()) else { continue };
-            let Some(model) = item.get("model").and_then(|v| v.as_str()) else { continue };
+            let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(base) = item.get("baseUrl").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(model) = item.get("model").and_then(|v| v.as_str()) else {
+                continue;
+            };
             providers.push(Provider {
                 id: id.to_owned(),
-                name: item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
+                name: item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned(),
                 base_url: base.to_owned(),
                 model: model.to_owned(),
-                kind: item.get("kind").and_then(|v| v.as_str()).unwrap_or("chat").to_owned(),
-                provider: item.get("provider").and_then(|v| v.as_str()).unwrap_or("").to_owned(),
+                kind: item
+                    .get("kind")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("chat")
+                    .to_owned(),
+                provider: item
+                    .get("provider")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_owned(),
             });
         }
     }
-    let default_chat_id = value.get("defaultId").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+    let default_chat_id = value
+        .get("defaultId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
     StoreFile {
         providers,
         default_chat_id,
@@ -170,7 +192,10 @@ impl ConfigStore {
             Ok(raw) => serde_json::from_str::<StoreFile>(&raw).unwrap_or_default(),
             Err(_) => {
                 let imported = import_from_studio();
-                let store = Self { root: root.clone(), file: imported };
+                let store = Self {
+                    root: root.clone(),
+                    file: imported,
+                };
                 // 首次运行：把导入结果落盘（密钥仍只在凭据管理器，不复制）
                 let _ = store.persist();
                 return store;
@@ -185,7 +210,8 @@ impl ConfigStore {
 
     fn persist(&self) -> Result<(), String> {
         std::fs::create_dir_all(&self.root).map_err(|e| format!("创建数据目录失败：{e}"))?;
-        let text = serde_json::to_string_pretty(&self.file).map_err(|e| format!("序列化配置失败：{e}"))?;
+        let text =
+            serde_json::to_string_pretty(&self.file).map_err(|e| format!("序列化配置失败：{e}"))?;
         let path = self.root.join("providers.json");
         crate::util::write_atomic(&path, text.as_bytes()).map_err(|e| format!("写入配置失败：{e}"))
     }
@@ -203,7 +229,12 @@ impl ConfigStore {
             .providers
             .iter()
             .find(|p| p.id == self.file.default_chat_id)
-            .or_else(|| self.file.providers.iter().find(|p| p.kind_normalized() == "chat"))
+            .or_else(|| {
+                self.file
+                    .providers
+                    .iter()
+                    .find(|p| p.kind_normalized() == "chat")
+            })
     }
 
     pub fn default_embedding(&self) -> Option<&Provider> {
@@ -211,7 +242,12 @@ impl ConfigStore {
             .providers
             .iter()
             .find(|p| p.id == self.file.default_embedding_id)
-            .or_else(|| self.file.providers.iter().find(|p| p.kind_normalized() == "embedding"))
+            .or_else(|| {
+                self.file
+                    .providers
+                    .iter()
+                    .find(|p| p.kind_normalized() == "embedding")
+            })
     }
 
     pub fn save_provider(
@@ -377,11 +413,20 @@ mod tests {
 
     #[test]
     fn kind_defaults_to_chat() {
-        let p = Provider { kind: String::new(), ..Default::default() };
+        let p = Provider {
+            kind: String::new(),
+            ..Default::default()
+        };
         assert_eq!(p.kind_normalized(), "chat");
-        let p = Provider { kind: "embed".to_owned(), ..Default::default() };
+        let p = Provider {
+            kind: "embed".to_owned(),
+            ..Default::default()
+        };
         assert_eq!(p.kind_normalized(), "chat");
-        let p = Provider { kind: "embedding".to_owned(), ..Default::default() };
+        let p = Provider {
+            kind: "embedding".to_owned(),
+            ..Default::default()
+        };
         assert_eq!(p.kind_normalized(), "embedding");
     }
 }

@@ -724,6 +724,278 @@ fn targets_from_detail(detail: &Value, shot_id: Option<&str>) -> Vec<ScanTarget>
     out
 }
 
+#[inline(never)]
+fn scan_video_stream_findings(
+    path: &Path,
+    duration: f64,
+    fps: f64,
+    options: &CheckupOptions,
+    cancel: &AtomicBool,
+    findings: &mut Vec<CheckupFinding>,
+) -> Result<(), String> {
+    check_cancel(cancel)?;
+    match run_decode_check(path) {
+        Ok(stderr) => {
+            let err_lines: Vec<&str> = stderr
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect();
+            if !err_lines.is_empty() {
+                findings.push(finding(
+                    "technical",
+                    "blocker",
+                    "DECODE_ERROR",
+                    "解码过程中出现错误，成片可能花屏或无法完整播放。",
+                    None,
+                    None,
+                    format!(
+                        "先重新导出为 H.264/AAC MP4；ffmpeg 首条错误：{}",
+                        clip(&err_lines[0], 160)
+                    ),
+                ));
+            }
+        }
+        Err(err) => findings.push(check_failed("decode", &err)),
+    }
+
+    check_cancel(cancel)?;
+    let black_filter = format!(
+        "blackdetect=d={}:pix_th={}",
+        options.black_min_duration, options.black_pix_th
+    );
+    let mut black_ranges: Vec<(f64, f64)> = Vec::new();
+    match run_ffmpeg_filter(path, &["-an"], Some("null"), Some(&black_filter)) {
+        Ok(stderr) => {
+            for (start, end) in parse_blackdetect(&stderr) {
+                let secs = end - start;
+                if secs + 1e-6 < options.black_min_duration {
+                    continue;
+                }
+                black_ranges.push((start, end));
+                findings.push(finding(
+                    "visual",
+                    if secs >= 1.0 { "blocker" } else { "warn" },
+                    "BLACK_FRAMES",
+                    &format!("检测到 {:.2}s 黑帧。", secs),
+                    Some(start),
+                    Some(end),
+                    "剪掉这段黑帧，或回到生成环节补拍。".to_owned(),
+                ));
+            }
+        }
+        Err(err) => findings.push(check_failed("blackdetect", &err)),
+    }
+
+    check_cancel(cancel)?;
+    let freeze_filter = format!(
+        "freezedetect=n={}dB:d={}",
+        options.freeze_noise_db, options.freeze_min_duration
+    );
+    match run_ffmpeg_filter(path, &["-an"], Some("null"), Some(&freeze_filter)) {
+        Ok(stderr) => {
+            let freezes = parse_freezedetect(&stderr, duration);
+            for (start, end) in &freezes {
+                // 黑场本身也会被 freezedetect 命中：只报黑帧，避免同一条问题出现两次。
+                if black_ranges.iter().any(|(black_start, black_end)| {
+                    overlaps((*start, *end), (*black_start, *black_end))
+                }) {
+                    continue;
+                }
+                let secs = end - start;
+                findings.push(finding(
+                    "visual",
+                    if secs >= 2.0 { "blocker" } else { "warn" },
+                    "FROZEN_FRAMES",
+                    &format!("检测到 {:.2}s 画面冻住。", secs),
+                    Some(*start),
+                    Some(*end),
+                    "剪掉冻住段，或回到生成环节重出这一镜。".to_owned(),
+                ));
+            }
+
+            check_cancel(cancel)?;
+            match run_ffmpeg_args(&framemd5_args(path)) {
+                Ok((stdout, _)) => {
+                    let hashes = parse_framemd5(&stdout);
+                    for (start_idx, end_idx) in
+                        find_duplicate_runs(&hashes, options.duplicate_min_extra)
+                    {
+                        let start = start_idx as f64 / fps.max(1.0);
+                        let end = (end_idx + 1) as f64 / fps.max(1.0);
+                        if freezes
+                            .iter()
+                            .any(|(fs, fe)| overlaps((start, end), (*fs, *fe)))
+                        {
+                            continue;
+                        }
+                        findings.push(finding(
+                            "visual",
+                            "info",
+                            "DUPLICATE_FRAMES",
+                            &format!(
+                                "连续 {} 帧完全相同（可能是定格或生成卡帧）。",
+                                end_idx - start_idx + 1
+                            ),
+                            Some(start),
+                            Some(end),
+                            "如果这是有意的定格可以忽略；否则重出这一镜。".to_owned(),
+                        ));
+                    }
+                }
+                Err(err) => findings.push(check_failed("framemd5", &err)),
+            }
+        }
+        Err(err) => findings.push(check_failed("freezedetect", &err)),
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn scan_audio_loudness_findings(
+    path: &Path,
+    options: &CheckupOptions,
+    cancel: &AtomicBool,
+    findings: &mut Vec<CheckupFinding>,
+) -> Result<(), String> {
+    check_cancel(cancel)?;
+    match run_ffmpeg_filter(path, &["-vn"], Some("null"), Some("ebur128=peak=true")) {
+        Ok(stderr) => {
+            if let Some(reading) = parse_ebur128(&stderr) {
+                if let Some(lufs) = reading.integrated_lufs {
+                    let diff = lufs - options.loudness_target;
+                    if diff.abs() > 2.0 {
+                        let (severity, code, text) = if diff < 0.0 {
+                            (
+                                "warn",
+                                "LOUDNESS_LOW",
+                                format!(
+                                    "整体响度偏低（{:.1} LUFS，目标 {:.1}）。",
+                                    lufs, options.loudness_target
+                                ),
+                            )
+                        } else {
+                            (
+                                "warn",
+                                "LOUDNESS_HIGH",
+                                format!(
+                                    "整体响度偏高（{:.1} LUFS，目标 {:.1}）。",
+                                    lufs, options.loudness_target
+                                ),
+                            )
+                        };
+                        findings.push(finding(
+                            "audio",
+                            severity,
+                            code,
+                            &text,
+                            None,
+                            None,
+                            "应用「响度归一」免费修复。".to_owned(),
+                        ));
+                    }
+                }
+                if let Some(peak) = reading.true_peak_dbtp {
+                    if peak > options.true_peak + 0.1 {
+                        findings.push(finding(
+                            "audio",
+                            "warn",
+                            "TRUE_PEAK_HIGH",
+                            &format!(
+                                "真峰值 {:.1} dBTP，超过 {:.1} dBTP 上限，可能削波。",
+                                peak, options.true_peak
+                            ),
+                            None,
+                            None,
+                            "应用「响度归一」免费修复，或回生成环节降低音量。".to_owned(),
+                        ));
+                    }
+                }
+            }
+        }
+        Err(err) => findings.push(check_failed("loudness", &err)),
+    }
+    Ok(())
+}
+
+#[inline(never)]
+fn build_checkup_report(
+    target: CheckupTarget,
+    has_audio: bool,
+    fps: f64,
+    mut findings: Vec<CheckupFinding>,
+    media_warnings: Vec<MediaWarning>,
+) -> CheckupReport {
+    // 给有时间区间的 finding 补帧号，UI 和下游都能直接用。
+    for item in &mut findings {
+        if let Some(start) = item.start_sec {
+            item.start_frame = Some((start * fps.max(1.0)).round() as u64);
+        }
+        if let Some(end) = item.end_sec {
+            item.end_frame = Some((end * fps.max(1.0)).round() as u64);
+        }
+    }
+
+    let blocker = findings.iter().filter(|f| f.severity == "blocker").count() as f64;
+    let warn = findings.iter().filter(|f| f.severity == "warn").count() as f64;
+    let info = findings.iter().filter(|f| f.severity == "info").count() as f64;
+    let score = (100.0 - blocker * 25.0 - warn * 8.0 - info * 1.0).clamp(0.0, 100.0);
+    let verdict = if blocker > 0.0 {
+        "REPAIR_REQUIRED"
+    } else if warn > 0.0 {
+        "PASS_WITH_WARNINGS"
+    } else {
+        "PASS"
+    };
+
+    let mut repair_options = Vec::new();
+    if has_audio && findings.iter().any(|f| f.category == "audio") {
+        repair_options.push(CheckupRepairOption {
+            id: "loudnorm".to_owned(),
+            level: "L2".to_owned(),
+            label: "响度归一到 -14 LUFS".to_owned(),
+            free: true,
+            changes_duration: false,
+            description: "只重编码音频，视频流尽量直接复制；输出后重新测 LUFS/True Peak。"
+                .to_owned(),
+        });
+    }
+    let removable: Vec<(f64, f64)> = findings
+        .iter()
+        .filter(|f| f.code == "BLACK_FRAMES" || f.code == "FROZEN_FRAMES")
+        .filter_map(|f| Some((f.start_sec?, f.end_sec?)))
+        .collect();
+    if !removable.is_empty() {
+        let total: f64 = removable.iter().map(|(s, e)| (e - s).max(0.0)).sum();
+        repair_options.push(CheckupRepairOption {
+            id: "trim_black_freeze".to_owned(),
+            level: "L0".to_owned(),
+            label: "剪掉黑帧/冻帧区间".to_owned(),
+            free: true,
+            changes_duration: true,
+            description: format!(
+                "会剪掉 {:.1}s，成片时长变短；输出后重扫保留区间，确认不再命中黑/冻帧。",
+                total
+            ),
+        });
+    }
+
+    CheckupReport {
+        report_id: format!("chk-{}", short_id()),
+        target,
+        verdict: verdict.to_owned(),
+        score: round2(score),
+        findings,
+        media_warnings,
+        repair_options,
+        verify: None,
+        created_at: now_secs(),
+        engine: ENGINE.to_owned(),
+        guarantee: "技术层体检；修复会重新编码，保留段做重扫/时长/可播放校验，不承诺逐帧字节一致。"
+            .to_owned(),
+    }
+}
+
 fn scan_file(
     path: &Path,
     story_id: Option<&str>,
@@ -817,252 +1089,20 @@ fn scan_file(
             "换一个含视频轨的 MP4/WebM 再试。".to_owned(),
         ));
     } else {
-        check_cancel(cancel)?;
-        match run_decode_check(path) {
-            Ok(stderr) => {
-                let err_lines: Vec<&str> = stderr
-                    .lines()
-                    .map(str::trim)
-                    .filter(|line| !line.is_empty())
-                    .collect();
-                if !err_lines.is_empty() {
-                    findings.push(finding(
-                        "technical",
-                        "blocker",
-                        "DECODE_ERROR",
-                        "解码过程中出现错误，成片可能花屏或无法完整播放。",
-                        None,
-                        None,
-                        format!(
-                            "先重新导出为 H.264/AAC MP4；ffmpeg 首条错误：{}",
-                            clip(&err_lines[0], 160)
-                        ),
-                    ));
-                }
-            }
-            Err(err) => findings.push(check_failed("decode", &err)),
-        }
-
-        check_cancel(cancel)?;
-        let black_filter = format!(
-            "blackdetect=d={}:pix_th={}",
-            options.black_min_duration, options.black_pix_th
-        );
-        let mut black_ranges: Vec<(f64, f64)> = Vec::new();
-        match run_ffmpeg_filter(path, &["-an"], Some("null"), Some(&black_filter)) {
-            Ok(stderr) => {
-                for (start, end) in parse_blackdetect(&stderr) {
-                    let secs = end - start;
-                    if secs + 1e-6 < options.black_min_duration {
-                        continue;
-                    }
-                    black_ranges.push((start, end));
-                    findings.push(finding(
-                        "visual",
-                        if secs >= 1.0 { "blocker" } else { "warn" },
-                        "BLACK_FRAMES",
-                        &format!("检测到 {:.2}s 黑帧。", secs),
-                        Some(start),
-                        Some(end),
-                        "剪掉这段黑帧，或回到生成环节补拍。".to_owned(),
-                    ));
-                }
-            }
-            Err(err) => findings.push(check_failed("blackdetect", &err)),
-        }
-
-        check_cancel(cancel)?;
-        let freeze_filter = format!(
-            "freezedetect=n={}dB:d={}",
-            options.freeze_noise_db, options.freeze_min_duration
-        );
-        match run_ffmpeg_filter(path, &["-an"], Some("null"), Some(&freeze_filter)) {
-            Ok(stderr) => {
-                let freezes = parse_freezedetect(&stderr, duration);
-                for (start, end) in &freezes {
-                    // 黑场本身也会被 freezedetect 命中：只报黑帧，避免同一条问题出现两次。
-                    if black_ranges.iter().any(|(black_start, black_end)| {
-                        overlaps((*start, *end), (*black_start, *black_end))
-                    }) {
-                        continue;
-                    }
-                    let secs = end - start;
-                    findings.push(finding(
-                        "visual",
-                        if secs >= 2.0 { "blocker" } else { "warn" },
-                        "FROZEN_FRAMES",
-                        &format!("检测到 {:.2}s 画面冻住。", secs),
-                        Some(*start),
-                        Some(*end),
-                        "剪掉冻住段，或回到生成环节重出这一镜。".to_owned(),
-                    ));
-                }
-
-                check_cancel(cancel)?;
-                match run_ffmpeg_args(&framemd5_args(path)) {
-                    Ok((stdout, _)) => {
-                        let hashes = parse_framemd5(&stdout);
-                        for (start_idx, end_idx) in
-                            find_duplicate_runs(&hashes, options.duplicate_min_extra)
-                        {
-                            let start = start_idx as f64 / fps.max(1.0);
-                            let end = (end_idx + 1) as f64 / fps.max(1.0);
-                            if freezes
-                                .iter()
-                                .any(|(fs, fe)| overlaps((start, end), (*fs, *fe)))
-                            {
-                                continue;
-                            }
-                            findings.push(finding(
-                                "visual",
-                                "info",
-                                "DUPLICATE_FRAMES",
-                                &format!(
-                                    "连续 {} 帧完全相同（可能是定格或生成卡帧）。",
-                                    end_idx - start_idx + 1
-                                ),
-                                Some(start),
-                                Some(end),
-                                "如果这是有意的定格可以忽略；否则重出这一镜。".to_owned(),
-                            ));
-                        }
-                    }
-                    Err(err) => findings.push(check_failed("framemd5", &err)),
-                }
-            }
-            Err(err) => findings.push(check_failed("freezedetect", &err)),
-        }
+        scan_video_stream_findings(path, duration, fps, options, cancel, &mut findings)?;
     }
 
     if has_audio {
-        check_cancel(cancel)?;
-        match run_ffmpeg_filter(path, &["-vn"], Some("null"), Some("ebur128=peak=true")) {
-            Ok(stderr) => {
-                if let Some(reading) = parse_ebur128(&stderr) {
-                    if let Some(lufs) = reading.integrated_lufs {
-                        let diff = lufs - options.loudness_target;
-                        if diff.abs() > 2.0 {
-                            let (severity, code, text) = if diff < 0.0 {
-                                (
-                                    "warn",
-                                    "LOUDNESS_LOW",
-                                    format!(
-                                        "整体响度偏低（{:.1} LUFS，目标 {:.1}）。",
-                                        lufs, options.loudness_target
-                                    ),
-                                )
-                            } else {
-                                (
-                                    "warn",
-                                    "LOUDNESS_HIGH",
-                                    format!(
-                                        "整体响度偏高（{:.1} LUFS，目标 {:.1}）。",
-                                        lufs, options.loudness_target
-                                    ),
-                                )
-                            };
-                            findings.push(finding(
-                                "audio",
-                                severity,
-                                code,
-                                &text,
-                                None,
-                                None,
-                                "应用「响度归一」免费修复。".to_owned(),
-                            ));
-                        }
-                    }
-                    if let Some(peak) = reading.true_peak_dbtp {
-                        if peak > options.true_peak + 0.1 {
-                            findings.push(finding(
-                                "audio",
-                                "warn",
-                                "TRUE_PEAK_HIGH",
-                                &format!(
-                                    "真峰值 {:.1} dBTP，超过 {:.1} dBTP 上限，可能削波。",
-                                    peak, options.true_peak
-                                ),
-                                None,
-                                None,
-                                "应用「响度归一」免费修复，或回生成环节降低音量。".to_owned(),
-                            ));
-                        }
-                    }
-                }
-            }
-            Err(err) => findings.push(check_failed("loudness", &err)),
-        }
+        scan_audio_loudness_findings(path, options, cancel, &mut findings)?;
     }
 
-    // 给有时间区间的 finding 补帧号，UI 和下游都能直接用。
-    for item in &mut findings {
-        if let Some(start) = item.start_sec {
-            item.start_frame = Some((start * fps.max(1.0)).round() as u64);
-        }
-        if let Some(end) = item.end_sec {
-            item.end_frame = Some((end * fps.max(1.0)).round() as u64);
-        }
-    }
-
-    let blocker = findings.iter().filter(|f| f.severity == "blocker").count() as f64;
-    let warn = findings.iter().filter(|f| f.severity == "warn").count() as f64;
-    let info = findings.iter().filter(|f| f.severity == "info").count() as f64;
-    let score = (100.0 - blocker * 25.0 - warn * 8.0 - info * 1.0).clamp(0.0, 100.0);
-    let verdict = if blocker > 0.0 {
-        "REPAIR_REQUIRED"
-    } else if warn > 0.0 {
-        "PASS_WITH_WARNINGS"
-    } else {
-        "PASS"
-    };
-
-    let mut repair_options = Vec::new();
-    if has_audio && findings.iter().any(|f| f.category == "audio") {
-        repair_options.push(CheckupRepairOption {
-            id: "loudnorm".to_owned(),
-            level: "L2".to_owned(),
-            label: "响度归一到 -14 LUFS".to_owned(),
-            free: true,
-            changes_duration: false,
-            description: "只重编码音频，视频流尽量直接复制；输出后重新测 LUFS/True Peak。"
-                .to_owned(),
-        });
-    }
-    let removable: Vec<(f64, f64)> = findings
-        .iter()
-        .filter(|f| f.code == "BLACK_FRAMES" || f.code == "FROZEN_FRAMES")
-        .filter_map(|f| Some((f.start_sec?, f.end_sec?)))
-        .collect();
-    if !removable.is_empty() {
-        let total: f64 = removable.iter().map(|(s, e)| (e - s).max(0.0)).sum();
-        repair_options.push(CheckupRepairOption {
-            id: "trim_black_freeze".to_owned(),
-            level: "L0".to_owned(),
-            label: "剪掉黑帧/冻帧区间".to_owned(),
-            free: true,
-            changes_duration: true,
-            description: format!(
-                "会剪掉 {:.1}s，成片时长变短；输出后重扫保留区间，确认不再命中黑/冻帧。",
-                total
-            ),
-        });
-    }
-
-    let report = CheckupReport {
-        report_id: format!("chk-{}", short_id()),
+    Ok(build_checkup_report(
         target,
-        verdict: verdict.to_owned(),
-        score: round2(score),
+        has_audio,
+        fps,
         findings,
         media_warnings,
-        repair_options,
-        verify: None,
-        created_at: now_secs(),
-        engine: ENGINE.to_owned(),
-        guarantee: "技术层体检；修复会重新编码，保留段做重扫/时长/可播放校验，不承诺逐帧字节一致。"
-            .to_owned(),
-    };
-    Ok(report)
+    ))
 }
 
 struct BasicProbe {
@@ -1596,7 +1636,7 @@ fn parse_dimensions(stderr: &str) -> Option<(u32, u32)> {
         if !line.contains("Video:") {
             continue;
         }
-        for token in line.split(|c: char| c == ',' || c == ' ' || c == '[' || c == ']') {
+        for token in line.split([',', ' ', '[', ']']) {
             let token = token.trim();
             if let Some((w, h)) = token.split_once('x') {
                 if let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>()) {
@@ -2105,7 +2145,8 @@ mod tests {
         assert_eq!(res["segmentCount"].as_u64(), Some(1));
         let job_path = PathBuf::from(res["jobPath"].as_str().unwrap());
         assert!(job_path.is_file());
-        let parsed: Value = serde_json::from_str(&std::fs::read_to_string(&job_path).unwrap()).unwrap();
+        let parsed: Value =
+            serde_json::from_str(&std::fs::read_to_string(&job_path).unwrap()).unwrap();
         assert_eq!(parsed["format"], "yuncai-redraw-job/v1");
         assert_eq!(parsed["segments"].as_array().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&root);

@@ -64,7 +64,10 @@ pub fn verify(run_dir: &Path, round: u32) -> (i32, Vec<String>) {
 
     let mut disagree = 0;
     for item in &fresh {
-        let id = item.get("acceptance_id").and_then(|v| v.as_str()).unwrap_or("?");
+        let id = item
+            .get("acceptance_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("?");
         let old = recorded
             .iter()
             .find(|e| e.get("acceptance_id").and_then(|v| v.as_str()) == Some(id))
@@ -77,11 +80,15 @@ pub fn verify(run_dir: &Path, round: u32) -> (i32, Vec<String>) {
             }
             Some(before) => {
                 disagree += 1;
-                out.push(format!("{id}: recorded ok={before}, now ok={now} -- DISAGREE"));
+                out.push(format!(
+                    "{id}: recorded ok={before}, now ok={now} -- DISAGREE"
+                ));
             }
             None => {
                 disagree += 1;
-                out.push(format!("{id}: no recorded result, now ok={now} -- DISAGREE"));
+                out.push(format!(
+                    "{id}: no recorded result, now ok={now} -- DISAGREE"
+                ));
             }
         }
     }
@@ -143,14 +150,22 @@ pub fn diagnose(run_dir: &Path) -> (bool, Vec<Value>, Option<String>) {
         push(
             "ledger_gap",
             "high",
-            format!("{} round(s) started but only {} recorded", started, rounds.len()),
+            format!(
+                "{} round(s) started but only {} recorded",
+                started,
+                rounds.len()
+            ),
         );
     }
 
     for r in &rounds {
         let n = r.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
         if !run.round_dir(n).join("audit.json").exists() {
-            push("missing_audit", "high", format!("round {n} has no audit.json"));
+            push(
+                "missing_audit",
+                "high",
+                format!("round {n} has no audit.json"),
+            );
         }
         if r.get("verdict").and_then(|v| v.as_str()) == Some("pass")
             && r.get("verified").and_then(|v| v.as_bool()) != Some(true)
@@ -204,7 +219,11 @@ pub fn diagnose(run_dir: &Path) -> (bool, Vec<Value>, Option<String>) {
     }
 
     if run.acceptance().is_empty() {
-        push("no_acceptance", "medium", "state.acceptance is empty".to_owned());
+        push(
+            "no_acceptance",
+            "medium",
+            "state.acceptance is empty".to_owned(),
+        );
     }
 
     (problems.is_empty(), problems, None)

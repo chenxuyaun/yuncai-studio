@@ -8,4 +8,4 @@ license.workspace = true
 eframe.workspace = true
 image.workspace = true
 rfd = "0.15"
-yz-kernel.workspace = true
+yz-kernel = { workspace = true, features = ["egui"] }

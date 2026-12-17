@@ -61,7 +61,8 @@ fn save_state(data_root: &Path, state: &LocalUpdateState) -> Result<(), String> 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建更新状态目录失败：{e}"))?;
     }
-    let text = serde_json::to_string_pretty(state).map_err(|e| format!("序列化更新状态失败：{e}"))?;
+    let text =
+        serde_json::to_string_pretty(state).map_err(|e| format!("序列化更新状态失败：{e}"))?;
     fs::write(&path, text).map_err(|e| format!("写入更新状态失败：{e}"))
 }
 
@@ -76,11 +77,14 @@ fn file_mtime_secs(path: &Path) -> u64 {
 
 fn file_sha256_hex(path: &Path) -> Result<String, String> {
     use std::io::Read;
-    let mut file = fs::File::open(path).map_err(|e| format!("读取文件失败（{}）：{e}", path.display()))?;
+    let mut file =
+        fs::File::open(path).map_err(|e| format!("读取文件失败（{}）：{e}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = file.read(&mut buf).map_err(|e| format!("读取文件失败：{e}"))?;
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("读取文件失败：{e}"))?;
         if n == 0 {
             break;
         }
@@ -102,11 +106,7 @@ pub fn resolve_workspace_root() -> Option<PathBuf> {
     }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let root = manifest_dir.parent()?.parent()?.parent()?.to_path_buf();
-    if root.is_dir() {
-        Some(root)
-    } else {
-        None
-    }
+    if root.is_dir() { Some(root) } else { None }
 }
 
 /// 在 `<workspace>/target/release/bundle/nsis/` 中寻找最新的 `*-setup.exe`（优先 `云章工作室_`）。
@@ -152,7 +152,10 @@ fn strip_windows_verbatim_prefix(path: &Path) -> String {
 }
 
 /// 核验安装包必须严格位于 `<workspace>/target/release/bundle/nsis/` 下且以 `-setup.exe` 结尾。
-fn verify_installer_within_nsis(workspace_root: &Path, installer: &Path) -> Result<PathBuf, String> {
+fn verify_installer_within_nsis(
+    workspace_root: &Path,
+    installer: &Path,
+) -> Result<PathBuf, String> {
     let nsis_root = workspace_root
         .join("target")
         .join("release")
@@ -260,7 +263,9 @@ pub fn check_local_update_with(
     }
 
     let state = load_state(data_root);
-    if !setup_sha.is_empty() && state.last_applied_setup_sha256.as_deref() == Some(setup_sha.as_str()) {
+    if !setup_sha.is_empty()
+        && state.last_applied_setup_sha256.as_deref() == Some(setup_sha.as_str())
+    {
         return LocalUpdateStatus {
             has_update: false,
             can_auto_apply: is_desktop_exe,
@@ -423,7 +428,13 @@ pub fn spawn_local_update(data_root: &Path) -> Result<ApplyLocalUpdateResult, St
         );
 
         std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script])
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                ps_script,
+            ])
             .env("YC_WAIT_PID", pid.to_string())
             .env("YC_SETUP_EXE", &setup_arg)
             .env("YC_RELAUNCH_EXE", &relaunch_arg)
@@ -468,7 +479,11 @@ mod tests {
         let root = temp_dir("detect");
         let data = root.join("data");
         let ws = root.join("ws");
-        let nsis = ws.join("target").join("release").join("bundle").join("nsis");
+        let nsis = ws
+            .join("target")
+            .join("release")
+            .join("bundle")
+            .join("nsis");
         fs::create_dir_all(&nsis).unwrap();
         fs::create_dir_all(ws.join("target").join("release")).unwrap();
 
@@ -483,8 +498,17 @@ mod tests {
         fs::write(&setup, b"nsis-installer-payload-v2").unwrap();
 
         let status = check_local_update_with(&data, Some(&ws), &current_exe);
-        assert!(status.has_update, "different release binary should trigger update: {status:?}");
-        assert!(status.installer_path.as_deref().unwrap().ends_with("云章工作室_0.1.0_x64-setup.exe"));
+        assert!(
+            status.has_update,
+            "different release binary should trigger update: {status:?}"
+        );
+        assert!(
+            status
+                .installer_path
+                .as_deref()
+                .unwrap()
+                .ends_with("云章工作室_0.1.0_x64-setup.exe")
+        );
 
         // 模拟应用完该安装包后再次检测，不应重复提示
         let sha = file_sha256_hex(&setup).unwrap();
@@ -503,7 +527,10 @@ mod tests {
         let _ = fs::remove_file(state_file(&data));
         fs::write(&current_exe, b"new-binary-v2").unwrap();
         let synced = check_local_update_with(&data, Some(&ws), &current_exe);
-        assert!(!synced.has_update, "matching release exe sha must report up to date");
+        assert!(
+            !synced.has_update,
+            "matching release exe sha must report up to date"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -512,7 +539,11 @@ mod tests {
     fn refuses_installer_outside_nsis_dir() {
         let root = temp_dir("guard");
         let ws = root.join("ws");
-        let nsis = ws.join("target").join("release").join("bundle").join("nsis");
+        let nsis = ws
+            .join("target")
+            .join("release")
+            .join("bundle")
+            .join("nsis");
         fs::create_dir_all(&nsis).unwrap();
         let evil = root.join("evil-setup.exe");
         fs::write(&evil, b"x").unwrap();
@@ -565,8 +596,12 @@ mod tests {
             .expect("spawn powershell");
         let status = child.wait().expect("wait powershell");
         assert!(status.success(), "powershell exited with {status}");
-        let content = fs::read_to_string(&marker).expect("powershell must actually execute -Command");
-        assert!(content.trim().contains("OK"), "unexpected content: {content}");
+        let content =
+            fs::read_to_string(&marker).expect("powershell must actually execute -Command");
+        assert!(
+            content.trim().contains("OK"),
+            "unexpected content: {content}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

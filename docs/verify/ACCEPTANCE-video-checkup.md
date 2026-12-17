@@ -60,7 +60,7 @@ API 验收实际断言：
 ## 4. 复跑命令
 
 ```powershell
-cd D:\software\code\ideas\yuncai
+cd <repo>
 cargo test -p yuncai-studio --lib video_checkup
 npm --prefix apps/studio run test:unit
 cargo build -p yuncai-studio --bin saios_server

@@ -191,7 +191,12 @@ mod tests {
         // 依次提交 Shot 1..11，让 Shot 11 的 Commit Hook 写入苏离对 clu_ring_01 的 knows 认知
         for i in 1..=11 {
             let sid = format!("sh_{i:03}");
-            let tid = run_shot_to_reviewed(&mut db, &sid, PROTOCOL_VOLCENGINE_SEEDREAM, &format!("end_{sid}"));
+            let tid = run_shot_to_reviewed(
+                &mut db,
+                &sid,
+                PROTOCOL_VOLCENGINE_SEEDREAM,
+                &format!("end_{sid}"),
+            );
             commit_shot_take(&mut db, &sid, &tid, None).unwrap();
             dispatch_outbox(&mut db).unwrap();
         }
@@ -254,7 +259,11 @@ mod tests {
 
         let clue_status: String = db
             .conn()
-            .query_row("SELECT status FROM clues WHERE clue_id = 'clu_ring_01'", [], |r| r.get(0))
+            .query_row(
+                "SELECT status FROM clues WHERE clue_id = 'clu_ring_01'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(clue_status, "planted");
 
@@ -272,15 +281,25 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert!(ring_state_json.contains("worn_by:ent_char_lin"), "got: {ring_state_json}");
+        assert!(
+            ring_state_json.contains("worn_by:ent_char_lin"),
+            "got: {ring_state_json}"
+        );
 
         // 4. 模拟崩溃重放 Outbox（将 ev3 强行置回 pending）：hook_executions 幂等保护必须 100% 跳过，不产生重复状态
         let before_states: i64 = db
             .conn()
-            .query_row("SELECT COUNT(*) FROM asset_story_states WHERE asset_id = 'ast_prop_ring'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM asset_story_states WHERE asset_id = 'ast_prop_ring'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         db.conn()
-            .execute("UPDATE event_outbox SET status = 'processing' WHERE event_id = ?1", params![ev3])
+            .execute(
+                "UPDATE event_outbox SET status = 'processing' WHERE event_id = ?1",
+                params![ev3],
+            )
             .unwrap();
         let (reset_cnt, _) = reconcile_on_startup(&mut db).unwrap();
         assert_eq!(reset_cnt, 1);
@@ -288,7 +307,11 @@ mod tests {
         assert!(replay.hooks_skipped_idempotent >= 3);
         let after_states: i64 = db
             .conn()
-            .query_row("SELECT COUNT(*) FROM asset_story_states WHERE asset_id = 'ast_prop_ring'", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM asset_story_states WHERE asset_id = 'ast_prop_ring'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(before_states, after_states);
     }
@@ -301,7 +324,12 @@ mod tests {
         // 将全部 12 镜跑完并提交
         for i in 1..=12 {
             let sid = format!("sh_{i:03}");
-            let tid = run_shot_to_reviewed(&mut db, &sid, PROTOCOL_VOLCENGINE_SEEDREAM, &format!("end_{sid}"));
+            let tid = run_shot_to_reviewed(
+                &mut db,
+                &sid,
+                PROTOCOL_VOLCENGINE_SEEDREAM,
+                &format!("end_{sid}"),
+            );
             commit_shot_take(&mut db, &sid, &tid, None).unwrap();
             dispatch_outbox(&mut db).unwrap();
         }
@@ -329,7 +357,11 @@ mod tests {
 
         for stale_id in ["sh_003", "sh_004", "sh_011"] {
             let s = load_shot(db.conn(), stale_id).unwrap();
-            assert_eq!(s.lifecycle_state, ShotLifecycleState::Stale, "{stale_id} should be stale");
+            assert_eq!(
+                s.lifecycle_state,
+                ShotLifecycleState::Stale,
+                "{stale_id} should be stale"
+            );
         }
         let s12 = load_shot(db.conn(), "sh_012").unwrap();
         assert_eq!(s12.lifecycle_state, ShotLifecycleState::Committed);
@@ -339,7 +371,9 @@ mod tests {
                 .unwrap_or_default()
                 .starts_with("stale_pinned:")
         );
-        for untouched in ["sh_001", "sh_002", "sh_005", "sh_006", "sh_007", "sh_008", "sh_009", "sh_010"] {
+        for untouched in [
+            "sh_001", "sh_002", "sh_005", "sh_006", "sh_007", "sh_008", "sh_009", "sh_010",
+        ] {
             let s = load_shot(db.conn(), untouched).unwrap();
             assert_eq!(
                 s.lifecycle_state,
@@ -554,7 +588,8 @@ mod tests {
             VideoCancelOutcome::Cancelled
         );
 
-        let tmp_dir = std::env::temp_dir().join(format!("yz-sv-test-{}", uuid::Uuid::new_v4().simple()));
+        let tmp_dir =
+            std::env::temp_dir().join(format!("yz-sv-test-{}", uuid::Uuid::new_v4().simple()));
         let good_path = tmp_dir.join("seedance.mp4");
         let dl = download_video_verified(&download_url, None, &good_path).unwrap();
         assert!(dl.magic_valid);
@@ -581,7 +616,8 @@ mod tests {
 
         // 3. 验证魔数防护：HTML 错误页必须被拒收，不能污染落盘文件
         let bad_path = tmp_dir.join("bad.mp4");
-        let bad_res = download_video_verified(&format!("{base_url}/files/bad.html"), None, &bad_path);
+        let bad_res =
+            download_video_verified(&format!("{base_url}/files/bad.html"), None, &bad_path);
         assert!(bad_res.is_err());
         assert!(!bad_path.exists());
 
@@ -609,7 +645,9 @@ mod tests {
         let story_id = seed_golden_12_shot_story(&mut db).unwrap();
 
         // 1. 初始时间片（D1·#10）：林砚与苏离对 clu_ring_01 均为 unaware
-        let snap_init = query_nkg_snapshot(db.conn(), &story_id, Some(StoryClock::new(1, "NIGHT", 10))).unwrap();
+        let snap_init =
+            query_nkg_snapshot(db.conn(), &story_id, Some(StoryClock::new(1, "NIGHT", 10)))
+                .unwrap();
         assert!(snap_init.relations.len() >= 2);
         assert!(snap_init.event_edges.len() >= 4);
         let lin_init = snap_init
@@ -643,9 +681,19 @@ mod tests {
         )
         .unwrap();
 
-        let snap_70 = query_nkg_snapshot(db.conn(), &story_id, Some(StoryClock::new(1, "NIGHT", 70))).unwrap();
-        let lin_70 = snap_70.epistemic_matrix.iter().find(|c| c.character_entity_id == "ent_char_lin").unwrap();
-        let su_70 = snap_70.epistemic_matrix.iter().find(|c| c.character_entity_id == "ent_char_su").unwrap();
+        let snap_70 =
+            query_nkg_snapshot(db.conn(), &story_id, Some(StoryClock::new(1, "NIGHT", 70)))
+                .unwrap();
+        let lin_70 = snap_70
+            .epistemic_matrix
+            .iter()
+            .find(|c| c.character_entity_id == "ent_char_lin")
+            .unwrap();
+        let su_70 = snap_70
+            .epistemic_matrix
+            .iter()
+            .find(|c| c.character_entity_id == "ent_char_su")
+            .unwrap();
         assert_eq!(lin_70.epistemic_state, "knows");
         assert_eq!(su_70.epistemic_state, "unaware");
         assert!(
@@ -655,7 +703,9 @@ mod tests {
                 .any(|r| r.relation_type == "enemy" && r.active_at_clock)
         );
 
-        let snap_100 = query_nkg_snapshot(db.conn(), &story_id, Some(StoryClock::new(1, "NIGHT", 100))).unwrap();
+        let snap_100 =
+            query_nkg_snapshot(db.conn(), &story_id, Some(StoryClock::new(1, "NIGHT", 100)))
+                .unwrap();
         assert!(
             snap_100
                 .relations
@@ -678,7 +728,12 @@ mod tests {
 
         for i in 1..=5 {
             let sid = format!("sh_{i:03}");
-            let tid = run_shot_to_reviewed(&mut db, &sid, PROTOCOL_VOLCENGINE_SEEDREAM, &format!("end_{sid}"));
+            let tid = run_shot_to_reviewed(
+                &mut db,
+                &sid,
+                PROTOCOL_VOLCENGINE_SEEDREAM,
+                &format!("end_{sid}"),
+            );
             commit_shot_take(&mut db, &sid, &tid, None).unwrap();
             dispatch_outbox(&mut db).unwrap();
         }
@@ -695,17 +750,33 @@ mod tests {
         )
         .unwrap();
         dispatch_outbox(&mut db).unwrap();
-        assert_eq!(load_shot(db.conn(), "sh_005").unwrap().lifecycle_state, ShotLifecycleState::Stale);
-        assert_eq!(load_shot(db.conn(), "sh_003").unwrap().lifecycle_state, ShotLifecycleState::Committed);
+        assert_eq!(
+            load_shot(db.conn(), "sh_005").unwrap().lifecycle_state,
+            ShotLifecycleState::Stale
+        );
+        assert_eq!(
+            load_shot(db.conn(), "sh_003").unwrap().lifecycle_state,
+            ShotLifecycleState::Committed
+        );
 
         // 撤回 Shot 3 提交 → Shot 3 回退 reviewed，下游已提交的 Shot 4 变 stale，线索回退 planned
         rollback_shot_commit(&mut db, "sh_003").unwrap();
         dispatch_outbox(&mut db).unwrap();
-        assert_eq!(load_shot(db.conn(), "sh_003").unwrap().lifecycle_state, ShotLifecycleState::Reviewed);
-        assert_eq!(load_shot(db.conn(), "sh_004").unwrap().lifecycle_state, ShotLifecycleState::Stale);
+        assert_eq!(
+            load_shot(db.conn(), "sh_003").unwrap().lifecycle_state,
+            ShotLifecycleState::Reviewed
+        );
+        assert_eq!(
+            load_shot(db.conn(), "sh_004").unwrap().lifecycle_state,
+            ShotLifecycleState::Stale
+        );
         let clue_st: String = db
             .conn()
-            .query_row("SELECT status FROM clues WHERE clue_id = 'clu_ring_01'", [], |r| r.get(0))
+            .query_row(
+                "SELECT status FROM clues WHERE clue_id = 'clu_ring_01'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(clue_st, "planned");
     }
@@ -743,7 +814,8 @@ mod tests {
         assert!(
             pack.degraded_slots
                 .iter()
-                .any(|d| d.asset_id.as_deref() == Some("ast_loc_study") && d.reason == "excluded_by_director")
+                .any(|d| d.asset_id.as_deref() == Some("ast_loc_study")
+                    && d.reason == "excluded_by_director")
         );
         let dep_cnt: i64 = db
             .conn()
@@ -795,7 +867,9 @@ mod tests {
         // 注入 L2 + L3 视觉核验 Blocker（人物身份漂移）→ 首次进入 RepairRequired
         let signals = ExternalTierSignals {
             l2_trace: Some(json!({"status": "ok", "source": "typesafe_jev", "escalateToL3": true})),
-            l3_trace: Some(json!({"status": "ok", "model": "vlm-test", "inspectedFrames": ["first", "middle", "last"]})),
+            l3_trace: Some(
+                json!({"status": "ok", "model": "vlm-test", "inspectedFrames": ["first", "middle", "last"]}),
+            ),
             extra_findings: vec![make_jev_finding(
                 JevDomain::Visual,
                 FindingSeverity::Blocker,
@@ -810,13 +884,19 @@ mod tests {
         assert_eq!(r1.verdict, JevVerdict::RepairRequired);
         assert_eq!(r1.tier_trace["l2"]["source"], "typesafe_jev");
         assert_eq!(r1.tier_trace["l3"]["status"], "ok");
-        assert_eq!(r1.repair_plan.as_ref().unwrap().action, RepairAction::RecompileMotionPrompt);
+        assert_eq!(
+            r1.repair_plan.as_ref().unwrap().action,
+            RepairAction::RecompileMotionPrompt
+        );
         assert!(r1.repair_plan.as_ref().unwrap().preserve_keyframe);
 
         // 达到最大自动重试次数（2次）→ 强制转人工审批（防无限烧钱护栏）
         let r3 = review_observed_take_with_tiers(db.conn(), &shot, &tk, 2, &signals).unwrap();
         assert_eq!(r3.verdict, JevVerdict::HumanReviewRequired);
-        assert_eq!(r3.repair_plan.as_ref().unwrap().action, RepairAction::HumanEscalation);
+        assert_eq!(
+            r3.repair_plan.as_ref().unwrap().action,
+            RepairAction::HumanEscalation
+        );
         assert!(r3.repair_plan.as_ref().unwrap().requires_human_approval);
     }
 
@@ -860,21 +940,46 @@ mod tests {
         )
         .unwrap();
         let compiled_before = compile_shot_prompts(db.conn(), &shot, &pack).unwrap();
-        assert!(!compiled_before.motion_prompt.positive.contains("五指自然张开"));
-        assert!(!compiled_before.visual_prompt.negative.contains("手部冻结不动"));
+        assert!(
+            !compiled_before
+                .motion_prompt
+                .positive
+                .contains("五指自然张开")
+        );
+        assert!(
+            !compiled_before
+                .visual_prompt
+                .negative
+                .contains("手部冻结不动")
+        );
 
         // 2. 作者确认升级为 confirmed → 编译提示词立即生效！
         update_experience_status(db.conn(), &exp_id, "confirmed").unwrap();
         let compiled_after = compile_shot_prompts(db.conn(), &shot, &pack).unwrap();
         assert!(compiled_after.visual_prompt.positive.contains("木桌中央"));
-        assert!(compiled_after.motion_prompt.positive.contains("五指自然张开"));
-        assert!(compiled_after.visual_prompt.negative.contains("手部冻结不动"));
+        assert!(
+            compiled_after
+                .motion_prompt
+                .positive
+                .contains("五指自然张开")
+        );
+        assert!(
+            compiled_after
+                .visual_prompt
+                .negative
+                .contains("手部冻结不动")
+        );
         assert_ne!(compiled_before.input_hash, compiled_after.input_hash);
 
         // 3. 停用或遗忘删除后 → 不再注入
         update_experience_status(db.conn(), &exp_id, "disabled").unwrap();
         let compiled_disabled = compile_shot_prompts(db.conn(), &shot, &pack).unwrap();
-        assert!(!compiled_disabled.motion_prompt.positive.contains("五指自然张开"));
+        assert!(
+            !compiled_disabled
+                .motion_prompt
+                .positive
+                .contains("五指自然张开")
+        );
 
         delete_experience(db.conn(), &exp_id).unwrap();
         assert!(list_experiences(db.conn(), &story_id).unwrap().is_empty());

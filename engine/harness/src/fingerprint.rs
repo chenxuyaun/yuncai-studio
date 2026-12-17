@@ -102,7 +102,13 @@ mod tests {
     fn fp(entries: &[(&str, u64, u64)]) -> Fingerprint {
         let mut out = Fingerprint::new();
         for (path, size, hash) in entries {
-            out.insert(path.to_string(), FilePrint { size: *size, hash: *hash });
+            out.insert(
+                path.to_string(),
+                FilePrint {
+                    size: *size,
+                    hash: *hash,
+                },
+            );
         }
         out
     }
@@ -112,8 +118,10 @@ mod tests {
         // 只比大小时这条 diff 会是空的，而那一轮明明改过文件（review O7）
         let before = fp(&[("a.txt", 5, 1)]);
         let after = fp(&[("a.txt", 5, 2)]);
-        assert_eq!(fingerprint_diff(&before, &after),
-                   vec!["~ a.txt (same size, content changed)".to_string()]);
+        assert_eq!(
+            fingerprint_diff(&before, &after),
+            vec!["~ a.txt (same size, content changed)".to_string()]
+        );
     }
 
     #[test]
@@ -124,8 +132,9 @@ mod tests {
         assert!(diff.contains(&"+ new.txt (4 B)".to_string()));
         assert!(diff.contains(&"- gone.txt (was 3 B)".to_string()));
         // 行按字母序排（"+" < "-"），所以 new.txt 在前
-        assert_eq!(changed_paths(&diff), vec!["new.txt".to_string(), "gone.txt".to_string()]);
+        assert_eq!(
+            changed_paths(&diff),
+            vec!["new.txt".to_string(), "gone.txt".to_string()]
+        );
     }
 }
-
-
