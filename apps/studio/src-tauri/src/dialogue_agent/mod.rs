@@ -545,7 +545,6 @@ pub fn dialogue_agent_send(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn start_stream_internal(
     root: &Path,
     thread_id: &str,
@@ -1097,7 +1096,6 @@ pub fn dialogue_agent_regenerate(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 // ── 多步骤创作任务：脚本 → 六镜 → 连续性检查 → 修订 → 预览 → 确认写入 ──
 
 const DEFAULT_SHOT_COUNT: u32 = 6;

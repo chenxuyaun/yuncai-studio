@@ -118,6 +118,6 @@ pub(crate) fn tail_lines_start(path: &Path, tail: usize) -> std::io::Result<(u64
         }
     }
     // 没找够（异常短的尾块）就从 0 开始，omitted 按实际补发量算。
-    let omitted = total_lines.saturating_sub(tail as u64).max(0);
+    let omitted = total_lines.saturating_sub(tail as u64);
     Ok((start, omitted))
 }

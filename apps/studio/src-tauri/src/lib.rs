@@ -1983,16 +1983,16 @@ fn read_text(state: tauri::State<'_, AppState>, path: String) -> Result<Option<S
     }
 }
 
-/// 写路径允许「数据目录内」或「导出对话框选出来的用户路径」。
-/// 导出目标来自原生 save dialog（用户当场点的），无法在 Rust 侧区分「刚选的」与
-/// 「伪造的」，所以写成白名单 + 扩展名 + 系统目录三重收束：
-/// - 规范化后比较，杜绝 `..\` 绕过；
-/// - 数据目录内是本应用自己的账（画布 / 轮次 / .bak），只要求仍在 root 内；
-/// - root 之外只允许本应用会导出的类型：json / md / csv / txt / png，
-///   以及引擎批量导出的 html / diff（report.html、workspace.diff）；
-///   且 Windows\系统目录直接拒绝。
-/// 仍拦不住「导出到用户主目录一个 foo.json」这种写位；这是保留的已知边界，
-/// 要彻底堵住得让对话框也走 Rust（记录在 docs/HARNESS-INTEGRATION.md）。
+// 写路径允许「数据目录内」或「导出对话框选出来的用户路径」。
+// 导出目标来自原生 save dialog（用户当场点的），无法在 Rust 侧区分「刚选的」与
+// 「伪造的」，所以写成白名单 + 扩展名 + 系统目录三重收束：
+// - 规范化后比较，杜绝 `..\` 绕过；
+// - 数据目录内是本应用自己的账（画布 / 轮次 / .bak），只要求仍在 root 内；
+// - root 之外只允许本应用会导出的类型：json / md / csv / txt / png，
+//   以及引擎批量导出的 html / diff（report.html、workspace.diff）；
+//   且 Windows\系统目录直接拒绝。
+// 仍拦不住「导出到用户主目录一个 foo.json」这种写位；这是保留的已知边界，
+// 要彻底堵住得让对话框也走 Rust（记录在 docs/HARNESS-INTEGRATION.md）。
 // 文件授权句柄与路径读写白名单已迁至 `crate::file_grants`。
 
 /// Rust 端原生保存对话框：选出目标文件后只返回一次性授权句柄，不回传路径。
