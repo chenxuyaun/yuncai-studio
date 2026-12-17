@@ -2992,6 +2992,7 @@
     "description": "仅在用户明确要求转交时，将最小必要任务说明交给一个专职 Bot，在独立对话中异步运行；不复制源对话、附件、工具结果或项目资料。由 bot_handoff 意图专门调度，不经通用写工具执行器。",
     "mediaScope": "text",
     "readOnly": false,
+    "executor": "handoff",
     "costHint": "可能启动独立模型运行并消耗模型配额",
     "cancellable": true,
     "requiresApproval": false,

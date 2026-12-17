@@ -638,7 +638,7 @@ pub(super) fn plan_intent_with_llm(
     let tools_summary: Vec<Value> = tool_registry()
         .into_iter()
         .filter(|tool| {
-            tool.name != "handoff_to_bot"
+            tool.executor != ToolExecutor::Handoff
                 && bot_profile
                     .is_none_or(|bot| saios_store::agent_bot_allows_dialogue_tool(bot, &tool.name))
         })

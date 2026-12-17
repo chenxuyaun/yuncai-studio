@@ -618,6 +618,7 @@ export interface DialogueContextOverview {
     description: string;
     mediaScope: string;
     readOnly: boolean;
+    executor?: "write" | "readonly" | "handoff";
     costHint: string;
     cancellable: boolean;
     requiresApproval: boolean;

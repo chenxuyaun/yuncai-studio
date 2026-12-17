@@ -118,9 +118,6 @@ pub(super) fn validate_tool_args(spec: &ToolSpec, args: &Value) -> Result<(), St
 mod registry_json_tests {
     use super::*;
 
-    /// 不需要审批、也不走写工具分发的写类工具：由 Bot 交接流程单独处理。
-    const SPECIAL_WRITE_TOOLS: &[&str] = &["handoff_to_bot"];
-
     #[test]
     fn tool_names_are_unique() {
         let mut seen = std::collections::HashSet::new();
@@ -163,11 +160,63 @@ mod registry_json_tests {
     #[test]
     fn approval_flags_are_consistent() {
         for t in registry() {
-            if t.read_only {
-                assert!(!t.requires_approval, "只读工具 {} 不应要求审批", t.name);
-            } else if !SPECIAL_WRITE_TOOLS.contains(&t.name.as_str()) {
-                assert!(t.requires_approval, "写工具 {} 必须要求审批", t.name);
+            match t.executor {
+                ToolExecutor::Readonly => {
+                    assert!(
+                        t.read_only,
+                        "只读执行器工具 {} 必须标为 readOnly=true",
+                        t.name
+                    );
+                    assert!(!t.requires_approval, "只读工具 {} 不应要求审批", t.name);
+                }
+                ToolExecutor::Write => {
+                    assert!(
+                        !t.read_only,
+                        "写执行器工具 {} 必须标为 readOnly=false",
+                        t.name
+                    );
+                    assert!(t.requires_approval, "写工具 {} 必须要求审批", t.name);
+                }
+                ToolExecutor::Handoff => {
+                    assert!(!t.read_only, "交接工具 {} 必须标为 readOnly=false", t.name);
+                    assert!(!t.requires_approval, "交接工具 {} 不应要求审批", t.name);
+                }
             }
         }
+    }
+
+    #[test]
+    fn executor_defaults_from_read_only_and_parses_explicit_values() {
+        let sample = |read_only: bool, executor: Option<&str>| {
+            let mut obj = json!({
+                "name": "sample_tool",
+                "title": "示例工具",
+                "description": "desc",
+                "mediaScope": "text",
+                "readOnly": read_only,
+                "costHint": "free",
+                "cancellable": false,
+                "requiresApproval": !read_only,
+                "errorCategory": "none",
+                "recoverableBehavior": "retry",
+                "inputSchema": { "type": "object", "properties": {} },
+                "outputSchema": { "type": "object", "properties": {} }
+            });
+            if let Some(ex) = executor {
+                obj["executor"] = json!(ex);
+            }
+            serde_json::from_value::<ToolSpec>(obj)
+        };
+
+        assert_eq!(sample(true, None).unwrap().executor, ToolExecutor::Readonly);
+        assert_eq!(sample(false, None).unwrap().executor, ToolExecutor::Write);
+        assert_eq!(
+            sample(false, Some("handoff")).unwrap().executor,
+            ToolExecutor::Handoff
+        );
+        assert!(sample(false, Some("bogus")).is_err());
+
+        let handoff = find_tool_spec("handoff_to_bot").expect("handoff_to_bot 应在注册表内");
+        assert_eq!(handoff.executor, ToolExecutor::Handoff);
     }
 }

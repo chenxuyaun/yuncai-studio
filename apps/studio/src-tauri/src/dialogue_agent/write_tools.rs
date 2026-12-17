@@ -433,17 +433,14 @@ mod catalog_tests {
     use super::*;
     use std::collections::BTreeSet;
 
-    /// 注册为写工具、但不走 `execute_write_tool` 的特例：由 Bot 交接流程单独执行。
-    const SPECIAL_WRITE_TOOLS: &[&str] = &["handoff_to_bot"];
-
     /// 已注册、但还没有执行体的只读工具。**只减不增**：补上实现或从注册表删掉后，
     /// `known_gaps_are_still_gaps` 会失败，提醒你把名字从这里移走。目前为空，新增工具请直接补执行体。
     const KNOWN_UNIMPLEMENTED_READONLY: &[&str] = &[];
 
-    fn registered(read_only: bool) -> BTreeSet<String> {
+    fn registered(executor: ToolExecutor) -> BTreeSet<String> {
         tool_registry()
             .into_iter()
-            .filter(|t| t.read_only == read_only)
+            .filter(|t| t.executor == executor)
             .map(|t| t.name)
             .collect()
     }
@@ -465,31 +462,32 @@ mod catalog_tests {
 
     #[test]
     fn write_handlers_match_registered_write_tools() {
-        let expected: BTreeSet<String> = &registered(false) - &set(SPECIAL_WRITE_TOOLS);
+        let expected = registered(ToolExecutor::Write);
         let actual = handler_names(WRITE_HANDLERS);
         let missing: Vec<_> = expected.difference(&actual).collect();
         let extra: Vec<_> = actual.difference(&expected).collect();
         assert!(
             missing.is_empty() && extra.is_empty(),
-            "写工具清单不一致：已注册但没有执行体 {missing:?}；有执行体但未注册（或误标为只读） {extra:?}"
+            "写工具清单不一致：已注册但没有执行体 {missing:?}；有执行体但未注册（或 executor 非 write） {extra:?}"
         );
     }
 
     #[test]
     fn readonly_handlers_match_registered_readonly_tools() {
-        let expected: BTreeSet<String> = &registered(true) - &set(KNOWN_UNIMPLEMENTED_READONLY);
+        let expected: BTreeSet<String> =
+            &registered(ToolExecutor::Readonly) - &set(KNOWN_UNIMPLEMENTED_READONLY);
         let actual = handler_names(READONLY_HANDLERS);
         let missing: Vec<_> = expected.difference(&actual).collect();
         let extra: Vec<_> = actual.difference(&expected).collect();
         assert!(
             missing.is_empty() && extra.is_empty(),
-            "只读工具清单不一致：已注册但没有执行体 {missing:?}；有执行体但未注册（或误标为写工具） {extra:?}"
+            "只读工具清单不一致：已注册但没有执行体 {missing:?}；有执行体但未注册（或 executor 非 readonly） {extra:?}"
         );
     }
 
     #[test]
     fn known_gaps_are_still_gaps() {
-        let registered_ro = registered(true);
+        let registered_ro = registered(ToolExecutor::Readonly);
         let handled = handler_names(READONLY_HANDLERS);
         for name in KNOWN_UNIMPLEMENTED_READONLY {
             assert!(
@@ -505,16 +503,21 @@ mod catalog_tests {
 
     #[test]
     fn special_write_tools_are_registered_and_not_dispatched() {
-        let registered_w = registered(false);
-        let handled = handler_names(WRITE_HANDLERS);
-        for name in SPECIAL_WRITE_TOOLS {
+        let handoffs = registered(ToolExecutor::Handoff);
+        assert!(
+            !handoffs.is_empty(),
+            "注册表中应至少声明一个 executor=handoff 的工具"
+        );
+        let write_handled = handler_names(WRITE_HANDLERS);
+        let readonly_handled = handler_names(READONLY_HANDLERS);
+        for name in &handoffs {
             assert!(
-                registered_w.contains(*name),
-                "特例写工具 {name} 不在注册表里"
+                !write_handled.contains(name),
+                "handoff 工具 {name} 不应出现在 WRITE_HANDLERS 里"
             );
             assert!(
-                !handled.contains(*name),
-                "特例写工具 {name} 不应出现在 WRITE_HANDLERS 里"
+                !readonly_handled.contains(name),
+                "handoff 工具 {name} 不应出现在 READONLY_HANDLERS 里"
             );
         }
     }
