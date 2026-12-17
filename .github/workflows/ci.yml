@@ -78,5 +78,8 @@ jobs:
       - name: Check harness without HTTP transport
         run: cargo check -p harness-rs --lib --no-default-features
 
+      - name: Clippy lint gate
+        run: cargo clippy -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib --tests -- -D warnings
+
       - name: Check auxiliary binaries
         run: cargo check -p yuncai-model-gateway -p yuncai-desktop

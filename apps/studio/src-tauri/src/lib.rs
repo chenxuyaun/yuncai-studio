@@ -3309,6 +3309,10 @@ fn saios_dialogue_bind_novel_selection(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri RPC 签名，待统一命令表改造时收敛为请求结构体"
+)]
 fn saios_dialogue_stream_start(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,

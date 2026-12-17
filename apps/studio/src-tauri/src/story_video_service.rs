@@ -5655,6 +5655,10 @@ pub async fn story_video_detail(
 }
 
 #[tauri::command]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Tauri RPC 签名，待统一命令表改造时收敛为请求结构体"
+)]
 pub async fn story_video_update_shot(
     state: tauri::State<'_, crate::AppState>,
     story_id: String,
