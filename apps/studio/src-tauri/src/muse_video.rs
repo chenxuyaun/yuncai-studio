@@ -378,7 +378,7 @@ pub fn cancel(config: &MuseVideoConfig, id: &str) -> Result<MuseVideoCancelOutco
                 Ok(MuseVideoCancelOutcome::CancelRequested)
             }
         }
-        Err(ureq::Error::Status(code, _)) if matches!(code, 404 | 405 | 501) => {
+        Err(ureq::Error::Status(404 | 405 | 501, _)) => {
             Ok(MuseVideoCancelOutcome::Unsupported(
                 "当前视频服务不支持取消运行中的任务，请等待上游完成或忽略该条结果。".to_owned(),
             ))

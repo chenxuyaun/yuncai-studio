@@ -1034,9 +1034,8 @@ pub fn build_nle_filter_graph(
     let mut prev_a = "[a0]".to_owned();
     let mut total_dur = out_durations[0];
 
-    for idx in 1..req.clips.len() {
+    for (idx, &curr_dur) in out_durations.iter().enumerate().skip(1) {
         let prev_clip = &req.clips[idx - 1];
-        let curr_dur = out_durations[idx];
         let xfade_opt = nle_xfade_name(&prev_clip.transition_after);
         let req_td = prev_clip.transition_duration.clamp(0.15, 2.0);
         let max_safe = (total_dur * 0.45).min(curr_dur * 0.45);

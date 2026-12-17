@@ -233,7 +233,7 @@ fn validate(plan: &VideoPlan) -> Result<(), String> {
     if plan.width < 160 || plan.height < 160 || plan.width > MAX_EDGE || plan.height > MAX_EDGE {
         return Err(format!("输出尺寸要在 160–{MAX_EDGE}px 之间"));
     }
-    if plan.width % 2 != 0 || plan.height % 2 != 0 {
+    if !plan.width.is_multiple_of(2) || !plan.height.is_multiple_of(2) {
         return Err("输出宽高必须是偶数（H.264 要求）".to_owned());
     }
     if !matches!(plan.fps, 24 | 25 | 30) {
@@ -392,9 +392,7 @@ fn ass_timestamp(seconds: f64) -> String {
 /// 将字幕文本转义为 ASS 内容，并把 `【关键词】` 自动高亮放大（抖音/小红书爆款常见视觉锚点）。
 fn format_ass_caption(raw: &str, highlight_color_bgr: &str, base_color_bgr: &str) -> String {
     let sanitized = raw
-        .replace('\\', "")
-        .replace('{', "")
-        .replace('}', "")
+        .replace(['\\', '{', '}'], "")
         .replace("\r\n", "\n")
         .replace('\n', "\\N");
     let mut out = String::with_capacity(sanitized.len() + 32);
@@ -403,7 +401,7 @@ fn format_ass_caption(raw: &str, highlight_color_bgr: &str, base_color_bgr: &str
         if ch == '【' {
             let mut kw = String::new();
             let mut closed = false;
-            while let Some(inner) = chars.next() {
+            for inner in chars.by_ref() {
                 if inner == '】' {
                     closed = true;
                     break;
@@ -479,7 +477,7 @@ fn split_caption_cues(raw: &str, max_half_units: usize) -> Vec<String> {
         if let Some(last) = merged.last_mut() {
             let last_u = cjk_half_units(last);
             let seg_u = cjk_half_units(&seg);
-            if (last_u <= 10 || seg_u <= 8) && last_u + seg_u + 1 <= max_half_units {
+            if (last_u <= 10 || seg_u <= 8) && last_u + seg_u < max_half_units {
                 last.push(' ');
                 last.push_str(&seg);
                 continue;
@@ -501,7 +499,7 @@ fn split_caption_cues(raw: &str, max_half_units: usize) -> Vec<String> {
         while let Some(ch) = chars.next() {
             if ch == '【' {
                 let mut token = String::from("【");
-                while let Some(inner) = chars.next() {
+                for inner in chars.by_ref() {
                     token.push(inner);
                     if inner == '】' {
                         break;

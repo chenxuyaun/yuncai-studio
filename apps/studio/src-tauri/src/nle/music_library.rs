@@ -308,7 +308,7 @@ pub fn filter_and_rank_music_tracks(
         s
     };
 
-    filtered.sort_by(|a, b| score_of(b).cmp(&score_of(a)));
+    filtered.sort_by_key(|b| std::cmp::Reverse(score_of(b)));
     filtered
 }
 

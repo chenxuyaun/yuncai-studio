@@ -1636,7 +1636,7 @@ fn parse_dimensions(stderr: &str) -> Option<(u32, u32)> {
         if !line.contains("Video:") {
             continue;
         }
-        for token in line.split(|c: char| c == ',' || c == ' ' || c == '[' || c == ']') {
+        for token in line.split([',', ' ', '[', ']']) {
             let token = token.trim();
             if let Some((w, h)) = token.split_once('x') {
                 if let (Ok(w), Ok(h)) = (w.parse::<u32>(), h.parse::<u32>()) {

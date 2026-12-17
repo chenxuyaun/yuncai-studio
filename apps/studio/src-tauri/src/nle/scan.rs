@@ -1151,7 +1151,7 @@ fn score_shots_with_vlm(
     root: &Path,
     thumbs_dir: &Path,
     goal: &str,
-    shots: &mut Vec<NleShotSegment>,
+    shots: &mut [NleShotSegment],
     notes: &mut Vec<String>,
 ) -> (bool, Option<String>) {
     let mut vlm_used = false;

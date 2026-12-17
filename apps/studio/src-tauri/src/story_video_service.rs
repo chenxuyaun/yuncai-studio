@@ -349,22 +349,19 @@ fn infer_character_voice(
         true
     } else if g_raw == "male" || g_raw == "m" || g_raw.contains('男') {
         false
-    } else if hay.contains("女性")
-        || hay.contains("女精灵")
-        || hay.contains("少女")
-        || hay.contains("女子")
-        || hay.contains("女侠")
-        || hay.contains("女主")
-        || hay.contains("长发女子")
-        || hay.contains("短辫")
-        || hay.contains("女孩")
-        || hay.contains("女王")
-        || hay.contains("公主")
-        || hay.contains("她")
-    {
-        true
     } else {
-        false
+        hay.contains("女性")
+            || hay.contains("女精灵")
+            || hay.contains("少女")
+            || hay.contains("女子")
+            || hay.contains("女侠")
+            || hay.contains("女主")
+            || hay.contains("长发女子")
+            || hay.contains("短辫")
+            || hay.contains("女孩")
+            || hay.contains("女王")
+            || hay.contains("公主")
+            || hay.contains("她")
     };
 
     let gender = if is_female { "female" } else { "male" }.to_owned();
@@ -1778,7 +1775,7 @@ fn insert_novel_shot_row(
         .unwrap_or(match shot_type {
             "insert_prop" => "top_down_insert",
             "ots_over_shoulder" => {
-                if idx % 2 == 0 {
+                if idx.is_multiple_of(2) {
                     "over_shoulder_left"
                 } else {
                     "over_shoulder_right"
@@ -6187,7 +6184,7 @@ mod tests {
             .find(|a| a["assetId"] == "ast_prop_ring")
             .unwrap();
         let initial_vid = ring_asset["activeVersionId"].as_str().unwrap().to_owned();
-        assert!(ring_asset["versions"].as_array().unwrap().len() >= 1);
+        assert!(!ring_asset["versions"].as_array().unwrap().is_empty());
 
         // 2. NKG 时态切片 + 新增关系 + 更新认知 + 因果环路拦截
         let snap = nkg_snapshot(&dir, &story_id, Some(1), Some(0)).unwrap();

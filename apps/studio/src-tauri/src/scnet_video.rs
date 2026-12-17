@@ -233,7 +233,7 @@ fn download(config: &BridgeConfig, videos_dir: &Path, id: &str) -> Result<PathBu
         format!("读取 SCNet 视频失败：{error}")
     })?;
     drop(file);
-    if written > MAX_VIDEO_BYTES || written < 1024 {
+    if !(1024..=MAX_VIDEO_BYTES).contains(&written) {
         let _ = std::fs::remove_file(&temp);
         return Err(format!("SCNet 视频大小无效（{written} 字节），已拒绝导入"));
     }
@@ -320,7 +320,7 @@ pub fn cancel(config: &BridgeConfig, id: &str) -> Result<ScnetCancelOutcome, Str
         .call()
     {
         Ok(_) => Ok(ScnetCancelOutcome::Cancelled),
-        Err(ureq::Error::Status(code, _)) if matches!(code, 404 | 405 | 501) => {
+        Err(ureq::Error::Status(404 | 405 | 501, _)) => {
             Ok(ScnetCancelOutcome::Unsupported(
                 "当前 SCNet 桥接版本不支持取消运行中的 Slurm 作业".to_owned(),
             ))
