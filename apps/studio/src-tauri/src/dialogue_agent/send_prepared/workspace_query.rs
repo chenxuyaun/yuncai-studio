@@ -284,7 +284,18 @@ pub(super) fn on_project_query(cx: SendCtx<'_>, st: &mut TurnState) -> Result<()
                 work_key: bound_wk.clone(),
             });
             checkpoints.push("readonly_tool_completed".to_owned());
-            if citations.is_empty() {
+            let summary = out
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            if let Some(s) = summary {
+                *reply_text = if citations.is_empty() {
+                    s.to_owned()
+                } else {
+                    format!("已核查当前项目资料：\n{s}")
+                };
+            } else if citations.is_empty() {
                 let project_label = load_projects_from_disk(root)
                     .into_iter()
                     .find(|p| p.project_id == pid)
@@ -293,8 +304,6 @@ pub(super) fn on_project_query(cx: SendCtx<'_>, st: &mut TurnState) -> Result<()
                 *reply_text = format!(
                     "已在当前绑定项目「{project_label}」内检索，但未找到匹配资料。\n\n以下为基于通用创作经验的模型推断（非本项目已有正史）：\n可以在对应工作区补充或关联作品后重试。"
                 );
-            } else if let Some(s) = out.get("summary").and_then(|v| v.as_str()) {
-                *reply_text = format!("已核查当前项目资料：\n{s}");
             } else {
                 let lines: Vec<String> = citations
                     .iter()
@@ -512,4 +521,133 @@ pub(super) fn on_result_check(cx: SendCtx<'_>, st: &mut TurnState) -> Result<(),
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod project_query_tests {
+    use super::*;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("yuncai-pq-{}-{}", name, new_id("t")));
+        std::fs::create_dir_all(dir.join("workspace")).unwrap();
+        dir
+    }
+
+    fn seed_project(root: &Path, name: &str) -> String {
+        let created = projects_create(root, Some(name)).unwrap();
+        created["project"]["projectId"].as_str().unwrap().to_owned()
+    }
+
+    fn run_query(
+        root: &Path,
+        project_id: &str,
+        user_text: &str,
+        llm_plan: Option<LlmPlanOutput>,
+    ) -> TurnState {
+        let run_id = "run-test".to_owned();
+        let msg_id = "msg-test".to_owned();
+        let selected_model = "test-model".to_owned();
+        let effective_skill = None;
+        let selected_bot = None;
+        let handoff_parent_run_id = None;
+        let bound_pid = Some(project_id.to_owned());
+        let bound_wk = None;
+        let vision_images = Vec::new();
+        let intent = "project_query".to_owned();
+        let pipeline_clarify = None;
+        let cx = SendCtx {
+            root,
+            thread_id: "thd-test",
+            user_text,
+            provider_id: None,
+            use_knowledge: false,
+            offline_mode: true,
+            run_id: &run_id,
+            msg_id: &msg_id,
+            stream_ctx: None,
+            started: std::time::Instant::now(),
+            selected_model: &selected_model,
+            effective_skill: &effective_skill,
+            selected_bot: &selected_bot,
+            handoff_parent_run_id: &handoff_parent_run_id,
+            handoff_depth: 0,
+            bound_pid: &bound_pid,
+            bound_wk: &bound_wk,
+            vision_images: &vision_images,
+            llm_plan_opt: &llm_plan,
+            intent: &intent,
+            pipeline_clarify: &pipeline_clarify,
+        };
+        let mut st = TurnState {
+            tool_calls: Vec::new(),
+            citations: Vec::new(),
+            audit_log: Vec::new(),
+            checkpoints: Vec::new(),
+            task_opt: None,
+            plan: None,
+            pending_ticket: None,
+            used_streaming: false,
+            delivery_status: "reply_only".to_owned(),
+            reply_text: String::new(),
+            reasoning_text: String::new(),
+            total_tokens: 0,
+            run_error: None,
+            next_actions: Vec::new(),
+        };
+        on_project_query(cx, &mut st).unwrap();
+        st
+    }
+
+    #[test]
+    fn empty_project_memory_uses_tool_summary() {
+        let root = temp_root("empty-mem");
+        let pid = seed_project(&root, "星海项目");
+        let plan = LlmPlanOutput {
+            intent: "project_query".to_owned(),
+            clarify_question: None,
+            plan_summary: None,
+            selected_tool: Some("list_project_memory".to_owned()),
+            tool_args: Some(json!({ "projectId": pid })),
+            handoff_bot_id: None,
+            handoff_task: None,
+        };
+        let st = run_query(&root, &pid, "这个项目之前记了什么设定？", Some(plan));
+        assert!(st.citations.is_empty());
+        assert_eq!(st.tool_calls[0].tool_name, "list_project_memory");
+        assert_eq!(st.reply_text, "当前项目还没有已保存的项目记忆。");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_work_summary_uses_tool_summary() {
+        let root = temp_root("empty-works");
+        let pid = seed_project(&root, "空白项目");
+        let st = run_query(&root, &pid, "这个项目现在有多少章摘要？", None);
+        assert!(st.citations.is_empty());
+        assert_eq!(st.tool_calls[0].tool_name, "inspect_work_summary");
+        assert_eq!(st.reply_text, "当前项目下暂未关联任何作品。");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn empty_material_search_keeps_fallback_reply() {
+        let root = temp_root("empty-search");
+        let pid = seed_project(&root, "测试项目");
+        let st = run_query(&root, &pid, "查询不存在的量子物理设定", None);
+        assert!(st.citations.is_empty());
+        assert_eq!(st.tool_calls[0].tool_name, "search_project_materials");
+        assert!(
+            st.reply_text
+                .contains("已在当前绑定项目「测试项目」内检索，但未找到匹配资料。"),
+            "reply={}",
+            st.reply_text
+        );
+        assert!(
+            st.reply_text
+                .contains("以下为基于通用创作经验的模型推断（非本项目已有正史）"),
+            "reply={}",
+            st.reply_text
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
