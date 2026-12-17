@@ -47,17 +47,7 @@ pub(super) fn generate_character_image(
     if character_version(&card) != card_version {
         return Err("版本冲突：角色设定在确认前被修改，已拦截。请重新预览。".to_owned());
     }
-    {
-        let rstore: DialogueRunStore = read_json_or(&runs_path(root));
-        if let Some(existing_run) = rstore.runs.iter().find(|r| r.run_id == ticket.run_id) {
-            if let Some(ref existing_job_id) = existing_run.external_job_id {
-                return Err(format!(
-                    "幂等拦截：运行记录 {} 已存在外部任务 {}，禁止重复提交。",
-                    ticket.run_id, existing_job_id
-                ));
-            }
-        }
-    }
+    ensure_no_external_job(root, ticket)?;
     let source_image = if output_type == "avatar" {
         None
     } else {

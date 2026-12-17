@@ -146,17 +146,7 @@ pub(super) fn submit_image_generation_task(
     let app_state =
         app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交给后台 Worker".to_owned())?;
     // 幂等双保险：若当前 run_id 已绑定 external_job_id，严禁重复向付费队列下单
-    {
-        let rstore: DialogueRunStore = read_json_or(&runs_path(root));
-        if let Some(existing_run) = rstore.runs.iter().find(|r| r.run_id == ticket.run_id) {
-            if let Some(ref existing_job_id) = existing_run.external_job_id {
-                return Err(format!(
-                    "幂等拦截：运行记录 {} 已存在外部任务 {}，禁止重复提交。",
-                    ticket.run_id, existing_job_id
-                ));
-            }
-        }
-    }
+    ensure_no_external_job(root, ticket)?;
     let doc_id = ticket
         .work_key
         .strip_prefix("image-studio:")

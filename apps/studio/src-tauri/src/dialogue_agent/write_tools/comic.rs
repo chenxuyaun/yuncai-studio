@@ -121,17 +121,7 @@ pub(super) fn generate_comic_panel_image(
     if comic_id.is_empty() {
         return Err("目标作品不是漫画工程".to_owned());
     }
-    {
-        let rstore: DialogueRunStore = read_json_or(&runs_path(root));
-        if let Some(existing_run) = rstore.runs.iter().find(|r| r.run_id == ticket.run_id) {
-            if let Some(ref existing_job_id) = existing_run.external_job_id {
-                return Err(format!(
-                    "幂等拦截：运行记录 {} 已存在外部任务 {}，禁止重复提交。",
-                    ticket.run_id, existing_job_id
-                ));
-            }
-        }
-    }
+    ensure_no_external_job(root, ticket)?;
     let comic = find_comic(root, &comic_id).ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
     if comic_panels_hash(&comic) != comic_hash {
         return Err("版本冲突：漫画工程在确认前被修改，已拦截提交。请重新预览。".to_owned());
