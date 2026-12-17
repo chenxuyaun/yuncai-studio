@@ -171,26 +171,18 @@ pub(super) fn apply_character_image_result(
         _ => false,
     };
     if already {
-        let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-        return Ok(WriteToolOutcome {
-            artifact: DialogueArtifactRef {
-                work_key: reopened.work_key,
-                project_id: Some(project_id.clone()),
-                medium: "character".to_owned(),
-                id: reopened.id,
-                title: format!("{} · 已回填", reopened.title),
-                target_page: "character".to_owned(),
-                version_token: character_version(&card),
+        return reopened_outcome(
+            root,
+            &project_id,
+            &work_key,
+            format!("角色图像任务 {job_id} 此前已回填，本次未重复写入。"),
+            ReopenedArtifactOpts {
+                title: ArtifactTitle::Suffix("已回填"),
+                version_token: Some(character_version(&card)),
                 file_path: Some(result_str),
-                saved: true,
-                reopenable: true,
-                adopted: false,
-                ..Default::default()
+                external_job_id: Some(job_id),
             },
-            message: format!("角色图像任务 {job_id} 此前已回填，本次未重复写入。"),
-            external_job_id: Some(job_id),
-            delivery_status: "artifact_verified".to_owned(),
-        });
+        );
     }
     if output_type != "illustration" && character_version(&card) != card_version {
         return Err("版本冲突：角色设定在任务完成后被修改，已拦截回填。请重新确认。".to_owned());
@@ -293,23 +285,11 @@ pub(super) fn apply_character_image_result(
         return Err("回填后角色其他设定发生变化，已停止并保留现场".to_owned());
     }
     let _ = clear_pending_image_job(root, &job_id);
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "character".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 图像已回填", reopened.title),
-            target_page: "character".to_owned(),
-            version_token: character_version(&reread),
-            file_path: Some(result_str),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-            ..Default::default()
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已把任务 {job_id} 的结果回填为角色《{}》的{}；其他设定未变，可从角色工作室重开查看。{}",
             reread.name,
             match output_type.as_str() {
@@ -323,9 +303,13 @@ pub(super) fn apply_character_image_result(
                 ""
             }
         ),
-        external_job_id: Some(job_id),
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("图像已回填"),
+            version_token: Some(character_version(&reread)),
+            file_path: Some(result_str),
+            external_job_id: Some(job_id),
+        },
+    )
 }
 
 #[inline(never)]
@@ -377,29 +361,17 @@ pub(super) fn create_character_card(
         let work_key = format!("character:{character_id}");
         let link_res =
             crate::design_db::set_work_link(root, &work_key, Some(&project_id), "character");
-        let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-        return Ok(WriteToolOutcome {
-            artifact: DialogueArtifactRef {
-                work_key: reopened.work_key,
-                project_id: Some(project_id.clone()),
-                medium: "character".to_owned(),
-                id: reopened.id,
-                title: reopened.title,
-                target_page: "character".to_owned(),
-                version_token: reopened.version_token,
-                saved: true,
-                reopenable: true,
-                file_path: None,
-                adopted: false,
-            },
-            message: if link_res.is_ok() {
+        return reopened_outcome(
+            root,
+            &project_id,
+            &work_key,
+            if link_res.is_ok() {
                 format!("角色卡《{name}》此前已写入，本次确认未重复创建。")
             } else {
                 format!("角色卡《{name}》此前已写入，但项目关联失败；可在角色页重新关联。")
             },
-            external_job_id: None,
-            delivery_status: "artifact_verified".to_owned(),
-        });
+            ReopenedArtifactOpts::default(),
+        );
     }
     let card = CharacterCard {
         id: character_id.clone(),
@@ -493,23 +465,11 @@ pub(super) fn update_character_card_draft(
         card.outfit_notes = format!("{}\n[草稿补充] {}", card.outfit_notes, note);
     }
     character_save(root, card)?;
-    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(ticket.project_id.clone()),
-            medium: "character".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "character".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: "已为角色卡追加设定草稿备注，并已核验可重新打开。".to_owned(),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+    reopened_outcome(
+        root,
+        &ticket.project_id,
+        &ticket.work_key,
+        "已为角色卡追加设定草稿备注，并已核验可重新打开。".to_owned(),
+        ReopenedArtifactOpts::default(),
+    )
 }

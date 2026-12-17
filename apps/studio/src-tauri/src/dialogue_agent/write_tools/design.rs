@@ -175,28 +175,19 @@ pub(super) fn add_design_shape_node(
     if !found {
         return Err("保存后重读没有找到新增形状图层，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "image-studio".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 形状图层", reopened.title),
-            target_page: "image".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已在设计工程「{}」追加形状图层，并生成版本快照；其他图层未改动。",
             doc.title
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("形状图层"),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -359,28 +350,19 @@ pub(super) fn add_design_text_node(
     if !found {
         return Err("保存后重读没有找到新增文字图层，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "image-studio".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 文字图层", reopened.title),
-            target_page: "image".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已在设计工程「{}」追加文字图层「{}」，并生成版本快照；其他图层未改动。",
             doc.title, text
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("文字图层"),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -419,26 +401,18 @@ pub(super) fn apply_design_image_result(
         .and_then(|v| v.as_str())
         == Some(job_id.as_str())
     {
-        let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-        return Ok(WriteToolOutcome {
-            artifact: DialogueArtifactRef {
-                work_key: reopened.work_key,
-                project_id: Some(project_id.clone()),
-                medium: "image-studio".to_owned(),
-                id: reopened.id,
-                title: format!("{} · 结果已回填", reopened.title),
-                target_page: "image".to_owned(),
-                version_token: short_content_hash(&[&doc.doc_json]),
+        return reopened_outcome(
+            root,
+            &project_id,
+            &work_key,
+            format!("图层 {layer_id} 此前已回填任务 {job_id}，本次未重复写入。"),
+            ReopenedArtifactOpts {
+                title: ArtifactTitle::Suffix("结果已回填"),
+                version_token: Some(short_content_hash(&[&doc.doc_json])),
                 file_path: Some(result_path.to_string_lossy().to_string()),
-                saved: true,
-                reopenable: true,
-                adopted: false,
-                ..Default::default()
+                external_job_id: Some(job_id),
             },
-            message: format!("图层 {layer_id} 此前已回填任务 {job_id}，本次未重复写入。"),
-            external_job_id: Some(job_id),
-            delivery_status: "artifact_verified".to_owned(),
-        });
+        );
     }
     let before_hashes: Vec<(String, String)> = children
         .iter()
@@ -513,29 +487,21 @@ pub(super) fn apply_design_image_result(
         }
     }
     let _ = clear_pending_image_job(root, &job_id);
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "image-studio".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 结果已回填", reopened.title),
-            target_page: "image".to_owned(),
-            version_token: short_content_hash(&[&reread.doc_json]),
-            file_path: Some(result_path.to_string_lossy().to_string()),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-            ..Default::default()
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已把任务 {job_id} 的结果回填到图层 {layer_id}（已入 CAS，sha256 {}）；其他图层未变，并生成版本快照。",
             &asset.sha256[..12.min(asset.sha256.len())]
         ),
-        external_job_id: Some(job_id),
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("结果已回填"),
+            version_token: Some(short_content_hash(&[&reread.doc_json])),
+            file_path: Some(result_path.to_string_lossy().to_string()),
+            external_job_id: Some(job_id),
+        },
+    )
 }
 
 #[inline(never)]
@@ -731,28 +697,21 @@ pub(super) fn export_design_png(
     if size == 0 {
         return Err("导出完成但没有可读取的 PNG 文件".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "image-studio".to_owned(),
-            id: reopened.id,
-            title: format!("{} · PNG", reopened.title),
-            target_page: "image".to_owned(),
-            version_token: doc_hash,
-            file_path: Some(out_path.to_string_lossy().to_string()),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已按确认版本导出 PNG：{}（{width}×{height}，{size} 字节），工程仍可重新打开。{warning_note}",
             out_path.display()
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("PNG"),
+            version_token: Some(doc_hash),
+            file_path: Some(out_path.to_string_lossy().to_string()),
+            external_job_id: None,
+        },
+    )
 }
 
 #[inline(never)]
@@ -775,28 +734,20 @@ pub(super) fn create_design_snapshot(
         .trim()
         .to_owned();
     let ver = design_db::create_snapshot(root, doc_id, &label, &doc.doc_json)?;
-    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(ticket.project_id.clone()),
-            medium: "image-studio".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 快照 {}", reopened.title, ver.label),
-            target_page: "image".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: format!(
+    let suffix = format!("快照 {}", ver.label);
+    reopened_outcome(
+        root,
+        &ticket.project_id,
+        &ticket.work_key,
+        format!(
             "已为设计工程创建版本快照「{}」，并已核验可重新打开。",
             label
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix(&suffix),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -899,23 +850,11 @@ pub(super) fn create_design_from_image(
         Some(&project_id),
         "image-studio",
     );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &format!("image-studio:{doc_id}"))?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "image-studio".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "image".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if link_res.is_ok() {
+    reopened_outcome(
+        root,
+        &project_id,
+        &format!("image-studio:{doc_id}"),
+        if link_res.is_ok() {
             format!(
                 "已从生图创建设计工程《{}》，来源 ID/版本已记录，可从画布继续编辑。",
                 title
@@ -926,7 +865,6 @@ pub(super) fn create_design_from_image(
                 title
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts::default(),
+    )
 }

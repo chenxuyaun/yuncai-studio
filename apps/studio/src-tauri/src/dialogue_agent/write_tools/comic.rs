@@ -71,23 +71,12 @@ pub(super) fn export_comic_pages(
         }
         files.push(out.to_string_lossy().to_string());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
     let first = files.first().cloned();
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 分页图片", reopened.title),
-            target_page: "comic".to_owned(),
-            version_token: comic_hash,
-            file_path: first,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已导出 {} 页漫画图片（每页 {panels_per_page} 格，{}×{}）：{}；分格画面与对白按确认的格序合成，其他页未重新导出。",
             files.len(),
             dims.0,
@@ -100,9 +89,13 @@ pub(super) fn export_comic_pages(
                 .collect::<Vec<_>>()
                 .join("、")
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("分页图片"),
+            version_token: Some(comic_hash),
+            file_path: first,
+            external_job_id: None,
+        },
+    )
 }
 
 #[inline(never)]
@@ -270,30 +263,23 @@ pub(super) fn export_comic_storyboard(
     if size == 0 {
         return Err("导出的分镜文件为空".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 分镜导出", reopened.title),
-            target_page: "comic".to_owned(),
-            version_token: hash,
-            file_path: Some(path.to_string_lossy().to_string()),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已导出漫画分镜 Markdown：{}（{} 字节，{} 格）。",
             path.display(),
             size,
             comic.panels.len()
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("分镜导出"),
+            version_token: Some(hash),
+            file_path: Some(path.to_string_lossy().to_string()),
+            external_job_id: None,
+        },
+    )
 }
 
 #[inline(never)]
@@ -349,22 +335,11 @@ pub(super) fn update_comic_panel(
     {
         return Err("写入后重读的分格内容与确认内容不一致，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 第 {} 格", reread.title, reread_panel.index),
-            target_page: "comic".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已更新《{}》第 {} 格的{}；其他分格未改动。",
             reread.title,
             reread_panel.index,
@@ -374,9 +349,14 @@ pub(super) fn update_comic_panel(
                 "描述"
             }
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Custom(format!(
+                "{} · 第 {} 格",
+                reread.title, reread_panel.index
+            )),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -416,28 +396,19 @@ pub(super) fn create_comic_storyboard_draft(
         image_path: None,
     });
     comic_save(root, comic)?;
-    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(ticket.project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: format!("{} · {}", reopened.title, shot),
-            target_page: "comic".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &ticket.project_id,
+        &ticket.work_key,
+        format!(
             "已为漫画新增分格草稿「{}」（第 {} 格），并已核验可重新打开。",
             shot, idx
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix(&shot),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -462,28 +433,22 @@ pub(super) fn apply_comic_panel_result(
         .find(|p| p.id == panel_id)
         .ok_or_else(|| format!("找不到分格 {panel_id}"))?;
     if panel.image_path.as_deref() == Some(result_str.as_str()) {
-        let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-        return Ok(WriteToolOutcome {
-            artifact: DialogueArtifactRef {
-                work_key: reopened.work_key,
-                project_id: Some(project_id.clone()),
-                medium: "comic".to_owned(),
-                id: reopened.id,
-                title: format!("{} · 第 {} 格已回填", reopened.title, panel.index),
-                target_page: "comic".to_owned(),
-                version_token: comic_panels_hash(&comic),
-                file_path: Some(result_str),
-                saved: true,
-                reopenable: true,
-                adopted: false,
-            },
-            message: format!(
+        let suffix = format!("第 {} 格已回填", panel.index);
+        return reopened_outcome(
+            root,
+            &project_id,
+            &work_key,
+            format!(
                 "第 {} 格此前已回填任务 {job_id}，本次未重复写入。",
                 panel.index
             ),
-            external_job_id: Some(job_id),
-            delivery_status: "artifact_verified".to_owned(),
-        });
+            ReopenedArtifactOpts {
+                title: ArtifactTitle::Suffix(&suffix),
+                version_token: Some(comic_panels_hash(&comic)),
+                file_path: Some(result_str),
+                external_job_id: Some(job_id),
+            },
+        );
     }
     if comic_panels_hash(&comic) != base_hash {
         return Err(
@@ -530,28 +495,22 @@ pub(super) fn apply_comic_panel_result(
         }
     }
     let _ = clear_pending_image_job(root, &job_id);
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 第 {} 格已回填", reopened.title, target_after.index),
-            target_page: "comic".to_owned(),
-            version_token: comic_panels_hash(&reread),
-            file_path: Some(result_str),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    let suffix = format!("第 {} 格已回填", target_after.index);
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已把任务 {job_id} 的结果回填到第 {} 格；其他分格未变，可从漫画工作室重开查看。",
             target_after.index
         ),
-        external_job_id: Some(job_id),
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix(&suffix),
+            version_token: Some(comic_panels_hash(&reread)),
+            file_path: Some(result_str),
+            external_job_id: Some(job_id),
+        },
+    )
 }
 
 #[inline(never)]
@@ -592,30 +551,17 @@ pub(super) fn create_comic_from_character(
                 Some(&project_id),
                 "comic",
             );
-            let (reopened, _) =
-                verify_work_reopenable_impl(root, &project_id, &format!("comic:{comic_id}"))?;
-            return Ok(WriteToolOutcome {
-                artifact: DialogueArtifactRef {
-                    work_key: reopened.work_key,
-                    project_id: Some(project_id.clone()),
-                    medium: "comic".to_owned(),
-                    id: reopened.id,
-                    title: reopened.title,
-                    target_page: "comic".to_owned(),
-                    version_token: reopened.version_token,
-                    file_path: None,
-                    saved: true,
-                    reopenable: true,
-                    adopted: false,
-                },
-                message: if link_res.is_ok() {
+            return reopened_outcome(
+                root,
+                &project_id,
+                &format!("comic:{comic_id}"),
+                if link_res.is_ok() {
                     "这份角色漫画草稿此前已写入，本次确认未重复创建。".to_owned()
                 } else {
                     "这份角色漫画草稿此前已写入，但项目关联失败；可重新确认补齐。".to_owned()
                 },
-                external_job_id: None,
-                delivery_status: "artifact_verified".to_owned(),
-            });
+                ReopenedArtifactOpts::default(),
+            );
         }
         return Err("漫画 ID 已被另一份内容占用，已拦截覆盖".to_owned());
     }
@@ -658,23 +604,11 @@ pub(super) fn create_comic_from_character(
         Some(&project_id),
         "comic",
     );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &format!("comic:{comic_id}"))?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "comic".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if link_res.is_ok() {
+    reopened_outcome(
+        root,
+        &project_id,
+        &format!("comic:{comic_id}"),
+        if link_res.is_ok() {
             format!(
                 "已从角色卡《{}》生成漫画草稿《{}》，来源版本已记录，可从漫画工作室继续编辑。",
                 card.name, title
@@ -685,9 +619,8 @@ pub(super) fn create_comic_from_character(
                 title
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts::default(),
+    )
 }
 
 #[inline(never)]
@@ -727,30 +660,17 @@ pub(super) fn create_comic_from_novel(
                 Some(&project_id),
                 "comic",
             );
-            let (reopened, _) =
-                verify_work_reopenable_impl(root, &project_id, &format!("comic:{comic_id}"))?;
-            return Ok(WriteToolOutcome {
-                artifact: DialogueArtifactRef {
-                    work_key: reopened.work_key,
-                    project_id: Some(project_id.clone()),
-                    medium: "comic".to_owned(),
-                    id: reopened.id,
-                    title: reopened.title,
-                    target_page: "comic".to_owned(),
-                    version_token: reopened.version_token,
-                    file_path: None,
-                    saved: true,
-                    reopenable: true,
-                    adopted: false,
-                },
-                message: if link_res.is_ok() {
+            return reopened_outcome(
+                root,
+                &project_id,
+                &format!("comic:{comic_id}"),
+                if link_res.is_ok() {
                     "这份漫画草稿此前已写入，本次确认未重复创建。".to_owned()
                 } else {
                     "这份漫画草稿此前已写入，但项目关联失败；可重新确认补齐。".to_owned()
                 },
-                external_job_id: None,
-                delivery_status: "artifact_verified".to_owned(),
-            });
+                ReopenedArtifactOpts::default(),
+            );
         }
         return Err("漫画 ID 已被另一份内容占用，已拦截覆盖".to_owned());
     }
@@ -802,23 +722,11 @@ pub(super) fn create_comic_from_novel(
         Some(&project_id),
         "comic",
     );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &format!("comic:{comic_id}"))?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "comic".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "comic".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if link_res.is_ok() {
+    reopened_outcome(
+        root,
+        &project_id,
+        &format!("comic:{comic_id}"),
+        if link_res.is_ok() {
             format!(
                 "已从《{}》{} 生成漫画草稿《{}》，来源版本已记录，可从漫画工作室继续编辑。",
                 book.title, chapter.title, title
@@ -829,7 +737,6 @@ pub(super) fn create_comic_from_novel(
                 title
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts::default(),
+    )
 }

@@ -52,33 +52,17 @@ pub(super) fn create_video_from_character(
                 Some(&project_id),
                 "video-project",
             );
-            let (reopened, _) = verify_work_reopenable_impl(
+            return reopened_outcome(
                 root,
                 &project_id,
                 &format!("video-project:{video_id}"),
-            )?;
-            return Ok(WriteToolOutcome {
-                artifact: DialogueArtifactRef {
-                    work_key: reopened.work_key,
-                    project_id: Some(project_id.clone()),
-                    medium: "video-project".to_owned(),
-                    id: reopened.id,
-                    title: reopened.title,
-                    target_page: "video".to_owned(),
-                    version_token: reopened.version_token,
-                    file_path: None,
-                    saved: true,
-                    reopenable: true,
-                    adopted: false,
-                },
-                message: if link_res.is_ok() {
+                if link_res.is_ok() {
                     "这份角色视频工程此前已写入，本次确认未重复创建。".to_owned()
                 } else {
                     "这份角色视频工程此前已写入，但项目关联失败；可重新确认补齐。".to_owned()
                 },
-                external_job_id: None,
-                delivery_status: "artifact_verified".to_owned(),
-            });
+                ReopenedArtifactOpts::default(),
+            );
         }
         return Err("视频工程 ID 已被另一份内容占用，已拦截覆盖".to_owned());
     }
@@ -114,23 +98,11 @@ pub(super) fn create_video_from_character(
         Some(&project_id),
         "video-project",
     );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &format!("video-project:{video_id}"))?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "video".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if link_res.is_ok() {
+    reopened_outcome(
+        root,
+        &project_id,
+        &format!("video-project:{video_id}"),
+        if link_res.is_ok() {
             format!(
                 "已从角色卡《{}》创建视频工程《{}》，来源与角色引用已记录。",
                 card.name, title
@@ -141,9 +113,8 @@ pub(super) fn create_video_from_character(
                 title
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts::default(),
+    )
 }
 
 #[inline(never)]
@@ -179,33 +150,17 @@ pub(super) fn create_video_from_image(
                 Some(&project_id),
                 "video-project",
             );
-            let (reopened, _) = verify_work_reopenable_impl(
+            return reopened_outcome(
                 root,
                 &project_id,
                 &format!("video-project:{video_id}"),
-            )?;
-            return Ok(WriteToolOutcome {
-                artifact: DialogueArtifactRef {
-                    work_key: reopened.work_key,
-                    project_id: Some(project_id.clone()),
-                    medium: "video-project".to_owned(),
-                    id: reopened.id,
-                    title: reopened.title,
-                    target_page: "video".to_owned(),
-                    version_token: reopened.version_token,
-                    file_path: None,
-                    saved: true,
-                    reopenable: true,
-                    adopted: false,
-                },
-                message: if link_res.is_ok() {
+                if link_res.is_ok() {
                     "这份由生图派生的视频工程此前已写入，本次确认未重复创建。".to_owned()
                 } else {
                     "这份视频工程此前已写入，但项目关联失败；可重新确认补齐。".to_owned()
                 },
-                external_job_id: None,
-                delivery_status: "artifact_verified".to_owned(),
-            });
+                ReopenedArtifactOpts::default(),
+            );
         }
         return Err("视频工程 ID 已被另一份内容占用，已拦截覆盖".to_owned());
     }
@@ -241,23 +196,11 @@ pub(super) fn create_video_from_image(
         Some(&project_id),
         "video-project",
     );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &format!("video-project:{video_id}"))?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "video".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if link_res.is_ok() {
+    reopened_outcome(
+        root,
+        &project_id,
+        &format!("video-project:{video_id}"),
+        if link_res.is_ok() {
             format!(
                 "已从生图创建视频工程《{}》，来源 ID/版本已记录，可从视频工作室继续编辑。",
                 title
@@ -268,9 +211,8 @@ pub(super) fn create_video_from_image(
                 title
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts::default(),
+    )
 }
 
 #[inline(never)]
@@ -415,22 +357,11 @@ pub(super) fn render_video_project(
             .as_ref()
             .and_then(|p| p.rendered_video_path.as_deref())
             == Some(rendered.path.as_str());
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 成片", reopened.title),
-            target_page: "video".to_owned(),
-            version_token: short_content_hash(&[&rendered.path]),
-            file_path: Some(rendered.path.clone()),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if linked {
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        if linked {
             format!(
                 "已渲染视频工程成片：{}（{} 张图，{:.1} 秒）。",
                 rendered.path,
@@ -443,9 +374,13 @@ pub(super) fn render_video_project(
                 rendered.path
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("成片"),
+            version_token: Some(short_content_hash(&[&rendered.path])),
+            file_path: Some(rendered.path.clone()),
+            external_job_id: None,
+        },
+    )
 }
 
 #[inline(never)]
@@ -628,35 +563,27 @@ pub(super) fn update_video_shots(
             ));
         }
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
     let total_sec: f64 = reread
         .shots
         .iter()
         .map(|s| s.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0))
         .sum();
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 镜头调整", reopened.title),
-            target_page: "video".to_owned(),
-            version_token: video_project_version(&reread),
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已更新视频工程《{}》的镜头：{} 个镜头，总时长 {:.1} 秒；其他镜头内容未变，可从视频工作室重开核对时间线。",
             reread.title,
             reread.shots.len(),
             total_sec
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("镜头调整"),
+            version_token: Some(video_project_version(&reread)),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -753,28 +680,19 @@ pub(super) fn update_video_project_settings(
     {
         return Err("写入后重读的视频参数与确认内容不一致，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: format!("视频工程《{}》", reread.title),
-            target_page: "video".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已更新视频工程《{}》：画幅 {}，帧率 {}，镜头时长 {} 秒；分镜脚本未改。",
             reread.title, reread.ratio, reread.fps, reread.clip_duration
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Custom(format!("视频工程《{}》", reread.title)),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -921,22 +839,11 @@ pub(super) fn create_autocut_project(
     let new_work_key = format!("video-project:{new_id}");
     let _ =
         crate::design_db::set_work_link(root, &new_work_key, Some(&project_id), "video-project");
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &new_work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "video".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &new_work_key,
+        format!(
             "已创建自动剪辑工程《{}》：识别 {} 处静音、{} 个镜头切点，预估保留 {} 段并精简 {:.1}s。点击下方作品卡片可直达自动剪辑工作台精修与导出。",
             new_title,
             analysis.silences.len(),
@@ -944,9 +851,8 @@ pub(super) fn create_autocut_project(
             analysis.initial_segments.len(),
             analysis.removed_duration_sec,
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts::default(),
+    )
 }
 
 #[inline(never)]
@@ -1119,22 +1025,11 @@ pub(super) fn create_local_motion_project(
     let new_work_key = format!("video-project:{new_id}");
     let _ =
         crate::design_db::set_work_link(root, &new_work_key, Some(&project_id), "video-project");
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &new_work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "video".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: Some(render_res.output_path.clone()),
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &new_work_key,
+        format!(
             "已创建局部动效工程《{}》并完成像素锁底图渲染（{}×{}，{:.1}s，{} 个局部动效层，其余画面完全保持静止）。点击下方作品卡片可直达视频工作室「局部动效」框选微调区域、增删动效层并重新导出。",
             new_title,
             render_res.width,
@@ -1142,9 +1037,11 @@ pub(super) fn create_local_motion_project(
             render_res.duration_sec,
             render_res.active_layer_count,
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            file_path: Some(render_res.output_path.clone()),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -1171,23 +1068,11 @@ pub(super) fn create_video_project_draft(
         proj.script_text = format!("{}\n[分镜草稿] {}", proj.script_text, note);
     }
     video_project_save(root, proj)?;
-    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(ticket.project_id.clone()),
-            medium: "video-project".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "video".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: "已为视频工程追加分镜脚本草稿，并已核验可重新打开。".to_owned(),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+    reopened_outcome(
+        root,
+        &ticket.project_id,
+        &ticket.work_key,
+        "已为视频工程追加分镜脚本草稿，并已核验可重新打开。".to_owned(),
+        ReopenedArtifactOpts::default(),
+    )
 }

@@ -226,29 +226,20 @@ pub(super) fn continue_novel_chapter(
             ));
         }
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "novel".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 续写", reopened.title),
-            target_page: "novel".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已把 {} 字新正文追加到《{}》的章节末尾；续写前原文已存为版本记录，其他章节未改，可从小说工作室打开继续改。",
             added_text.chars().count(),
             reread.title
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("续写"),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -356,30 +347,22 @@ pub(super) fn rewrite_novel_selection(
     if !chapter.revisions.iter().any(|r| r.content == old_content) {
         return Err("写入后没有找到改写前原文版本记录，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let _ = clear_canvas_selection(root, &ticket.thread_id);
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "novel".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 段落改写", reopened.title),
-            target_page: "novel".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    let outcome = reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已改写《{}》第 {} 段：其他段落未动，改写前原文已存为版本记录；可从小说工作室打开继续改。",
             reread.title,
             paragraph_index + 1
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("段落改写"),
+            ..Default::default()
+        },
+    )?;
+    let _ = clear_canvas_selection(root, &ticket.thread_id);
+    Ok(outcome)
 }
 
 #[inline(never)]
@@ -452,30 +435,21 @@ pub(super) fn create_novel_outline_draft(
             return Err(format!("写入后已有章节 {id} 发生变化，已停止并保留现场"));
         }
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "novel".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 大纲", reopened.title),
-            target_page: "novel".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已在《{}》新增一章大纲草稿「{}」（{} 条节拍），已有章节正文未改，可从小说工作室打开补充正文。",
             reread.title,
             created.title,
             created.scene_beats.len()
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("大纲"),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -517,26 +491,17 @@ pub(super) fn create_novel_chapter_draft(
         ..Default::default()
     });
     novel_save(root, book)?;
-    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(ticket.project_id.clone()),
-            medium: "novel".to_owned(),
-            id: reopened.id,
-            title: format!("{} · {}", reopened.title, ch_title),
-            target_page: "novel".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &ticket.project_id,
+        &ticket.work_key,
+        format!(
             "已为小说《{}》新增章节草稿「{}」（{words} 字），并已核验可重新打开。",
             ch_title, ch_title
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix(&ch_title),
+            ..Default::default()
+        },
+    )
 }

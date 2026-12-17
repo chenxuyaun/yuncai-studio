@@ -71,6 +71,56 @@ fn find_novel_book(root: &Path, id: &str) -> Option<NovelBook> {
         })
 }
 
+#[derive(Default)]
+enum ArtifactTitle<'a> {
+    #[default]
+    Reopened,
+    Suffix(&'a str),
+    Custom(String),
+}
+
+#[derive(Default)]
+struct ReopenedArtifactOpts<'a> {
+    title: ArtifactTitle<'a>,
+    version_token: Option<String>,
+    file_path: Option<String>,
+    external_job_id: Option<String>,
+}
+
+#[inline(never)]
+fn reopened_outcome(
+    root: &Path,
+    project_id: &str,
+    work_key: &str,
+    message: String,
+    opts: ReopenedArtifactOpts<'_>,
+) -> Result<WriteToolOutcome, String> {
+    let (reopened, _) = verify_work_reopenable_impl(root, project_id, work_key)?;
+    let title = match opts.title {
+        ArtifactTitle::Reopened => reopened.title,
+        ArtifactTitle::Suffix(suffix) => format!("{} · {suffix}", reopened.title),
+        ArtifactTitle::Custom(custom) => custom,
+    };
+    Ok(WriteToolOutcome {
+        artifact: DialogueArtifactRef {
+            work_key: reopened.work_key,
+            project_id: Some(project_id.to_owned()),
+            medium: reopened.medium,
+            id: reopened.id,
+            title,
+            target_page: reopened.target_page,
+            version_token: opts.version_token.unwrap_or(reopened.version_token),
+            file_path: opts.file_path,
+            saved: true,
+            reopenable: true,
+            adopted: false,
+        },
+        message,
+        external_job_id: opts.external_job_id,
+        delivery_status: "artifact_verified".to_owned(),
+    })
+}
+
 pub(super) struct WriteToolOutcome {
     pub(super) artifact: DialogueArtifactRef,
     pub(super) message: String,

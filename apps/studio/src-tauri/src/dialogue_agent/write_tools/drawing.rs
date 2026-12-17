@@ -262,23 +262,11 @@ pub(super) fn create_drawing_from_image(
         Some(&project_id),
         "drawing",
     );
-    let (reopened, _) =
-        verify_work_reopenable_impl(root, &project_id, &format!("drawing:{drawing_id}"))?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "drawing".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "drawing".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if link_res.is_ok() {
+    reopened_outcome(
+        root,
+        &project_id,
+        &format!("drawing:{drawing_id}"),
+        if link_res.is_ok() {
             format!(
                 "已从生图创建绘制动画工程《{}》，来源与参数已记录，可从绘制工作室继续编辑和导出。",
                 title
@@ -289,7 +277,6 @@ pub(super) fn create_drawing_from_image(
                 title
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts::default(),
+    )
 }

@@ -92,24 +92,13 @@ pub(super) fn update_music_section(
     {
         return Err("写入后重读的目标段/段外音符与确认内容不一致，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
     let beat_sec = (30.0 / reread.bpm.max(40) as f64).max(0.18);
     let total_sec = reread.notes.len() as f64 * beat_sec;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "music".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 段落编辑", reopened.title),
-            target_page: "music".to_owned(),
-            version_token: music_notes_hash(&reread.notes, reread.bpm),
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已更新曲目《{}》第 {}–{} 小节：音符 {:?} → {:?}；BPM {} 不变，段落外音符未改，演奏时长约 {:.1} 秒；可从音乐工作室重开继续编辑或导出 WAV。",
             reread.title,
             start_bar,
@@ -119,9 +108,12 @@ pub(super) fn update_music_section(
             reread.bpm,
             total_sec
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("段落编辑"),
+            version_token: Some(music_notes_hash(&reread.notes, reread.bpm)),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -177,22 +169,11 @@ pub(super) fn export_music_wav(
         });
     let linked = reread.as_ref().and_then(|t| t.audio_path.as_deref())
         == Some(out_path.to_string_lossy().as_ref());
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "music".to_owned(),
-            id: reopened.id,
-            title: format!("{} · 音频", reopened.title),
-            target_page: "music".to_owned(),
-            version_token: short_content_hash(&[out_path.to_string_lossy().as_ref()]),
-            file_path: Some(out_path.to_string_lossy().to_string()),
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: if linked {
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        if linked {
             format!(
                 "已导出曲目音频：{}（{} 字节），并记回曲目。",
                 out_path.display(),
@@ -204,9 +185,13 @@ pub(super) fn export_music_wav(
                 out_path.display()
             )
         },
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Suffix("音频"),
+            version_token: Some(short_content_hash(&[out_path.to_string_lossy().as_ref()])),
+            file_path: Some(out_path.to_string_lossy().to_string()),
+            external_job_id: None,
+        },
+    )
 }
 
 #[inline(never)]
@@ -281,31 +266,22 @@ pub(super) fn update_music_notes(
     if reread.notes != notes || reread.bpm != bpm {
         return Err("写入后重读的音符/速度与确认内容不一致，已停止并保留现场".to_owned());
     }
-    let (reopened, _) = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    return Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(project_id.clone()),
-            medium: "music".to_owned(),
-            id: reopened.id,
-            title: format!("曲目《{}》", reread.title),
-            target_page: "music".to_owned(),
-            version_token: reopened.version_token,
-            file_path: None,
-            saved: true,
-            reopenable: true,
-            adopted: false,
-        },
-        message: format!(
+    reopened_outcome(
+        root,
+        &project_id,
+        &work_key,
+        format!(
             "已更新曲目《{}》：{} 个音符，BPM {}，时长 {} 秒；可从音乐工作室继续编辑。",
             reread.title,
             notes.len(),
             bpm,
             duration
         ),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    });
+        ReopenedArtifactOpts {
+            title: ArtifactTitle::Custom(format!("曲目《{}》", reread.title)),
+            ..Default::default()
+        },
+    )
 }
 
 #[inline(never)]
@@ -340,23 +316,11 @@ pub(super) fn create_music_track_draft(
         track.arrangement = format!("{}\n[编排草稿] {}", track.arrangement, note);
     }
     music_save(root, track)?;
-    let (reopened, _) = verify_work_reopenable_impl(root, &ticket.project_id, &ticket.work_key)?;
-    Ok(WriteToolOutcome {
-        artifact: DialogueArtifactRef {
-            work_key: reopened.work_key,
-            project_id: Some(ticket.project_id.clone()),
-            medium: "music".to_owned(),
-            id: reopened.id,
-            title: reopened.title,
-            target_page: "music".to_owned(),
-            version_token: reopened.version_token,
-            saved: true,
-            reopenable: true,
-            file_path: None,
-            adopted: false,
-        },
-        message: "已为音乐曲目追加编排草稿备注，并已核验可重新打开。".to_owned(),
-        external_job_id: None,
-        delivery_status: "artifact_verified".to_owned(),
-    })
+    reopened_outcome(
+        root,
+        &ticket.project_id,
+        &ticket.work_key,
+        "已为音乐曲目追加编排草稿备注，并已核验可重新打开。".to_owned(),
+        ReopenedArtifactOpts::default(),
+    )
 }
