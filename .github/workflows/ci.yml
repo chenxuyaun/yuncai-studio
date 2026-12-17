@@ -67,7 +67,7 @@ jobs:
           pnpm --dir apps/studio build
 
       - name: Run Rust library unit tests
-        run: cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib
+        run: cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib -- --test-threads=2
 
       - name: Guard - yuncai-studio must not depend on egui
         shell: pwsh
