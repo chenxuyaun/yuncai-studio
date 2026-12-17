@@ -23,6 +23,18 @@ pub(super) fn current_work_version(
     Ok(work.version_token)
 }
 
+#[inline(never)]
+fn arg_str(ticket: &DialogueApprovalTicket, prefix: &str, key: &str) -> Result<String, String> {
+    ticket
+        .args_payload
+        .get(key)
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{prefix}缺少 {key}"))
+}
+
 pub(super) struct WriteToolOutcome {
     pub(super) artifact: DialogueArtifactRef,
     pub(super) message: String,

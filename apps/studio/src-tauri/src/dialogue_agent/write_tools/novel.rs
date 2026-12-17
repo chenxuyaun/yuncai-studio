@@ -11,22 +11,12 @@ pub(super) fn save_novel_revision(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("保存参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let book_id = get_str("bookId")?;
-    let chapter_id = get_str("chapterId")?;
-    let revision_id = get_str("revisionId")?;
-    let label = get_str("label")?;
+    let project_id = arg_str(ticket, "保存参数", "projectId")?;
+    let work_key = arg_str(ticket, "保存参数", "workKey")?;
+    let book_id = arg_str(ticket, "保存参数", "bookId")?;
+    let chapter_id = arg_str(ticket, "保存参数", "chapterId")?;
+    let revision_id = arg_str(ticket, "保存参数", "revisionId")?;
+    let label = arg_str(ticket, "保存参数", "label")?;
     let content = ticket
         .args_payload
         .get("content")
@@ -34,9 +24,9 @@ pub(super) fn save_novel_revision(
         .filter(|v| !v.trim().is_empty())
         .map(str::to_owned)
         .ok_or_else(|| "保存参数缺少 content".to_owned())?;
-    let chapter_hash = get_str("chapterHash")?;
-    let canon_hash = get_str("canonHash")?;
-    let _preview_hash = get_str("previewHash")?;
+    let chapter_hash = arg_str(ticket, "保存参数", "chapterHash")?;
+    let canon_hash = arg_str(ticket, "保存参数", "canonHash")?;
+    let _preview_hash = arg_str(ticket, "保存参数", "previewHash")?;
     if work_key != format!("novel:{book_id}") {
         return Err("保存参数里的作品与书籍不一致，已拦截写入".to_owned());
     }
@@ -165,22 +155,12 @@ pub(super) fn continue_novel_chapter(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("续写参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let book_id = get_str("bookId")?;
-    let chapter_id = get_str("chapterId")?;
-    let base_hash = get_str("baseHash")?;
-    let canon_hash = get_str("canonHash")?;
+    let project_id = arg_str(ticket, "续写参数", "projectId")?;
+    let work_key = arg_str(ticket, "续写参数", "workKey")?;
+    let book_id = arg_str(ticket, "续写参数", "bookId")?;
+    let chapter_id = arg_str(ticket, "续写参数", "chapterId")?;
+    let base_hash = arg_str(ticket, "续写参数", "baseHash")?;
+    let canon_hash = arg_str(ticket, "续写参数", "canonHash")?;
     let added_text = ticket
         .args_payload
         .get("addedText")
@@ -306,22 +286,12 @@ pub(super) fn rewrite_novel_selection(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("改写参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let book_id = get_str("bookId")?;
-    let chapter_id = get_str("chapterId")?;
-    let base_hash = get_str("baseHash")?;
-    let canon_hash = get_str("canonHash")?;
+    let project_id = arg_str(ticket, "改写参数", "projectId")?;
+    let work_key = arg_str(ticket, "改写参数", "workKey")?;
+    let book_id = arg_str(ticket, "改写参数", "bookId")?;
+    let chapter_id = arg_str(ticket, "改写参数", "chapterId")?;
+    let base_hash = arg_str(ticket, "改写参数", "baseHash")?;
+    let canon_hash = arg_str(ticket, "改写参数", "canonHash")?;
     let paragraph_index = ticket
         .args_payload
         .get("paragraphIndex")
@@ -461,21 +431,11 @@ pub(super) fn create_novel_outline_draft(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("大纲参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let book_id = get_str("bookId")?;
-    let title = get_str("title")?;
-    let outline = get_str("outline")?;
+    let project_id = arg_str(ticket, "大纲参数", "projectId")?;
+    let work_key = arg_str(ticket, "大纲参数", "workKey")?;
+    let book_id = arg_str(ticket, "大纲参数", "bookId")?;
+    let title = arg_str(ticket, "大纲参数", "title")?;
+    let outline = arg_str(ticket, "大纲参数", "outline")?;
     let beats: Vec<String> = ticket
         .args_payload
         .get("beats")

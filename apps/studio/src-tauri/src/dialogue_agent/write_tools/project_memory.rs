@@ -11,25 +11,15 @@ pub(super) fn confirm_project_memory(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("记忆参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let scope = get_str("scope").unwrap_or_else(|_| "project_fact".to_owned());
+    let project_id = arg_str(ticket, "记忆参数", "projectId")?;
+    let scope = arg_str(ticket, "记忆参数", "scope").unwrap_or_else(|_| "project_fact".to_owned());
     let category = ticket
         .args_payload
         .get("category")
         .and_then(|v| v.as_str())
         .unwrap_or("general")
         .to_owned();
-    let content = get_str("content")?;
+    let content = arg_str(ticket, "记忆参数", "content")?;
     if !load_projects_from_disk(root)
         .iter()
         .any(|p| p.project_id == project_id)
@@ -83,18 +73,8 @@ pub(super) fn forget_project_memory(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("记忆参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let memory_id = get_str("memoryId")?;
+    let project_id = arg_str(ticket, "记忆参数", "projectId")?;
+    let memory_id = arg_str(ticket, "记忆参数", "memoryId")?;
     let mems = dialogue_memory_list(root, Some(&project_id))?;
     let exists = mems
         .get("memories")

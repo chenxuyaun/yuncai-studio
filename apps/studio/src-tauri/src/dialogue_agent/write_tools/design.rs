@@ -11,18 +11,8 @@ pub(super) fn add_design_shape_node(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("设计参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "设计参数", "projectId")?;
+    let work_key = arg_str(ticket, "设计参数", "workKey")?;
     let doc_id = work_key
         .strip_prefix("image-studio:")
         .unwrap_or("")
@@ -30,7 +20,7 @@ pub(super) fn add_design_shape_node(
     if doc_id.is_empty() {
         return Err("目标作品不是设计工程".to_owned());
     }
-    let expected_hash = get_str("docHash")?;
+    let expected_hash = arg_str(ticket, "设计参数", "docHash")?;
     let doc = design_db::load_document(root, &doc_id)?
         .ok_or_else(|| format!("找不到设计工程 {doc_id}"))?;
     if short_content_hash(&[&doc.doc_json]) != expected_hash {
@@ -215,18 +205,8 @@ pub(super) fn add_design_text_node(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("设计参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "设计参数", "projectId")?;
+    let work_key = arg_str(ticket, "设计参数", "workKey")?;
     let doc_id = work_key
         .strip_prefix("image-studio:")
         .unwrap_or("")
@@ -234,8 +214,8 @@ pub(super) fn add_design_text_node(
     if doc_id.is_empty() {
         return Err("目标作品不是设计工程".to_owned());
     }
-    let expected_hash = get_str("docHash")?;
-    let text = get_str("text")?;
+    let expected_hash = arg_str(ticket, "设计参数", "docHash")?;
+    let text = arg_str(ticket, "设计参数", "text")?;
     let doc = design_db::load_document(root, &doc_id)?
         .ok_or_else(|| format!("找不到设计工程 {doc_id}"))?;
     if short_content_hash(&[&doc.doc_json]) != expected_hash {
@@ -410,21 +390,11 @@ pub(super) fn apply_design_image_result(
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
     let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("回填参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let layer_id = get_str("layerId")?;
-    let layer_hash = get_str("layerHash")?;
-    let job_id = get_str("jobId")?;
+    let project_id = arg_str(ticket, "回填参数", "projectId")?;
+    let work_key = arg_str(ticket, "回填参数", "workKey")?;
+    let layer_id = arg_str(ticket, "回填参数", "layerId")?;
+    let layer_hash = arg_str(ticket, "回填参数", "layerHash")?;
+    let job_id = arg_str(ticket, "回填参数", "jobId")?;
     let doc_id = work_key
         .strip_prefix("image-studio:")
         .unwrap_or("")
@@ -576,23 +546,13 @@ pub(super) fn edit_design_image_region(
 ) -> Result<WriteToolOutcome, String> {
     let app_state =
         app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交局部重绘任务".to_owned())?;
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("局部重绘参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let layer_id = get_str("layerId")?;
-    let layer_hash = get_str("layerHash")?;
-    let mask_path = get_str("maskPath")?;
-    let prompt = get_str("prompt")?;
-    let ratio = get_str("ratio")?;
+    let project_id = arg_str(ticket, "局部重绘参数", "projectId")?;
+    let work_key = arg_str(ticket, "局部重绘参数", "workKey")?;
+    let layer_id = arg_str(ticket, "局部重绘参数", "layerId")?;
+    let layer_hash = arg_str(ticket, "局部重绘参数", "layerHash")?;
+    let mask_path = arg_str(ticket, "局部重绘参数", "maskPath")?;
+    let prompt = arg_str(ticket, "局部重绘参数", "prompt")?;
+    let ratio = arg_str(ticket, "局部重绘参数", "ratio")?;
     let long_edge = ticket
         .args_payload
         .get("longEdge")
@@ -740,19 +700,9 @@ pub(super) fn export_design_png(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("导出参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let doc_hash = get_str("docHash")?;
+    let project_id = arg_str(ticket, "导出参数", "projectId")?;
+    let work_key = arg_str(ticket, "导出参数", "workKey")?;
+    let doc_hash = arg_str(ticket, "导出参数", "docHash")?;
     let doc_id = work_key
         .strip_prefix("image-studio:")
         .unwrap_or("")
@@ -855,22 +805,12 @@ pub(super) fn create_design_from_image(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("交接参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let source_work_key = get_str("sourceWorkKey")?;
+    let project_id = arg_str(ticket, "交接参数", "projectId")?;
+    let source_work_key = arg_str(ticket, "交接参数", "sourceWorkKey")?;
     let image_id = source_work_key.strip_prefix("image:").unwrap_or("");
-    let doc_id = get_str("docId")?;
-    let title = get_str("title")?;
-    let source_hash = get_str("sourceHash")?;
+    let doc_id = arg_str(ticket, "交接参数", "docId")?;
+    let title = arg_str(ticket, "交接参数", "title")?;
+    let source_hash = arg_str(ticket, "交接参数", "sourceHash")?;
     if !doc_id.starts_with("doc-") {
         return Err("设计工程 ID 不合法，已拦截写入".to_owned());
     }

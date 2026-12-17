@@ -11,21 +11,11 @@ pub(super) fn create_video_from_character(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("交接参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let character_id = get_str("characterId")?;
-    let video_id = get_str("videoId")?;
-    let title = get_str("title")?;
-    let source_version = get_str("sourceVersion")?;
+    let project_id = arg_str(ticket, "交接参数", "projectId")?;
+    let character_id = arg_str(ticket, "交接参数", "characterId")?;
+    let video_id = arg_str(ticket, "交接参数", "videoId")?;
+    let title = arg_str(ticket, "交接参数", "title")?;
+    let source_version = arg_str(ticket, "交接参数", "sourceVersion")?;
     if !video_id.starts_with("vidp-") {
         return Err("视频工程 ID 不合法，已拦截写入".to_owned());
     }
@@ -170,22 +160,12 @@ pub(super) fn create_video_from_image(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("交接参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let source_work_key = get_str("sourceWorkKey")?;
+    let project_id = arg_str(ticket, "交接参数", "projectId")?;
+    let source_work_key = arg_str(ticket, "交接参数", "sourceWorkKey")?;
     let image_id = source_work_key.strip_prefix("image:").unwrap_or("");
-    let video_id = get_str("videoId")?;
-    let title = get_str("title")?;
-    let source_hash = get_str("sourceHash")?;
+    let video_id = arg_str(ticket, "交接参数", "videoId")?;
+    let title = arg_str(ticket, "交接参数", "title")?;
+    let source_hash = arg_str(ticket, "交接参数", "sourceHash")?;
     if !video_id.starts_with("vidp-") {
         return Err("视频工程 ID 不合法，已拦截写入".to_owned());
     }
@@ -315,18 +295,8 @@ pub(super) fn render_video_project(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("视频参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "视频参数", "projectId")?;
+    let work_key = arg_str(ticket, "视频参数", "workKey")?;
     let video_id = work_key
         .strip_prefix("video-project:")
         .unwrap_or("")
@@ -514,19 +484,9 @@ pub(super) fn update_video_shots(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("镜头参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let base_version = get_str("baseVersion")?;
+    let project_id = arg_str(ticket, "镜头参数", "projectId")?;
+    let work_key = arg_str(ticket, "镜头参数", "workKey")?;
+    let base_version = arg_str(ticket, "镜头参数", "baseVersion")?;
     let video_id = work_key
         .strip_prefix("video-project:")
         .unwrap_or("")
@@ -758,18 +718,8 @@ pub(super) fn update_video_project_settings(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("视频参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "视频参数", "projectId")?;
+    let work_key = arg_str(ticket, "视频参数", "workKey")?;
     let video_id = work_key
         .strip_prefix("video-project:")
         .unwrap_or("")

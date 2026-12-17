@@ -11,20 +11,10 @@ pub(super) fn save_script_revision(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("保存参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let result_work_id = get_str("resultWorkId")?;
-    let title = get_str("title")?;
+    let project_id = arg_str(ticket, "保存参数", "projectId")?;
+    let work_key = arg_str(ticket, "保存参数", "workKey")?;
+    let result_work_id = arg_str(ticket, "保存参数", "resultWorkId")?;
+    let title = arg_str(ticket, "保存参数", "title")?;
     // 正文不能 trim：用户确认的是逐字内容（首尾空行也算内容）。
     let script_text = ticket
         .args_payload
@@ -33,8 +23,8 @@ pub(super) fn save_script_revision(
         .filter(|v| !v.trim().is_empty())
         .map(str::to_owned)
         .ok_or_else(|| "保存参数缺少 scriptText".to_owned())?;
-    let source_hash = get_str("sourceHash")?;
-    let result_hash = get_str("resultHash")?;
+    let source_hash = arg_str(ticket, "保存参数", "sourceHash")?;
+    let result_hash = arg_str(ticket, "保存参数", "resultHash")?;
     let shots = ticket
         .args_payload
         .get("shots")

@@ -11,19 +11,9 @@ pub(super) fn update_music_section(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("段落参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let notes_hash = get_str("notesHash")?;
+    let project_id = arg_str(ticket, "段落参数", "projectId")?;
+    let work_key = arg_str(ticket, "段落参数", "workKey")?;
+    let notes_hash = arg_str(ticket, "段落参数", "notesHash")?;
     let track_id = work_key.strip_prefix("music:").unwrap_or("").to_owned();
     if track_id.is_empty() {
         return Err("目标作品不是音乐曲目".to_owned());
@@ -140,18 +130,8 @@ pub(super) fn export_music_wav(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("导出参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "导出参数", "projectId")?;
+    let work_key = arg_str(ticket, "导出参数", "workKey")?;
     let track_id = work_key.strip_prefix("music:").unwrap_or("").to_owned();
     if track_id.is_empty() {
         return Err("目标作品不是音乐曲目".to_owned());
@@ -235,18 +215,8 @@ pub(super) fn update_music_notes(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("曲目参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "曲目参数", "projectId")?;
+    let work_key = arg_str(ticket, "曲目参数", "workKey")?;
     let track_id = work_key.strip_prefix("music:").unwrap_or("").to_owned();
     if track_id.is_empty() {
         return Err("目标作品不是音乐曲目".to_owned());

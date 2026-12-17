@@ -13,22 +13,12 @@ pub(super) fn generate_character_image(
 ) -> Result<WriteToolOutcome, String> {
     let app_state =
         app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交角色图像任务".to_owned())?;
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("角色图像参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let card_version = get_str("cardVersion")?;
-    let output_type = get_str("outputType")?;
-    let prompt = get_str("prompt")?;
-    let ratio = get_str("ratio")?;
+    let project_id = arg_str(ticket, "角色图像参数", "projectId")?;
+    let work_key = arg_str(ticket, "角色图像参数", "workKey")?;
+    let card_version = arg_str(ticket, "角色图像参数", "cardVersion")?;
+    let output_type = arg_str(ticket, "角色图像参数", "outputType")?;
+    let prompt = arg_str(ticket, "角色图像参数", "prompt")?;
+    let ratio = arg_str(ticket, "角色图像参数", "ratio")?;
     let long_edge = ticket
         .args_payload
         .get("longEdge")
@@ -158,21 +148,11 @@ pub(super) fn apply_character_image_result(
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
     let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("回填参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let card_version = get_str("cardVersion")?;
-    let job_id = get_str("jobId")?;
-    let output_type = get_str("outputType")?;
+    let project_id = arg_str(ticket, "回填参数", "projectId")?;
+    let work_key = arg_str(ticket, "回填参数", "workKey")?;
+    let card_version = arg_str(ticket, "回填参数", "cardVersion")?;
+    let job_id = arg_str(ticket, "回填参数", "jobId")?;
+    let output_type = arg_str(ticket, "回填参数", "outputType")?;
     let card_id = work_key.strip_prefix("character:").unwrap_or("").to_owned();
     let (_status, result_path) = image_job_result(app_state, &job_id)?;
     let result_str = result_path.to_string_lossy().to_string();
@@ -354,27 +334,17 @@ pub(super) fn create_character_card(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("角色参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let character_id = get_str("characterId")?;
+    let project_id = arg_str(ticket, "角色参数", "projectId")?;
+    let character_id = arg_str(ticket, "角色参数", "characterId")?;
     if !character_id.starts_with("chr-") {
         return Err("角色 ID 不合法，已拦截写入".to_owned());
     }
-    let name = get_str("name")?;
+    let name = arg_str(ticket, "角色参数", "name")?;
     if name.chars().count() > 40 {
         return Err("角色名过长（上限 40 字）".to_owned());
     }
-    let role = get_str("role")?;
-    let personality = get_str("personality")?;
+    let role = arg_str(ticket, "角色参数", "role")?;
+    let personality = arg_str(ticket, "角色参数", "personality")?;
     let tags: Vec<String> = ticket
         .args_payload
         .get("tags")

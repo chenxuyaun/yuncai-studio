@@ -170,22 +170,12 @@ pub(super) fn create_drawing_from_image(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("交接参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let source_work_key = get_str("sourceWorkKey")?;
+    let project_id = arg_str(ticket, "交接参数", "projectId")?;
+    let source_work_key = arg_str(ticket, "交接参数", "sourceWorkKey")?;
     let image_id = source_work_key.strip_prefix("image:").unwrap_or("");
-    let drawing_id = get_str("drawingId")?;
-    let title = get_str("title")?;
-    let source_hash = get_str("sourceHash")?;
+    let drawing_id = arg_str(ticket, "交接参数", "drawingId")?;
+    let title = arg_str(ticket, "交接参数", "title")?;
+    let source_hash = arg_str(ticket, "交接参数", "sourceHash")?;
     if !drawing_id.starts_with("draw-") {
         return Err("绘制工程 ID 不合法，已拦截写入".to_owned());
     }

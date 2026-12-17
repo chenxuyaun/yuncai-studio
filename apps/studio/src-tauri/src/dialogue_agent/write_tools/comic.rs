@@ -11,19 +11,9 @@ pub(super) fn export_comic_pages(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("分页导出参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let comic_hash = get_str("comicHash")?;
+    let project_id = arg_str(ticket, "分页导出参数", "projectId")?;
+    let work_key = arg_str(ticket, "分页导出参数", "workKey")?;
+    let comic_hash = arg_str(ticket, "分页导出参数", "comicHash")?;
     let comic_id = work_key.strip_prefix("comic:").unwrap_or("").to_owned();
     if comic_id.is_empty() {
         return Err("目标作品不是漫画工程".to_owned());
@@ -131,22 +121,12 @@ pub(super) fn generate_comic_panel_image(
 ) -> Result<WriteToolOutcome, String> {
     let app_state =
         app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法提交分格出图任务".to_owned())?;
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("分格出图参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let comic_hash = get_str("comicHash")?;
-    let panel_id = get_str("panelId")?;
-    let prompt = get_str("prompt")?;
-    let ratio = get_str("ratio")?;
+    let project_id = arg_str(ticket, "分格出图参数", "projectId")?;
+    let work_key = arg_str(ticket, "分格出图参数", "workKey")?;
+    let comic_hash = arg_str(ticket, "分格出图参数", "comicHash")?;
+    let panel_id = arg_str(ticket, "分格出图参数", "panelId")?;
+    let prompt = arg_str(ticket, "分格出图参数", "prompt")?;
+    let ratio = arg_str(ticket, "分格出图参数", "ratio")?;
     let long_edge = ticket
         .args_payload
         .get("longEdge")
@@ -346,24 +326,14 @@ pub(super) fn update_comic_panel(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("分格参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
+    let project_id = arg_str(ticket, "分格参数", "projectId")?;
+    let work_key = arg_str(ticket, "分格参数", "workKey")?;
     let comic_id = work_key.strip_prefix("comic:").unwrap_or("").to_owned();
     if comic_id.is_empty() {
         return Err("目标作品不是漫画".to_owned());
     }
-    let panel_id = get_str("panelId")?;
-    let expected_hash = get_str("comicHash")?;
+    let panel_id = arg_str(ticket, "分格参数", "panelId")?;
+    let expected_hash = arg_str(ticket, "分格参数", "comicHash")?;
     let mut comic = comic_list(root)
         .get("projects")
         .and_then(|v| v.as_array())
@@ -525,21 +495,11 @@ pub(super) fn apply_comic_panel_result(
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
     let app_state = app.ok_or_else(|| "生图任务队列（AppState）未就绪，无法回填结果".to_owned())?;
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("回填参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let work_key = get_str("workKey")?;
-    let panel_id = get_str("panelId")?;
-    let base_hash = get_str("baseComicHash")?;
-    let job_id = get_str("jobId")?;
+    let project_id = arg_str(ticket, "回填参数", "projectId")?;
+    let work_key = arg_str(ticket, "回填参数", "workKey")?;
+    let panel_id = arg_str(ticket, "回填参数", "panelId")?;
+    let base_hash = arg_str(ticket, "回填参数", "baseComicHash")?;
+    let job_id = arg_str(ticket, "回填参数", "jobId")?;
     let comic_id = work_key.strip_prefix("comic:").unwrap_or("").to_owned();
     let (_status, result_path) = image_job_result(app_state, &job_id)?;
     let result_str = result_path.to_string_lossy().to_string();
@@ -663,21 +623,11 @@ pub(super) fn create_comic_from_character(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("交接参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let character_id = get_str("characterId")?;
-    let comic_id = get_str("comicId")?;
-    let title = get_str("title")?;
-    let source_version = get_str("sourceVersion")?;
+    let project_id = arg_str(ticket, "交接参数", "projectId")?;
+    let character_id = arg_str(ticket, "交接参数", "characterId")?;
+    let comic_id = arg_str(ticket, "交接参数", "comicId")?;
+    let title = arg_str(ticket, "交接参数", "title")?;
+    let source_version = arg_str(ticket, "交接参数", "sourceVersion")?;
     if !comic_id.starts_with("cmc-") {
         return Err("漫画 ID 不合法，已拦截写入".to_owned());
     }
@@ -817,22 +767,12 @@ pub(super) fn create_comic_from_novel(
     root: &Path,
     ticket: &DialogueApprovalTicket,
 ) -> Result<WriteToolOutcome, String> {
-    let get_str = |key: &str| -> Result<String, String> {
-        ticket
-            .args_payload
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| format!("交接参数缺少 {key}"))
-    };
-    let project_id = get_str("projectId")?;
-    let novel_id = get_str("novelId")?;
-    let chapter_id = get_str("chapterId")?;
-    let comic_id = get_str("comicId")?;
-    let title = get_str("title")?;
-    let source_hash = get_str("sourceHash")?;
+    let project_id = arg_str(ticket, "交接参数", "projectId")?;
+    let novel_id = arg_str(ticket, "交接参数", "novelId")?;
+    let chapter_id = arg_str(ticket, "交接参数", "chapterId")?;
+    let comic_id = arg_str(ticket, "交接参数", "comicId")?;
+    let title = arg_str(ticket, "交接参数", "title")?;
+    let source_hash = arg_str(ticket, "交接参数", "sourceHash")?;
     if !comic_id.starts_with("cmc-") {
         return Err("漫画 ID 不合法，已拦截写入".to_owned());
     }
