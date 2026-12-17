@@ -27,6 +27,12 @@ pub struct UserData {
     history_db_path: PathBuf,
 }
 
+impl Default for UserData {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl UserData {
     pub fn new() -> Self {
         Self::at(default_data_root())

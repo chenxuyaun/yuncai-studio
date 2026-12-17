@@ -37,7 +37,7 @@ pub(super) fn on_memory_manage(cx: SendCtx<'_>, st: &mut TurnState) -> Result<()
                 .cloned()
                 .unwrap_or_default();
             let mut reply = if items.is_empty() {
-                format!("当前项目还没有已保存的项目记忆。")
+                "当前项目还没有已保存的项目记忆。".to_owned()
             } else {
                 format!("当前项目有 {} 条项目记忆：", items.len())
             };

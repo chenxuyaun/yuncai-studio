@@ -2073,7 +2073,7 @@ fn plan_music_section_edit(
         })
         .ok_or_else(|| format!("找不到音乐曲目 {track_id}"))?;
     const NOTES_PER_BAR: usize = 4;
-    let total_bars = (track.notes.len() + NOTES_PER_BAR - 1) / NOTES_PER_BAR;
+    let total_bars = track.notes.len().div_ceil(NOTES_PER_BAR);
     if total_bars == 0 {
         return Err("这首曲目还没有音符，无法按小节编辑".to_owned());
     }
@@ -4412,7 +4412,7 @@ fn locate_music_object(
         if start >= track.notes.len() {
             return Err(format!(
                 "第 {n} 小节不存在；这首曲目共 {} 小节。",
-                (track.notes.len() + NOTES_PER_BAR - 1) / NOTES_PER_BAR
+                track.notes.len().div_ceil(NOTES_PER_BAR)
             ));
         }
         let end = (start + NOTES_PER_BAR).min(track.notes.len());
@@ -4672,7 +4672,6 @@ fn locate_work_object_impl(
                 object_id: Some(obj.id.clone()),
                 object_parent_id: obj.parent_id.clone(),
                 object_label: Some(obj.label.clone()),
-                ..Default::default()
             });
         }
         return Ok((
@@ -4701,7 +4700,6 @@ fn locate_work_object_impl(
         object_id: Some(obj.id.clone()),
         object_parent_id: obj.parent_id.clone(),
         object_label: Some(obj.label.clone()),
-        ..Default::default()
     });
     Ok((
         json!({

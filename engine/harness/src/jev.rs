@@ -1203,7 +1203,7 @@ mod tests {
         assert_eq!(p["phase"], "pre_round");
         assert_eq!(p["round"], 3);
         assert_eq!(p["source"], "fallback");
-        assert!(p["reason"].as_str().unwrap().len() > 0);
+        assert!(!p["reason"].as_str().unwrap().is_empty());
         assert!(p["decisions"].is_object());
         assert_eq!(p["decisions"]["needs_full_llm"], true);
         assert!(p.get("elapsed_ms").is_some());

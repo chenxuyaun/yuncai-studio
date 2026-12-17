@@ -166,7 +166,7 @@ impl ImageJobRequest {
         let mut out: Vec<&std::path::Path> = Vec::new();
         for path in self.source_image.iter().chain(self.source_images.iter()) {
             let candidate = path.as_path();
-            if out.iter().any(|existing| *existing == candidate) {
+            if out.contains(&candidate) {
                 continue;
             }
             out.push(candidate);

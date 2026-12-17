@@ -42,7 +42,7 @@ pub(super) fn export_comic_pages(
     if pages.is_empty() || pages.len() > 20 {
         return Err("分页导出页码数量需在 1..=20 之间".to_owned());
     }
-    let total_pages = (comic.panels.len() + panels_per_page - 1) / panels_per_page;
+    let total_pages = comic.panels.len().div_ceil(panels_per_page);
     if total_pages == 0 {
         return Err("这份漫画还没有分格，无法分页导出".to_owned());
     }

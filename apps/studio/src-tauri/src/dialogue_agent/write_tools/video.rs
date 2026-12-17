@@ -492,13 +492,10 @@ pub(super) fn update_video_shots(
                         }
                         entry.asset_path.to_string_lossy().to_string()
                     }
-                    "video-project" => {
-                        let rendered = find_video_project(root, &source.id)
-                            .and_then(|p| p.rendered_video_path)
-                            .filter(|p| Path::new(p).is_file())
-                            .ok_or_else(|| "视频素材还没有渲染成片，请先渲染视频工程".to_owned())?;
-                        rendered
-                    }
+                    "video-project" => find_video_project(root, &source.id)
+                        .and_then(|p| p.rendered_video_path)
+                        .filter(|p| Path::new(p).is_file())
+                        .ok_or_else(|| "视频素材还没有渲染成片，请先渲染视频工程".to_owned())?,
                     other => {
                         return Err(format!(
                             "目前只支持用项目内图片或已渲染视频替换镜头素材（收到 {other}）"

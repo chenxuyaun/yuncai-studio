@@ -1399,8 +1399,7 @@ fn search_filter_sort_page_materials(
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let cutoff = since_days.map(|d| now_secs().saturating_sub(d.saturating_mul(86_400)));
-    let mut pairs: Vec<(Value, DialogueCitation)> =
-        hits.into_iter().zip(citations.into_iter()).collect();
+    let mut pairs: Vec<(Value, DialogueCitation)> = hits.into_iter().zip(citations).collect();
     if !mediums.is_empty() {
         pairs.retain(|(h, _)| {
             h.get("medium")

@@ -866,7 +866,7 @@ fn mock_image(width: u32, height: u32, seed: &str) -> Result<Vec<u8>, String> {
     let base_b = (0.62 + 0.20 * ((accent / 360.0 * std::f32::consts::TAU) + 4.188).cos()) * 255.0;
 
     let mut img = RgbaImage::new(width, height);
-    let ring_count = 3 + (hash % 4) as u32;
+    let ring_count = 3 + (hash % 4);
     for (x, y, pixel) in img.enumerate_pixels_mut() {
         let nx = x as f32 / width as f32;
         let ny = y as f32 / height as f32;

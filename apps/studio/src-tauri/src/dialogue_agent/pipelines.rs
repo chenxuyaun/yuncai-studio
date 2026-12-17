@@ -1081,7 +1081,7 @@ fn script_stage_revise_and_recheck(
                 .as_ref()
                 .map(|v| v.to_string())
                 .unwrap_or_default(),
-            json!({ "issues": blocking }).to_string()
+            json!({ "issues": blocking })
         );
         let revised = task_model_json(
             ctx.root,
@@ -2227,7 +2227,7 @@ fn novel_stage_revise(
         let user = format!(
             "已确认正史：\\n{canon_text}\\n\\n本章原文：\\n{}\\n\\n需要修复的冲突：\\n{}",
             task.source_script,
-            json!({ "conflicts": confirmed }).to_string()
+            json!({ "conflicts": confirmed })
         );
         let mut result: Option<(Vec<Value>, String)> = None;
         let mut last_err = String::new();

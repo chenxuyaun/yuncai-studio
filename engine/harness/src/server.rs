@@ -1801,13 +1801,13 @@ fn model_stats_for_label(root: &Path, label: &str) -> Vec<Value> {
         })
         .collect()
 }
-/// 指标聚合（评估层 v0.1）：从所有 run 的 `state.json` 汇总。
-///
-/// 口径写死在这里，免得 UI 各算各的：
-/// - `finished` = complete + failed + blocked + budget-limited + cancelled
-/// - `passRate` = complete / finished（没有已结束的单时为 0）
-/// - `avgRounds` / `avgSeconds` 对所有 run 取平均；seconds = 各轮 `seconds` 之和
-/// - `firstPass` = complete 且第 1 轮 verdict=pass；`recovered` = complete 但第 1 轮不是 pass
+// 指标聚合（评估层 v0.1）：从所有 run 的 `state.json` 汇总。
+//
+// 口径写死在这里，免得 UI 各算各的：
+// - `finished` = complete + failed + blocked + budget-limited + cancelled
+// - `passRate` = complete / finished（没有已结束的单时为 0）
+// - `avgRounds` / `avgSeconds` 对所有 run 取平均；seconds = 各轮 `seconds` 之和
+// - `firstPass` = complete 且第 1 轮 verdict=pass；`recovered` = complete 但第 1 轮不是 pass
 /// 记忆文件路径：HARNESS_MEMORY_FILE 或 %LOCALAPPDATA%\harness\memory.md。
 pub(crate) fn memory_path() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("HARNESS_MEMORY_FILE") {

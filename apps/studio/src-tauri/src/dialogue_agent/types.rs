@@ -443,7 +443,7 @@ pub(super) fn idem_clear(root: &Path, thread_id: &str, key: &str) {
 
 /// 截一段可安全写进日志/审计的文本预览（去换行、限量）。
 pub(super) fn preview(text: &str, max_chars: usize) -> String {
-    let flat = text.replace('\n', " ").replace('\r', " ");
+    let flat = text.replace(['\n', '\r'], " ");
     let clipped: String = flat.chars().take(max_chars).collect();
     clipped
 }

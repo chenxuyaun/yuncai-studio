@@ -236,7 +236,6 @@ pub(super) fn apply_character_image_result(
                 saved: true,
                 reopenable: true,
                 adopted: false,
-                ..Default::default()
             },
             message: format!(
                 "已把任务 {job_id} 的插画结果生成为可编辑图像工程《{} · 全身插画》，并记录来源角色 {}。角色卡设定未变。",

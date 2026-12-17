@@ -96,7 +96,7 @@ fn stream_events(stream: &mut TcpStream, dir: &Path) {
 thread_local! {
     /// 当前连接请求的 Origin。`handle` 在读完头部后写入；`respond` / SSE 头读它拼 CORS 头。
     /// 不放进 ServerConfig：Origin 是每请求的值，而 cfg 是整个 serve 共享的。
-    static REQ_ORIGIN: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    static REQ_ORIGIN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 fn set_req_origin(origin: Option<&str>) {
