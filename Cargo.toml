@@ -39,7 +39,8 @@ lto = false
 codegen-units = 16
 strip = true
 
-# yuncai-studio 主 crate 拆大函数后继承全局 opt-level = "s" 优化；保留 codegen-units = 64 配合串行构建压低单分片峰值内存。
+# yuncai-studio 主 crate 已完成大函数拆分，恢复继承全局 opt-level = "s" 优化；
+# 保留 codegen-units = 64 以压低单个 CGU 的 LLVM 峰值内存（Windows 需虚拟内存 ≥ 32 GB，内存紧张时配 CARGO_BUILD_JOBS=1）。
 [profile.release.package.yuncai-studio]
 codegen-units = 64
 

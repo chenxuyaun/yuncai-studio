@@ -3,7 +3,7 @@
 > **先看 [docs/INDEX.md](docs/INDEX.md)** —— 文档地图（哪些是现行规矩、哪些是历史过程记录）。
 > 当前：6 个分区（创作台 / 画布 / 视频 / 素材库 / 任务 / 设置，分区内用标签切子页），harness 引擎**内置在云章进程里**
 > （不再有 8795 本地服务；`harness-rs serve` 只作为 CLI/脚本的兼容入口保留），
-> 最近一次实测（2026-11-17）：后端 `cargo test -p harness-rs` 177 项；前端 `npm run build && npm run verify` **432 项**全绿（含助理面板与主线 E2E）。
+> 最近一次实测：Rust 后端 CI 全量单测 `cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib` 共 **612 通过 / 11 忽略**（`yuncai-studio` 352 / 11 忽略、`harness-rs` 179、`yz-kernel` 68、`yz-story-video` 13）；历史前端回归（2026-11-17）`npm run build && npm run verify` **432 项**全绿（含助理面板与主线 E2E）。
 >
 > 桌面壳说明：**正式发布的是 `apps/studio/src-tauri`（Tauri 2 + React）**；`apps/desktop`（egui）已标记 LEGACY/冻结，只保留编译与历史入口，不再加新特性。
 
@@ -27,6 +27,8 @@ pnpm --dir apps/studio test:unit
 pnpm --dir apps/studio build
 cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib
 ```
+
+> **Release 构建说明**：完整 Release 打包（`cd apps/studio && pnpm tauri build`）需要系统**虚拟内存（提交上限）≥ 32 GB**；内存紧张时请设置 `CARGO_BUILD_JOBS=1` 串行编译。当前默认启用全局 `opt-level = "s"` 与主包 `codegen-units = 64`，实测安装包体积为 **MSI 79.59 MiB / NSIS 74.02 MiB**（详见 [docs/perf/RELEASE_BUILD.md](docs/perf/RELEASE_BUILD.md)）。
 
 
 ## 已实现（新工作室）
@@ -64,8 +66,8 @@ Tauri commands + 事件推送；HTTP 只是 CLI 兼容层）。每条 run 仍是
 （出图也进任务账本，能查到哪一轮、花了多久、验收过没过）。
 详见 [docs/HARNESS-INTEGRATION.md](docs/HARNESS-INTEGRATION.md)。
 
-测试：`cargo test -p harness-rs --lib`（177 项）；`cargo test -p yuncai-studio --lib`（**96 通过 / 5 忽略**，含图片工具、视频合成、拉片、语音/对话假服务）；前端 `node apps/studio/scripts/regression.mjs --node-only`（**314 项**纯函数断言）+ `npm run build && npm run verify`（**432 项**：画布交互 + 页面回归 + 助理面板与主线 E2E，项数以套件输出为准）。**以上是 2026-11-17 的实测值；本轮安全修复后未重跑**。
-安装包：`target/release/bundle/{msi,nsis}/`（`npx tauri build`）。
+测试：Rust 后端 `cargo test -p yz-kernel -p yz-story-video -p harness-rs -p yuncai-studio --lib`（**612 通过 / 11 忽略**，其中 `harness-rs` 179、`yuncai-studio` 352 / 11 忽略、`yz-kernel` 68、`yz-story-video` 13）；历史前端回归（2026-11-17）：`node apps/studio/scripts/regression.mjs --node-only`（**314 项**纯函数断言）+ `npm run build && npm run verify`（**432 项**：画布交互 + 页面回归 + 助理面板与主线 E2E，项数以套件输出为准）。
+安装包：`target/release/bundle/{msi,nsis}/`（`cd apps/studio && pnpm tauri build`，实测 **MSI 79.59 MiB / NSIS 74.02 MiB**；Release 构建需虚拟内存 ≥ 32 GB，内存紧张时使用 `CARGO_BUILD_JOBS=1`，详见 [docs/perf/RELEASE_BUILD.md](docs/perf/RELEASE_BUILD.md)）。
 用户手册：[docs/USER-GUIDE.md](docs/USER-GUIDE.md)；评估口径：[docs/EVAL-METHOD.md](docs/EVAL-METHOD.md)；工具/多智能体设计：[docs/TOOLS-MULTIAGENT.md](docs/TOOLS-MULTIAGENT.md)；装机验收清单：[docs/VERIFY-CHECKLIST.md](docs/VERIFY-CHECKLIST.md)；验收结果：[docs/VERIFY-RESULT.md](docs/VERIFY-RESULT.md)；剩余工作：[docs/REMAINING.md](docs/REMAINING.md)；无限画布交付说明：[docs/CANVAS-DELIVERY.md](docs/CANVAS-DELIVERY.md)；无限画布方案：[docs/CANVAS-PLAN.md](docs/CANVAS-PLAN.md)；参考项目调研：[docs/CANVAS-REFERENCE.md](docs/CANVAS-REFERENCE.md)；自检脚本：`pwsh -File scripts/health-check.ps1`；配额探测：`pwsh -File scripts/check-quota.ps1`；媒体桥体检：`pwsh -File scripts/check-bridge.ps1`；配额恢复后重跑：`pwsh -File scripts/rerun-after-quota.ps1`；套件静态检查：`pwsh -File scripts/check-suites.ps1`；验收定义审计：`pwsh -File scripts/acceptance-audit.ps1`；校准快照：`pwsh -File scripts/calibration.ps1`；导出轨迹：`pwsh -File scripts/export-trace.ps1 -Label bench:hard-v1`；失败模式：`pwsh -File scripts/insights.ps1`；工具审计：`pwsh -File scripts/tools-audit.ps1 -Label bench:hard-v1`；记忆：`pwsh -File scripts/memory.ps1 -Set "..."` / `-Clear`；生成记忆：`pwsh -File scripts/build-memory.ps1`（写入 %LOCALAPPDATA%\harness\memory.md，下一轮提示词自动带上）；
 > 启动 harness —— **仅脚本/无头评估需要**（桌面应用内置引擎，不需要它）：从本仓库根跑 `pwsh -File scripts/start-harness.ps1`（起的是 `harness-rs serve` CLI 兼容模式，默认 8795，`YC_HARNESS_PORT` 可改）；评估层接口冒烟（只读）：`pwsh -File scripts/verify-api.ps1`；无 UI 跑套件：`pwsh -File scripts/run-suite.ps1 -Suite arc-mini-v1 -Repeat 1`；包载荷校验：`pwsh -File scripts/verify-msi-payload.ps1`；装机验收：`pwsh -File scripts/verify-ui.ps1`（前台是游戏时会拒绝，确认空闲加 -Force）。
 ## 两套壳并存（当前状态）
@@ -74,7 +76,7 @@ Tauri commands + 事件推送；HTTP 只是 CLI 兼容层）。每条 run 仍是
 | --- | --- | --- |
 | 位置 | `apps/desktop`（egui/eframe） | `apps/studio`（Tauri 2 + React + shadcn/ui） |
 | 功能 | 完整可用 | 生成 / 修改 / 历史 / 提示词库 / 账号 已接通 |
-| 产物 | `yuncai-desktop.exe` 18.48 MB | `云章_0.1.0_x64-setup.exe` 4.56 MB · `.msi` 5.98 MB |
+| 产物 | `yuncai-desktop.exe` 18.48 MB | `云章工作室_0.1.0_x64-setup.exe` **74.02 MiB** · `.msi` **79.59 MiB** |
 | 状态 | 保留作为对照 | **主力开发中** |
 
 新工作室复用同一个 `yz-kernel`（生成队列 / 服务商 / SQLite 历史 / 凭据 / 提示词库），
@@ -218,6 +220,7 @@ pwsh -File scripts/gen-nav-icons.ps1           # 重生成三枚模块导航图�
 - `docs/HARNESS-INTEGRATION.md`：任务页（harness）的接口、下单契约、实测记录。
 - `docs/PROVIDER-INTEGRATION.md`：图片服务（媒体桥）契约与令牌/地址解析。
 - `docs/RELEASE.md`：发布包说明与质量记录。
+- `docs/perf/RELEASE_BUILD.md`：Release 优化对比（F1–F4）、内存采样方法与 `cargo llvm-lines` 分片采集指南。
 - `docs/UI-DESIGN-NOTES.md`：设计稿到代码的落点、布局取舍与已知偏差。
 - `docs/ASSETS-REQUIRED.md`：切图交付清单与视觉规范。
 
