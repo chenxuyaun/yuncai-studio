@@ -18,15 +18,7 @@ pub(super) fn export_comic_pages(
     if comic_id.is_empty() {
         return Err("目标作品不是漫画工程".to_owned());
     }
-    let comic = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
+    let comic = find_comic(root, &comic_id).ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
     if comic_panels_hash(&comic) != comic_hash {
         return Err("版本冲突：漫画工程在确认前被修改，已拦截导出。请重新预览。".to_owned());
     }
@@ -147,15 +139,7 @@ pub(super) fn generate_comic_panel_image(
             }
         }
     }
-    let comic = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
+    let comic = find_comic(root, &comic_id).ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
     if comic_panels_hash(&comic) != comic_hash {
         return Err("版本冲突：漫画工程在确认前被修改，已拦截提交。请重新预览。".to_owned());
     }
@@ -261,15 +245,7 @@ pub(super) fn export_comic_storyboard(
         return Err("目标作品不是漫画".to_owned());
     }
     let _ = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let comic = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<ComicProject>(v.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| "找不到漫画工程".to_owned())?;
+    let comic = find_comic(root, &comic_id).ok_or_else(|| "找不到漫画工程".to_owned())?;
     let mut md = format!("# {}\n\n", comic.title);
     if !comic.style.trim().is_empty() {
         md.push_str(&format!("- 风格：{}\n", comic.style));
@@ -334,15 +310,7 @@ pub(super) fn update_comic_panel(
     }
     let panel_id = arg_str(ticket, "分格参数", "panelId")?;
     let expected_hash = arg_str(ticket, "分格参数", "comicHash")?;
-    let mut comic = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| format!("找不到漫画 {comic_id}"))?;
+    let mut comic = find_comic(root, &comic_id).ok_or_else(|| format!("找不到漫画 {comic_id}"))?;
     if comic_panels_hash(&comic) != expected_hash {
         return Err("版本冲突：分格在确认前被修改，已拦截。请重新发起。".to_owned());
     }
@@ -370,15 +338,7 @@ pub(super) fn update_comic_panel(
     let expected_description = panel.description.clone();
     comic.updated_at = now_secs();
     comic_save(root, comic)?;
-    let reread = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| "写入后无法重新读到漫画".to_owned())?;
+    let reread = find_comic(root, &comic_id).ok_or_else(|| "写入后无法重新读到漫画".to_owned())?;
     let reread_panel = reread
         .panels
         .iter()
@@ -429,16 +389,8 @@ pub(super) fn create_comic_storyboard_draft(
         .work_key
         .strip_prefix("comic:")
         .unwrap_or(&ticket.work_key);
-    let comics_val = comic_list(root);
-    let mut comic = comics_val
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| format!("找不到漫画作品 {comic_id}"))?;
+    let mut comic =
+        find_comic(root, &comic_id).ok_or_else(|| format!("找不到漫画作品 {comic_id}"))?;
     let shot = ticket
         .args_payload
         .get("shot")
@@ -503,15 +455,7 @@ pub(super) fn apply_comic_panel_result(
     let comic_id = work_key.strip_prefix("comic:").unwrap_or("").to_owned();
     let (_status, result_path) = image_job_result(app_state, &job_id)?;
     let result_str = result_path.to_string_lossy().to_string();
-    let comic = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
+    let comic = find_comic(root, &comic_id).ok_or_else(|| format!("找不到漫画工程 {comic_id}"))?;
     let panel = comic
         .panels
         .iter()
@@ -554,15 +498,8 @@ pub(super) fn apply_comic_panel_result(
         .ok_or_else(|| "回填时找不到目标分格".to_owned())?;
     target.image_path = Some(result_str.clone());
     comic_save(root, next)?;
-    let reread = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-        .ok_or_else(|| "回填后无法重新读到漫画工程".to_owned())?;
+    let reread =
+        find_comic(root, &comic_id).ok_or_else(|| "回填后无法重新读到漫画工程".to_owned())?;
     let target_after = reread
         .panels
         .iter()
@@ -645,15 +582,7 @@ pub(super) fn create_comic_from_character(
     if character_version(&card) != source_version {
         return Err("版本冲突：角色卡在确认前被修改，已拦截。请重新发起改编。".to_owned());
     }
-    if let Some(existing) = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<ComicProject>(v.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-    {
+    if let Some(existing) = find_comic(root, &comic_id) {
         if existing.source_work_key.as_deref() == Some(work_key.as_str())
             && existing.source_version.as_deref() == Some(source_version.as_str())
         {
@@ -778,15 +707,7 @@ pub(super) fn create_comic_from_novel(
     }
     let work_key = format!("novel:{novel_id}");
     let _ = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let book = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<NovelBook>(v.clone()).ok())
-                .find(|b| b.id == novel_id)
-        })
-        .ok_or_else(|| "来源小说已不存在".to_owned())?;
+    let book = find_novel_book(root, &novel_id).ok_or_else(|| "来源小说已不存在".to_owned())?;
     let chapter = book
         .chapters
         .iter()
@@ -796,15 +717,7 @@ pub(super) fn create_comic_from_novel(
         return Err("版本冲突：来源章节在确认前被修改，已拦截。请重新发起改编。".to_owned());
     }
     // 幂等：同一漫画 id 已存在且来源一致 → 视为已写入。
-    if let Some(existing) = comic_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<ComicProject>(v.clone()).ok())
-                .find(|c| c.id == comic_id)
-        })
-    {
+    if let Some(existing) = find_comic(root, &comic_id) {
         if existing.source_work_key.as_deref() == Some(work_key.as_str())
             && existing.source_version.as_deref() == Some(source_hash.as_str())
         {

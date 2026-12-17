@@ -32,16 +32,8 @@ pub(super) fn save_novel_revision(
     }
     // 归属仍由服务端核验：作品必须属于该项目。
     let _ = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let books_val = novel_list(root);
-    let mut book = books_val
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
-        .ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
+    let mut book =
+        find_novel_book(root, &book_id).ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
     let chapter_pos = book
         .chapters
         .iter()
@@ -97,15 +89,8 @@ pub(super) fn save_novel_revision(
     book.updated_at = now_secs();
     novel_save(root, book)?;
     // 写入后真实重读核验
-    let reread = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
-        .ok_or_else(|| "保存后无法从存储重新读到小说".to_owned())?;
+    let reread =
+        find_novel_book(root, &book_id).ok_or_else(|| "保存后无法从存储重新读到小说".to_owned())?;
     let reread_chapter = reread
         .chapters
         .iter()
@@ -172,15 +157,8 @@ pub(super) fn continue_novel_chapter(
         return Err("续写参数里的作品与书籍不一致，已拦截写入".to_owned());
     }
     let _ = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let mut book = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
-        .ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
+    let mut book =
+        find_novel_book(root, &book_id).ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
     let others_before: Vec<(String, String)> = book
         .chapters
         .iter()
@@ -219,14 +197,7 @@ pub(super) fn continue_novel_chapter(
     chapter.words = new_content.chars().filter(|c| !c.is_whitespace()).count();
     chapter.updated_at = now;
     novel_save(root, book)?;
-    let reread = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
+    let reread = find_novel_book(root, &book_id)
         .ok_or_else(|| "写入后无法从小说存储重新读到书籍".to_owned())?;
     let chapter = reread
         .chapters
@@ -316,15 +287,8 @@ pub(super) fn rewrite_novel_selection(
         return Err("改写参数里的作品与书籍不一致，已拦截写入".to_owned());
     }
     let _ = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let mut book = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
-        .ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
+    let mut book =
+        find_novel_book(root, &book_id).ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
     let pos = book
         .chapters
         .iter()
@@ -366,14 +330,7 @@ pub(super) fn rewrite_novel_selection(
     chapter.words = new_content.chars().filter(|c| !c.is_whitespace()).count();
     chapter.updated_at = now;
     novel_save(root, book)?;
-    let reread = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
+    let reread = find_novel_book(root, &book_id)
         .ok_or_else(|| "写入后无法从小说存储重新读到书籍".to_owned())?;
     let chapter = reread
         .chapters
@@ -453,15 +410,8 @@ pub(super) fn create_novel_outline_draft(
         return Err("大纲参数里的作品与书籍不一致，已拦截写入".to_owned());
     }
     let _ = verify_work_reopenable_impl(root, &project_id, &work_key)?;
-    let mut book = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
-        .ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
+    let mut book =
+        find_novel_book(root, &book_id).ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
     let before: Vec<(String, String, String)> = book
         .chapters
         .iter()
@@ -481,14 +431,7 @@ pub(super) fn create_novel_outline_draft(
         ..Default::default()
     });
     novel_save(root, book)?;
-    let reread = novel_list(root)
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
+    let reread = find_novel_book(root, &book_id)
         .ok_or_else(|| "写入后无法从小说存储重新读到书籍".to_owned())?;
     let created = reread
         .chapters
@@ -545,16 +488,8 @@ pub(super) fn create_novel_chapter_draft(
         .work_key
         .strip_prefix("novel:")
         .unwrap_or(&ticket.work_key);
-    let books_val = novel_list(root);
-    let mut book = books_val
-        .get("books")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
-                .find(|b| b.id == book_id)
-        })
-        .ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
+    let mut book =
+        find_novel_book(root, &book_id).ok_or_else(|| format!("找不到小说作品 {book_id}"))?;
     let ch_title = ticket
         .args_payload
         .get("chapterTitle")

@@ -42,15 +42,7 @@ pub(super) fn create_video_from_character(
     if !std::path::Path::new(&image_path).exists() {
         return Err("角色图文件不存在，已拦截".to_owned());
     }
-    if let Some(existing) = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
-    {
+    if let Some(existing) = find_video_project(root, &video_id) {
         if existing.source_work_key.as_deref() == Some(work_key.as_str())
             && existing.source_hash.as_deref() == Some(source_version.as_str())
         {
@@ -177,15 +169,7 @@ pub(super) fn create_video_from_image(
     if expected != source_hash {
         return Err("版本冲突：来源生图在确认前变化，已拦截".to_owned());
     }
-    if let Some(existing) = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
-    {
+    if let Some(existing) = find_video_project(root, &video_id) {
         if existing.source_work_key.as_deref() == Some(source_work_key.as_str())
             && existing.source_hash.as_deref() == Some(source_hash.as_str())
         {
@@ -304,15 +288,8 @@ pub(super) fn render_video_project(
     if video_id.is_empty() {
         return Err("目标作品不是视频工程".to_owned());
     }
-    let mut project = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
-        .ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
+    let mut project =
+        find_video_project(root, &video_id).ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
     let (width, height) = match project.ratio.as_str() {
         "9:16" => (720, 1280),
         "1:1" => (1024, 1024),
@@ -432,14 +409,7 @@ pub(super) fn render_video_project(
     project.rendered_video_path = Some(rendered.path.clone());
     project.updated_at = now_secs();
     let save_res = video_project_save(root, project);
-    let reread = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        });
+    let reread = find_video_project(root, &video_id);
     let linked = save_res.is_ok()
         && reread
             .as_ref()
@@ -494,15 +464,8 @@ pub(super) fn update_video_shots(
     if video_id.is_empty() {
         return Err("目标作品不是视频工程".to_owned());
     }
-    let mut record = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
-        .ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
+    let mut record =
+        find_video_project(root, &video_id).ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
     if video_project_version(&record) != base_version {
         return Err("版本冲突：视频工程在确认前被修改，已拦截写入。请重新预览。".to_owned());
     }
@@ -595,16 +558,7 @@ pub(super) fn update_video_shots(
                         entry.asset_path.to_string_lossy().to_string()
                     }
                     "video-project" => {
-                        let rendered = video_project_list(root)
-                            .get("projects")
-                            .and_then(|v| v.as_array())
-                            .and_then(|arr| {
-                                arr.iter()
-                                    .filter_map(|p| {
-                                        serde_json::from_value::<VideoProjectRecord>(p.clone()).ok()
-                                    })
-                                    .find(|p| p.id == source.id)
-                            })
+                        let rendered = find_video_project(root, &source.id)
                             .and_then(|p| p.rendered_video_path)
                             .filter(|p| Path::new(p).is_file())
                             .ok_or_else(|| "视频素材还没有渲染成片，请先渲染视频工程".to_owned())?;
@@ -633,14 +587,7 @@ pub(super) fn update_video_shots(
     record.shots = shots.clone();
     record.updated_at = now_secs();
     video_project_save(root, record.clone())?;
-    let reread = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
+    let reread = find_video_project(root, &video_id)
         .ok_or_else(|| "写入后无法从存储重新读到视频工程".to_owned())?;
     let ids_after: Vec<&str> = reread
         .shots
@@ -727,15 +674,8 @@ pub(super) fn update_video_project_settings(
     if video_id.is_empty() {
         return Err("目标作品不是视频工程".to_owned());
     }
-    let mut proj = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
-        .ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
+    let mut proj =
+        find_video_project(root, &video_id).ok_or_else(|| format!("找不到视频工程 {video_id}"))?;
     let mut changed = false;
     if let Some(ratio) = ticket.args_payload.get("ratio").and_then(|v| v.as_str()) {
         if !["16:9", "9:16", "1:1"].contains(&ratio) {
@@ -805,14 +745,7 @@ pub(super) fn update_video_project_settings(
     let expected_fps = proj.fps;
     let expected_clip = proj.clip_duration;
     video_project_save(root, proj)?;
-    let reread = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == video_id)
-        })
+    let reread = find_video_project(root, &video_id)
         .ok_or_else(|| "写入后无法从视频工程重新读到工程".to_owned())?;
     if reread.ratio != expected_ratio
         || reread.fps != expected_fps
@@ -867,15 +800,8 @@ pub(super) fn create_autocut_project(
         .unwrap_or(&ticket.work_key)
         .to_owned();
     let vid_id = work_key.strip_prefix("video-project:").unwrap_or(&work_key);
-    let source_proj = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == vid_id)
-        })
-        .ok_or_else(|| format!("找不到来源视频工程 {vid_id}"))?;
+    let source_proj =
+        find_video_project(root, &vid_id).ok_or_else(|| format!("找不到来源视频工程 {vid_id}"))?;
     let is_video_file = |p: &str| {
         let path = Path::new(p);
         path.is_file()
@@ -1090,14 +1016,7 @@ pub(super) fn create_local_motion_project(
         )
     } else {
         let vid_id = work_key.strip_prefix("video-project:").unwrap_or(&work_key);
-        let source_proj = video_project_list(root)
-            .get("projects")
-            .and_then(|v| v.as_array())
-            .and_then(|arr| {
-                arr.iter()
-                    .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                    .find(|p| p.id == vid_id)
-            })
+        let source_proj = find_video_project(root, &vid_id)
             .ok_or_else(|| format!("找不到来源视频工程 {vid_id}"))?;
         let img = source_proj
             .shots
@@ -1238,16 +1157,8 @@ pub(super) fn create_video_project_draft(
         .work_key
         .strip_prefix("video-project:")
         .unwrap_or(&ticket.work_key);
-    let vids_val = video_project_list(root);
-    let mut proj = vids_val
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
-                .find(|p| p.id == vid_id)
-        })
-        .ok_or_else(|| format!("找不到视频工程 {vid_id}"))?;
+    let mut proj =
+        find_video_project(root, &vid_id).ok_or_else(|| format!("找不到视频工程 {vid_id}"))?;
     let note = ticket
         .args_payload
         .get("scriptNote")

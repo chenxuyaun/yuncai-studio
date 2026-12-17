@@ -55,15 +55,7 @@ pub(super) fn save_script_revision(
         return Err("版本冲突：源视频工程在确认前被修改，已拦截写入。请重新生成预览。".to_owned());
     }
     // 幂等：同一结果 id 已存在且内容一致 → 视为已保存，不重复写。
-    if let Some(existing) = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<VideoProjectRecord>(v.clone()).ok())
-                .find(|v| v.id == result_work_id)
-        })
-    {
+    if let Some(existing) = find_video_project(root, &result_work_id) {
         let existing_version = video_project_version(&existing);
         if existing.title == title && existing.script_text == script_text && existing.shots == shots
         {
@@ -133,14 +125,7 @@ pub(super) fn save_script_revision(
         Some(&project_id),
         "video-project",
     );
-    let reopen = video_project_list(root)
-        .get("projects")
-        .and_then(|v| v.as_array())
-        .and_then(|arr| {
-            arr.iter()
-                .filter_map(|v| serde_json::from_value::<VideoProjectRecord>(v.clone()).ok())
-                .find(|v| v.id == result_work_id)
-        })
+    let reopen = find_video_project(root, &result_work_id)
         .ok_or_else(|| "保存后无法从存储重新读到新工程".to_owned())?;
     let reread_version = video_project_version(&reopen);
     let content_matches =

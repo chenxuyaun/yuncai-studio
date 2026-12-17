@@ -35,6 +35,42 @@ fn arg_str(ticket: &DialogueApprovalTicket, prefix: &str, key: &str) -> Result<S
         .ok_or_else(|| format!("{prefix}缺少 {key}"))
 }
 
+#[inline(never)]
+fn find_video_project(root: &Path, id: &str) -> Option<VideoProjectRecord> {
+    video_project_list(root)
+        .get("projects")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|p| serde_json::from_value::<VideoProjectRecord>(p.clone()).ok())
+                .find(|p| p.id == id)
+        })
+}
+
+#[inline(never)]
+fn find_comic(root: &Path, id: &str) -> Option<ComicProject> {
+    comic_list(root)
+        .get("projects")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|c| serde_json::from_value::<ComicProject>(c.clone()).ok())
+                .find(|c| c.id == id)
+        })
+}
+
+#[inline(never)]
+fn find_novel_book(root: &Path, id: &str) -> Option<NovelBook> {
+    novel_list(root)
+        .get("books")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|b| serde_json::from_value::<NovelBook>(b.clone()).ok())
+                .find(|b| b.id == id)
+        })
+}
+
 pub(super) struct WriteToolOutcome {
     pub(super) artifact: DialogueArtifactRef,
     pub(super) message: String,
