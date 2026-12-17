@@ -15,19 +15,14 @@ use serde::{Deserialize, Serialize};
 
 const FILE: &str = "provider-mode.json";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderMode {
     /// 按配置自动选择（可能调用付费上游）。
+    #[default]
     Auto,
     /// 强制演练：只走本地假实现。
     Mock,
-}
-
-impl Default for ProviderMode {
-    fn default() -> Self {
-        Self::Auto
-    }
 }
 
 #[derive(Serialize, Deserialize)]

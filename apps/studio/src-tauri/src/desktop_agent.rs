@@ -616,8 +616,7 @@ mod win_impl {
                                                 .map(|b| b.to_string())
                                                 .unwrap_or_default();
                                             let clean_name: String = raw_name
-                                                .replace('\n', " ")
-                                                .replace('\r', " ")
+                                                .replace(['\n', '\r'], " ")
                                                 .trim()
                                                 .chars()
                                                 .take(36)
@@ -951,7 +950,7 @@ mod win_impl {
         )])?;
         std::thread::sleep(std::time::Duration::from_millis(40));
         // Windows WHEEL_DELTA = 120; 向下滚动在浏览器习惯里是正 delta_y，Win32 向下是负值
-        let wheel = (-delta_y).clamp(-1200, 1200) as i32;
+        let wheel = (-delta_y).clamp(-1200, 1200);
         send_inputs(&[mouse_input(0, 0, MOUSEEVENTF_WHEEL, wheel as u32)])
     }
 

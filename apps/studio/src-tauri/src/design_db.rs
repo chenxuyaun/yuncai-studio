@@ -310,7 +310,7 @@ pub fn get_asset(root: &Path, sha256: &str) -> Result<Option<DesignAssetMeta>, S
             })
         })
         .map_err(|e| format!("读取素材失败：{e}"))?;
-    Ok(rows.next().transpose().map_err(|e| e.to_string())?)
+    rows.next().transpose().map_err(|e| e.to_string())
 }
 
 pub fn list_assets(root: &Path, query: Option<&str>) -> Result<Vec<DesignAssetMeta>, String> {
@@ -462,7 +462,7 @@ pub fn load_document(root: &Path, id: &str) -> Result<Option<DesignDocRecord>, S
             })
         })
         .map_err(|e| format!("读取工程失败：{e}"))?;
-    Ok(rows.next().transpose().map_err(|e| e.to_string())?)
+    rows.next().transpose().map_err(|e| e.to_string())
 }
 
 pub fn list_documents(

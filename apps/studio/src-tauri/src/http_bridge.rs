@@ -199,7 +199,7 @@ fn handle_connection(mut stream: TcpStream, ctx: &ServerContext) -> std::io::Res
     if reader.read_line(&mut request_line)? == 0 {
         return Ok(());
     }
-    let parts: Vec<&str> = request_line.trim_end().split_whitespace().collect();
+    let parts: Vec<&str> = request_line.split_whitespace().collect();
     if parts.len() < 2 {
         return write_json(
             &mut stream,
@@ -2489,6 +2489,8 @@ mod tests {
 
     #[test]
     fn http_worker_stack_size_is_at_least_8_mib() {
-        assert!(HTTP_WORKER_STACK_BYTES >= 8 * 1024 * 1024);
+        const {
+            assert!(HTTP_WORKER_STACK_BYTES >= 8 * 1024 * 1024);
+        }
     }
 }

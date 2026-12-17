@@ -1453,17 +1453,17 @@ fn delete_history(state: tauri::State<'_, AppState>, id: String) -> Result<(), S
     delete_history_of(&state, &id)
 }
 
-/// 另存为：把资产复制到用户选的路径。**复制而不是移动** —— 历史记录还要指着原文件。
-///
-/// 目标路径的父目录不存在时先建：批量导出（任务页把 report/diff 复制到
-/// `<目录>/<run-id>/...`）需要它，否则 `fs::copy` 会报 os error 3。
-/// 复制资产到用户选的路径（不移动原件，历史记录还要指着它）。
-///
-/// 白名单：
-/// - 源（from）必须位于「应用数据目录」或「引擎账本目录」—— 批量导出 run 的
-///   源就在 `%LOCALAPPDATA%\harness\runs\…`，除此之外不接受任何路径；
-///   被注入的渲染进程不能拿它把 ~/.ssh 里的文件复制出去。
-/// - 目标（to）走写路径规则（系统目录拒绝；root 外限导出类型）。
+// 另存为：把资产复制到用户选的路径。**复制而不是移动** —— 历史记录还要指着原文件。
+//
+// 目标路径的父目录不存在时先建：批量导出（任务页把 report/diff 复制到
+// `<目录>/<run-id>/...`）需要它，否则 `fs::copy` 会报 os error 3。
+// 复制资产到用户选的路径（不移动原件，历史记录还要指着它）。
+//
+// 白名单：
+// - 源（from）必须位于「应用数据目录」或「引擎账本目录」—— 批量导出 run 的
+//   源就在 `%LOCALAPPDATA%\harness\runs\…`，除此之外不接受任何路径；
+//   被注入的渲染进程不能拿它把 ~/.ssh 里的文件复制出去。
+// - 目标（to）走写路径规则（系统目录拒绝；root 外限导出类型）。
 /// 产物核验：批量上报路径是否存在（只读；不创建、不修改任何文件）。
 pub(crate) fn path_exists_of(paths: Vec<String>) -> Vec<bool> {
     paths
@@ -5150,7 +5150,7 @@ mod tests {
     #[test]
     fn read_whitelist_resists_dotdot_traversal() {
         let base = std::env::temp_dir().join(format!("yc-rw-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&base.join("boards")).unwrap();
+        std::fs::create_dir_all(base.join("boards")).unwrap();
         // 正常路径通过
         let good = base.join("boards").join("x.json");
         assert!(within_data_root(&base, good.to_str().unwrap()).is_ok());
@@ -5167,7 +5167,7 @@ mod tests {
     #[test]
     fn export_source_only_accepts_owned_roots() {
         let base = std::env::temp_dir().join(format!("yc-es-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&base.join("assets")).unwrap();
+        std::fs::create_dir_all(base.join("assets")).unwrap();
         let inside = base.join("assets").join("a.png");
         std::fs::write(&inside, b"x").unwrap();
         assert!(check_export_source(&base, inside.to_str().unwrap()).is_ok());

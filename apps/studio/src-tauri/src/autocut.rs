@@ -568,7 +568,7 @@ pub(crate) fn parse_silencedetect_stderr(
                         let dur = line
                             .split("silence_duration:")
                             .nth(1)
-                            .and_then(|s| s.trim().split_whitespace().next())
+                            .and_then(|s| s.split_whitespace().next())
                             .and_then(|s| s.parse::<f64>().ok())
                             .unwrap_or(0.0);
                         (end - dur).max(0.0)
@@ -1860,7 +1860,7 @@ pub(crate) fn build_otio_json(
     subtitles: &[AutoCutSubtitleCue],
     fps: f64,
 ) -> (Value, usize) {
-    let safe_fps = if fps.is_finite() && fps >= 1.0 && fps <= 240.0 {
+    let safe_fps = if fps.is_finite() && (1.0..=240.0).contains(&fps) {
         round3(fps)
     } else {
         30.0
@@ -2013,7 +2013,7 @@ pub(crate) fn build_premiere_xmeml_v5(
     subtitles: &[AutoCutSubtitleCue],
     fps: f64,
 ) -> (String, usize) {
-    let safe_fps = if fps.is_finite() && fps >= 1.0 && fps <= 240.0 {
+    let safe_fps = if fps.is_finite() && (1.0..=240.0).contains(&fps) {
         fps
     } else {
         30.0

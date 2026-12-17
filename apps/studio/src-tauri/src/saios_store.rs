@@ -459,8 +459,7 @@ pub fn dialogue_create_bot_handoff_thread(
 
     let title_detail: String = task_title
         .trim()
-        .replace('\n', " ")
-        .replace('\r', " ")
+        .replace(['\n', '\r'], " ")
         .chars()
         .take(24)
         .collect();

@@ -280,7 +280,7 @@ fn parse_dsh_settings_models_with_env(
                           all: &mut Vec<DshYamlModel>| {
         if let Some(pid) = prov_id.take() {
             flush_model(&pid, prov, cur_m);
-            all.extend(prov.models.drain(..));
+            all.append(&mut prov.models);
         }
         *prov = PartialProvider::default();
     };
@@ -385,7 +385,7 @@ fn parse_dsh_settings_models_with_env(
                             let inner = v.trim().trim_start_matches('[').trim_end_matches(']');
                             let mods: Vec<String> = inner
                                 .split(',')
-                                .map(|x| unquote_yaml(x))
+                                .map(unquote_yaml)
                                 .filter(|x| !x.is_empty())
                                 .collect();
                             if !mods.is_empty() {
@@ -1444,7 +1444,7 @@ fn chat_complete_v2_with_timeout_and_images_and_tier(
             vision_candidates.iter().map(|m| Some(m.as_str())).collect();
         for c in candidates {
             if let Some(m) = c {
-                if !merged_vision.iter().any(|existing| *existing == Some(m)) {
+                if !merged_vision.contains(&Some(m)) {
                     merged_vision.push(Some(m));
                 }
             } else {
@@ -3791,11 +3791,11 @@ mod tests {
 
         let cfg = load_router_config(&root);
         assert!(
-            cfg.stats.get("router-primary").is_none(),
+            !cfg.stats.contains_key("router-primary"),
             "显式路径不应写主模型统计"
         );
         assert!(
-            cfg.stats.get("explicit-model").is_some(),
+            cfg.stats.contains_key("explicit-model"),
             "应记录实际使用的模型统计"
         );
 

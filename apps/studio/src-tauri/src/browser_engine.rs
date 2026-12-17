@@ -1788,7 +1788,7 @@ async fn enrich_elements_with_ax_tree(wv: Webview, elements: &mut Vec<BrowserEle
         let Some((cx, cy, width, height)) = quad_bounds(&quad) else {
             continue;
         };
-        if cx < 0.0 || cy < 0.0 || cy > 2000.0 {
+        if cx < 0.0 || !(0.0..=2000.0).contains(&cy) {
             continue;
         }
         let Ok(resolved) = cdp_call_async(

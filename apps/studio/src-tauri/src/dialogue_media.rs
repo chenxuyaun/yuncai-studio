@@ -412,7 +412,7 @@ fn looks_like_non_image_domain(text: &str) -> bool {
         return true;
     }
     let lower = text.to_lowercase();
-    let has_other_media = [
+    [
         "写一章小说",
         "续写小说",
         "写小说",
@@ -444,8 +444,7 @@ fn looks_like_non_image_domain(text: &str) -> bool {
         "剪辑视频",
     ]
     .iter()
-    .any(|k| lower.contains(k));
-    has_other_media
+    .any(|k| lower.contains(k))
 }
 
 /// 严格保护普通提问、概念解释与图片视觉分析，不因当前会话有图而误提交改图任务。
