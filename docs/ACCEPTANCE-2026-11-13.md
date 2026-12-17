@@ -1,6 +1,6 @@
 # 分功能点并行开发验收记录（2026-11-13）
 
-> 对象：云章（D:\software\code\ideas\yuncai）按功能点拆成 5 条 AgentTeams 线后的交付。
+> 对象：云章（<repo>）按功能点拆成 5 条 AgentTeams 线后的交付。
 > 口径：**只记已亲自复跑或交叉核对过的真实输出**；成员自证与 Lead 复核分开标注；未跑的一律列为待验，不冒充 green。
 > 本轮全量回归与打包由 t8 verifier 串行执行，结论另见 `docs/ACCEPTANCE-2026-11-13.md` 的最终版本（t8 写入）。
 
@@ -9,7 +9,7 @@
 | 项 | 事实 | 证据 |
 | --- | --- | --- |
 | Node | `C:\Program Files\nodejs` 是 v24.20.0（nvm 默认 v16 且 `nvm use 24.20` 会 panic） | 本轮各次 build 实测 |
-| Rust target | 必须 `$env:CARGO_TARGET_DIR='D:\software\code\ideas\yuncai\.build-target'`；默认 `target\` 下 `.cargo-lock` 写不了 | engine 线 + Lead 复跑 |
+| Rust target | 必须 `$env:CARGO_TARGET_DIR='<repo>\.build-target'`；默认 `target\` 下 `.cargo-lock` 写不了 | engine 线 + Lead 复跑 |
 | Rust TEMP | Rust 进程写不了系统 `%TEMP%`（Os code 5）；直接 `cargo test` 会 87 条假失败（harness-rs）/ 25 条假红（yuncai-studio），全是 `temp_dir unwrap` panic，不是代码问题。把 `TEMP/TMP` 指到仓库内目录后恢复正常 | engine 线 + Lead 独立复跑 |
 | ffmpeg / Tauri 实跑 TEMP | 需指到仓库内 **≥4 层深**的目录（如 `.build-target\tmp\w\a\b\c\deeptmp`）：`engine.rs::pick_harness_exe` 从 exe 目录往上走查 4 层找 `target\{release,debug}\harness-rs.exe`（源码 `for _ in 0..4`），TEMP 太浅会误触仓库根 target、让 `missing_exe_is_a_hard_error` 假红。**Lead 实测**该深层路径下 `cargo test -p yuncai-studio --lib` = 59 passed / 0 failed / 5 ignored / exit 0 | studio-pages 线报告 + Lead 读源码核实 + 复跑 |
 | harness runs root | Rust 进程写不了默认 `%LOCALAPPDATA%\harness`；自起服务需 `serve --runs <仓库内可写目录>` | engine 线 |

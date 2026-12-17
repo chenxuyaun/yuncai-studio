@@ -466,9 +466,9 @@ MSI 的 `light.exe` 同样会报绑定失败。
 处理：把 TEMP 指到有空间的盘再打包（本次 D 盘）：
 
 ```powershell
-New-Item -ItemType Directory -Force 'D:\temp-build' | Out-Null
+New-Item -ItemType Directory -Force '<temp-build-dir>' | Out-Null
 cd apps\studio
-Start-Process cmd.exe -ArgumentList '/c','set TEMP=D:\temp-build&& set TMP=D:\temp-build&& npx tauri build --bundles nsis > D:\temp-build\build.log 2>&1'
+Start-Process cmd.exe -ArgumentList '/c','set TEMP=<temp-build-dir>&& set TMP=<temp-build-dir>&& npx tauri build --bundles nsis > <temp-build-dir>\build.log 2>&1'
 ```
 
 只打 NSIS 就够日常安装（`--bundles nsis`）；需要 MSI 时同样带 TEMP 覆盖。

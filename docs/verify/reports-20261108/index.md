@@ -3,7 +3,7 @@
 由真实账本（`%LOCALAPPDATA%\harness\runs`）生成，供离线阅读；重新生成：
 
 ```powershell
-$exe = "D:\software\code\ideas\harness\rust\target\release\harness-rs.exe"
+$exe = "<old-harness-repo>\rust\target\release\harness-rs.exe"
 Start-Process $exe -ArgumentList @("serve","--port","8796","--runs","$env:LOCALAPPDATA\harness\runs")
 Invoke-WebRequest "http://127.0.0.1:8796/api/report" -OutFile global.md
 Invoke-WebRequest "http://127.0.0.1:8796/api/report?format=json" -OutFile global.json

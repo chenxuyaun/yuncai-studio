@@ -9,9 +9,9 @@
 
 - Node：`C:\Program Files\nodejs` 是 v24.20.0，需前置 PATH；nvm 默认 v16 不可用。
   前端命令前缀：`$env:PATH='C:/Program Files/nodejs;'+$env:PATH`
-- Rust target：`$env:CARGO_TARGET_DIR='D:/software/code/ideas/yuncai/.build-target'`
+- Rust target：`$env:CARGO_TARGET_DIR='<repo>/.build-target'`
   （默认 `target\` 下 `.cargo-lock` 写不了）。
-- Rust TEMP/TMP：`$env:TEMP='D:/software/code/ideas/yuncai/.build-target/tmp/w/a/b/c/deeptmp'`
+- Rust TEMP/TMP：`$env:TEMP='<repo>/.build-target/tmp/w/a/b/c/deeptmp'`
   `$env:TMP=$env:TEMP`（**≥4 层深**：`engine.rs::pick_harness_exe` 从 exe 目录往上走查
   4 层找 `target\{release,debug}\harness-rs.exe`，TEMP 太浅会假红；`temp_dir unwrap`
   否则 87 条假失败）。

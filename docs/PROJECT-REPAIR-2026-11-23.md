@@ -307,7 +307,7 @@
 
 ## 14. 真实窗口验收补记（2026-11-23，已获「可以控制电脑」授权）
 
-环境：Windows 桌面调试版 `yuncai-studio.exe`（本轮源码，`cargo build -p yuncai-studio`），数据根 `D:\software\code\ideas\yuncai\.tmp\acceptance-live`（`YZ_DATA_DIR` 隔离），WebView2 用户目录隔离，Vite `localhost:5173` 提供当前源码。
+环境：Windows 桌面调试版 `yuncai-studio.exe`（本轮源码，`cargo build -p yuncai-studio`），数据根 `<repo>\.tmp\acceptance-live`（`YZ_DATA_DIR` 隔离），WebView2 用户目录隔离，Vite `localhost:5173` 提供当前源码。
 
 ### 已通过
 
@@ -387,7 +387,7 @@
 
 ### 真实落盘复验（2026-11-23 12:22，普通实例非沙箱）
 
-「导出可编辑 PPTX」→ 状态栏显示真实路径 `D:\...\acceptance-live\exports\客户合作简报.pptx`；文件 93,853 字节、ZIP 头 `PK`、`ppt/slides/slide*.xml` 共 6 页。桌面导出链路修复闭环。
+「导出可编辑 PPTX」→ 状态栏显示真实路径 `<repo>\.tmp\acceptance-live\exports\客户合作简报.pptx`；文件 93,853 字节、ZIP 头 `PK`、`ppt/slides/slide*.xml` 共 6 页。桌面导出链路修复闭环。
 
 ### 收尾验证终态（2026-11-23 12:30）
 

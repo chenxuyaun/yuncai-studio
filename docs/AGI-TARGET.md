@@ -477,17 +477,17 @@ GPU/TPU、数据管道、模型训练属于外部基础设施，接进来只通�
 ### P53：删除旧独立 harness 仓库（2026-11-09）### P53：删除旧独立 harness 仓库（2026-11-09）
 - 删除前确认：没有进程从旧目录运行；8791 是 `engine/harness/harness-rs.exe`，8402 代理脚本也在
   `target/release/engine/harness/scripts/probe/proxy_usage.py`。
-- 删除 `D:\software\code\ideas\harness`（2,045 个文件 / 366 MB）。
+- 删除 `<old-harness-repo>`（2,045 个文件 / 366 MB）。
 - 同步收尾：
   - `run-suite.ps1`、`verify-ui.ps1`、`start-harness.ps1` 全部指向仓库 `target/release/harness-rs.exe`，
     cwd 用 `engine/harness`；
-  - `harness.rs` 删掉硬编码 `D:\...\harness` 兜底（现在只认 env/配置/exe 同目录/engine/harness）；
+  - `harness.rs` 删掉硬编码 `<old-harness-repo>` 兜底（现在只认 env/配置/exe 同目录/engine/harness）；
   - `HARNESS-INTEGRATION.md`、`RISK-REGISTER.md`、README 与引擎 README 的命令路径全部改成合并后的。
 - 重新出包并安装（NSIS exit=0）：任务页自动拉起引擎，`/api/benchmarks` 6 套件、`/api/templates` 15 条，
   `verify-api` 10/10；`verify-ui -UiOnly` 5 项 UIA 全过。
 
 ### P52：引擎合并进云章仓库（2026-11-09）### P52：引擎合并进云章仓库（2026-11-09）
-- 用户选择方案 C：`harness-rs` 从独立仓库 `D:\software\code\ideas\harness\rust` 合并进本仓库
+- 用户选择方案 C：`harness-rs` 从独立仓库 `<old-harness-repo>\rust` 合并进本仓库
   `engine/harness/`，并成为 Cargo workspace 成员；`benchmarks/`、`templates/`、`scripts/probe/`
   （模型补丁 + 网关代理）一起搬入。
 - 路径解析改成双布局兼容：
@@ -503,7 +503,7 @@ GPU/TPU、数据管道、模型训练属于外部基础设施，接进来只通�
   再跑 `tricky-v2` 两单（真实模型）4/4 通过、firstPass 4、中位 15.3s。
 - 构建入口：仓库根 `cargo build --release -p harness-rs`；安装包构建会先自动构建引擎
   （`beforeBuildCommand`）。
-- 旧目录 `D:\software\code\ideas\harness` 已在合并验证通过后删除（2026-11-09，P53）。
+- 旧目录 `<old-harness-repo>` 已在合并验证通过后删除（2026-11-09，P53）。
 
 ### P51：带 label 的「按模型（该套件）」报告（2026-11-09 已落地 v1）### P51：带 label 的「按模型（该套件）」报告（2026-11-09 已落地 v1）
 - 之前「按模型」只在全局报告；带 `bench:` 标签时看不到套件内部的模型对比。

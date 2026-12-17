@@ -429,7 +429,7 @@ spec 形状（`scripts/experiments/vid-stitch-deterministic.json` 是完整例�
 
 ```
 流水线 vid-stitch-det
-  工作区根：D:\software\code\ideas\yuncai\.build-target\pipeline\vid-stitch-det
+  工作区根：<repo>\.build-target\pipeline\vid-stitch-det
   → clip-a  已入队
   → clip-b  已入队
   → merge  已入队

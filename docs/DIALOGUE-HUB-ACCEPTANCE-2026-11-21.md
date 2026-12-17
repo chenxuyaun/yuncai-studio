@@ -6,7 +6,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 数据根 | `YZ_DATA_DIR=D:\software\code\ideas\yuncai\.tmp\acceptance-data`（独立测试数据，不碰真实用户库） |
+| 数据根 | `YZ_DATA_DIR=<repo>\.tmp\acceptance-data`（独立测试数据，不碰真实用户库） |
 | 后端 | `target\debug\saios_server.exe`（`127.0.0.1:8796`，真实 Rust + 同一套 store） |
 | Web 预览 | `apps/studio` 的 Vite dev（`http://localhost:5173`，`/api/saios` 代理到 8796） |
 | 桌面端 | `target\debug\yuncai-studio.exe`（同一 `YZ_DATA_DIR` 启动；Tauri debug 构建加载 `devUrl`，因此当时 Vite 需同时运行） |
@@ -20,11 +20,11 @@
 cd apps\studio; node scripts\fake-chat-upstream.mjs --delay-ms 90
 
 # 2) 后端（另开窗口）
-$env:YZ_DATA_DIR="D:\software\code\ideas\yuncai\.tmp\acceptance-data"
+$env:YZ_DATA_DIR="<repo>\.tmp\acceptance-data"
 .\target\debug\saios_server.exe
 
 # 3) Web 预览
-cd apps\studio; $env:YZ_DATA_DIR="D:\software\code\ideas\yuncai\.tmp\acceptance-data"; npx vite
+cd apps\studio; $env:YZ_DATA_DIR="<repo>\.tmp\acceptance-data"; npx vite
 
 # 4) 全部场景（A/A2/B1/B2/C/C4/C5/D/E/F）
 cd apps\studio; node scripts\dialogue-acceptance.mjs --out ..\..\.tmp\acceptance

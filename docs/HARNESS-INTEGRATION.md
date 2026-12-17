@@ -41,7 +41,7 @@ harness 写进磁盘的原文经引擎转出来。所以页面与 `report.html` 
 2. **脚本 / 无头评估**（CLI 兼容模式）：
 
    ```powershell
-   cd D:\software\code\ideas\yuncai
+   cd <repo>
    cargo build --release -p harness-rs
    pwsh -File scripts\start-harness.ps1        # 默认 8791，-Port 可改
    # 或直接：target\release\harness-rs.exe serve --port 8791
@@ -54,7 +54,7 @@ harness 写进磁盘的原文经引擎转出来。所以页面与 `report.html` 
 3. 跑云章（开发模式）：
 
    ```powershell
-   cd D:\software\code\ideas\yuncai\apps\studio
+   cd <repo>\apps\studio
    npm run dev          # 需要 Node 20+，见下面「踩过的坑」
    ```
 
@@ -126,7 +126,7 @@ HTTP path ↔ command 的映射表集中在这一个文件里，两边共用。
 ## 踩过的坑（下次别再踩）
 
 1. **PATH 里的 Node 是 v16，构建直接失败**。
-   `D:\software\system\nvm\nodejs`（v16）排在前面，而 Vite 8 / TypeScript 7 需要 Node 20+。
+   `<nvm-nodejs-dir>`（v16）排在前面，而 Vite 8 / TypeScript 7 需要 Node 20+。
    用 `C:\Program Files\nodejs`（v24）：
    ```powershell
    $env:PATH = "C:\Program Files\nodejs;" + $env:PATH
@@ -228,7 +228,7 @@ harness-rs 默认连 8402，所以 `start()` 里会先确保代理在跑：
 手工起代理（调试用）：
 
 ```powershell
-C:\Users\<you>\...\python.exe -I D:\software\code\ideas\yuncai\engine\harness\scripts\probe\proxy_usage.py `
+C:\Users\<you>\...\python.exe -I <repo>\engine\harness\scripts\probe\proxy_usage.py `
   --port 8402 --upstream http://127.0.0.1:8326 --log C:\Users\<you>\proxy8402-usage.jsonl
 ```
 

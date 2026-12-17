@@ -170,7 +170,7 @@
 ## E. 配额恢复后怎么开跑（1 套命令，非独立待办）
 
 ```powershell
-cd D:\software\code\ideas\yuncai
+cd <repo>
 pwsh -File scripts\check-quota.ps1        # exit 0 才继续
 pwsh -File scripts\run-suite.ps1 -Suite arc-eval-v2   -Repeat 1
 pwsh -File scripts\run-suite.ps1 -Suite arc-eval-v2-b -Repeat 1

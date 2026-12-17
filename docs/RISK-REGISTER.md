@@ -43,9 +43,9 @@
 
 ```powershell
 # 1. 账本与口径
-cd D:\software\code\ideas\yuncai; cargo test -p harness-rs
+cd <repo>; cargo test -p harness-rs
 # 2. 云章全量测试
-cd D:\software\code\ideas\yuncai; cargo test --workspace -j 1
+cd <repo>; cargo test --workspace -j 1
 # 3. 服务与网关
 pwsh -NoProfile -File scripts\health-check.ps1
 # 4. 评估数字
